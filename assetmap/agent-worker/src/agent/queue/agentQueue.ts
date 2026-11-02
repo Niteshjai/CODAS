@@ -47,9 +47,9 @@ export async function enqueueAgentRun(
 ): Promise<EnqueueResult> {
   const queue = getAgentQueue()
 
-  // Two tries: if the queued run we collided with started between the INSERT and the
-  // SELECT, the second INSERT succeeds.
-  for (let attempt = 0; attempt < 2; attempt++) {
+  // Up to three tries: if the queued run we collided with started between the INSERT and
+  // the SELECT, or had a dead job and was retired, the next INSERT succeeds.
+  for (let attempt = 0; attempt < 3; attempt++) {
     const ins = await db.query<{ id: string }>(`
       INSERT INTO agent_runs (user_id, trigger_type, trigger_metadata)
       VALUES ($1, $2, $3)
@@ -64,10 +64,25 @@ export async function enqueueAgentRun(
       )
       const runId = existing.rows[0]?.id
       if (!runId) continue
-      // Repair a queued row whose job is gone (e.g. Redis was flushed); jobId makes this idempotent
-      if (!(await queue.getJob(runId))) {
+      const job = await queue.getJob(runId)
+      if (!job) {
+        // Repair a queued row whose job is gone (e.g. Redis was flushed); jobId makes this idempotent
         await addJob(queue, { runId, userId: params.userId, triggerType: params.triggerType })
           .catch(err => console.error(`[Queue] Could not re-add job for queued run ${runId}: ${err.message}`))
+        return { runId, deduped: true }
+      }
+      const state = await job.getState()
+      if (state === 'failed' || state === 'completed') {
+        // The job is finished but the row was never updated (e.g. the DB was unreachable
+        // when the last attempt failed). Re-adding is a no-op while BullMQ keeps the
+        // finished job under this jobId, so retire the row and create a fresh run.
+        await db.query(`
+          UPDATE agent_runs SET status = 'failed', completed_at = NOW(), current_step = NULL,
+                 error_message = 'Job lost'
+           WHERE id = $1 AND status = 'queued'
+        `, [runId])
+        console.warn(`[Queue] Queued run ${runId} had a ${state} job; marked failed and enqueueing a new run`)
+        continue
       }
       return { runId, deduped: true }
     }

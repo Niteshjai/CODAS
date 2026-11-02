@@ -25,6 +25,23 @@ export const config = {
   /** DigiLocker and MCA21 call external APIs directly; off unless explicitly enabled. */
   externalSourcesEnabled: () => process.env.AGENT_ENABLE_EXTERNAL_SOURCES === 'true',
 
+  /**
+   * MCA21 search endpoint and API key. The user's PAN is sent there, so MCA21 is
+   * skipped unless both are configured with a real https endpoint (no default host).
+   */
+  mcaApi: (): { url: string; key: string } | undefined => {
+    const url = process.env.MCA_API_URL?.trim()
+    const key = process.env.MCA_API_KEY?.trim()
+    if (!url || !key) return undefined
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'https:' || /(^|\.)example\.(com|org|net)$/i.test(parsed.hostname)) return undefined
+    } catch {
+      return undefined
+    }
+    return { url, key }
+  },
+
   pgPoolMax: () => intEnv('AGENT_PG_POOL_MAX', 5),
 
   /**

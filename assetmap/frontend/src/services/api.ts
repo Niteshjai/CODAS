@@ -91,6 +91,31 @@ function toastOnce(type: 'error' | 'warning', title: string, message: string) {
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
+/**
+ * Per-request options on top of fetch's RequestInit. `suppressErrorToast` skips the global
+ * "Something went wrong" / "Slow connection" toast for callers that show their own message,
+ * so each failure produces exactly one toast.
+ */
+export type ApiRequestConfig = RequestInit & { suppressErrorToast?: boolean };
+
+/** Seconds from a Retry-After header (delta-seconds or HTTP date). Null when absent/unreadable (e.g. not CORS-exposed). */
+export function parseRetryAfter(headers: Headers | undefined | null): number | null {
+  const raw = headers?.get?.('Retry-After');
+  if (!raw) return null;
+  const secs = Number(raw);
+  if (Number.isFinite(secs) && secs >= 0) return Math.ceil(secs);
+  const at = Date.parse(raw);
+  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+}
+
+/** "about 42 min" / "about 1 h 5 min" for a rate-limit wait. */
+function waitPhrase(seconds: number): string {
+  const min = Math.ceil(seconds / 60);
+  if (min < 60) return `about ${min} min`;
+  const h = Math.floor(min / 60);
+  return `about ${h} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+
 let isRefreshing = false;
 let failedQueue: Array<{
   resolve: (value: unknown) => void;
@@ -220,7 +245,7 @@ async function readJson(response: Response): Promise<any> {
   }
 }
 
-async function customFetch(endpoint: string, options: RequestInit = {}, isRetryAfterRefresh = false): Promise<any> {
+async function customFetch(endpoint: string, options: ApiRequestConfig = {}, isRetryAfterRefresh = false): Promise<any> {
   const url = `${API_BASE_URL}/api${endpoint}`;
   const headers = new Headers(options.headers || {});
   // Only declare JSON when there is a JSON body: Fastify rejects an empty body sent as
@@ -246,7 +271,7 @@ async function customFetch(endpoint: string, options: RequestInit = {}, isRetryA
   } catch (err) {
     // The offline/unreachable banner already explains outages; toast only for one-off failures
     const { isOnline, serverReachable } = useNetworkStore.getState();
-    if (err instanceof AppError && err.code === 'TIMEOUT' && isOnline && serverReachable) {
+    if (err instanceof AppError && err.code === 'TIMEOUT' && isOnline && serverReachable && !options.suppressErrorToast) {
       toastOnce('warning', 'Slow connection', MSG.timeout);
     }
     throw err;
@@ -324,10 +349,19 @@ async function customFetch(endpoint: string, options: RequestInit = {}, isRetryA
       }));
     }
 
-    const { message, category } = userMessageFor(response.status, errorData);
+    const userMessage = userMessageFor(response.status, errorData);
+    const { category } = userMessage;
+    let { message } = userMessage;
+    // A per-user hourly limit is not "a moment": say how long when the server tells us
+    if (response.status === 429) {
+      const wait = parseRetryAfter(response.headers);
+      if (wait != null && wait > 90) {
+        message = `You've reached the limit for now. Please try again in ${waitPhrase(wait)}.`;
+      }
+    }
     // Failed loads (GET) are shown inline by the page with a retry; toast only for actions
     const isRead = !config.method || config.method.toUpperCase() === 'GET';
-    if (!isRead && (response.status >= 500 || errorData?.__unparseable)) {
+    if (!isRead && !options.suppressErrorToast && (response.status >= 500 || errorData?.__unparseable)) {
       toastOnce('error', 'Something went wrong', message);
     }
 
@@ -366,7 +400,7 @@ export const api = {
     }
     return customFetch(finalUrl, { method: 'GET', ...config }) as Promise<{ data: T }>;
   },
-  post: <T = any>(url: string, data?: any, config?: RequestInit) => {
+  post: <T = any>(url: string, data?: any, config?: ApiRequestConfig) => {
     // If data is FormData, do not JSON.stringify
     const body = data instanceof FormData ? data : (data ? JSON.stringify(data) : "{}");
     // If data is FormData, browser will automatically set the correct Content-Type with boundary
@@ -377,14 +411,14 @@ export const api = {
     }
     return customFetch(url, { method: 'POST', body, ...config, headers }) as Promise<{ data: T }>;
   },
-  put: <T = any>(url: string, data?: any, config?: RequestInit) => {
+  put: <T = any>(url: string, data?: any, config?: ApiRequestConfig) => {
     const body = data instanceof FormData ? data : (data ? JSON.stringify(data) : "{}");
     return customFetch(url, { method: 'PUT', body, ...config }) as Promise<{ data: T }>;
   },
-  delete: <T = any>(url: string, config?: RequestInit) => {
+  delete: <T = any>(url: string, config?: ApiRequestConfig) => {
     return customFetch(url, { method: 'DELETE', ...config }) as Promise<{ data: T }>;
   },
-  patch: <T = any>(url: string, data?: any, config?: RequestInit) => {
+  patch: <T = any>(url: string, data?: any, config?: ApiRequestConfig) => {
     const body = data instanceof FormData ? data : (data ? JSON.stringify(data) : "{}");
     return customFetch(url, { method: 'PATCH', body, ...config }) as Promise<{ data: T }>;
   }

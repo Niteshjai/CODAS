@@ -91,13 +91,26 @@ export function canonicalPolicyType(assetClass: string, subtype?: string | null)
   }
 }
 
-/** canonical_assets.current_value_paise is a sum assured only for these sources. */
-function canonicalValueIsCover(source: string | null | undefined): boolean {
+function isAASource(source: string | null | undefined): boolean {
   const s = String(source ?? '').toLowerCase()
-  // Setu AA rows hold the policy's current/surrender value (usually 0), not its cover; the AA
-  // sum assured is stored in insurance_policies, so counting the canonical copy would also
-  // double-count the policy.
-  return s !== 'setu_aa' && s !== 'aa'
+  return s === 'setu_aa' || s === 'aa'
+}
+
+/**
+ * Whether a canonical_assets insurance row's current_value_paise may be counted as cover.
+ *
+ * Document/manual-sourced rows carry the sum assured, so they always count. Setu AA rows carry
+ * whatever the AA payload reported as the policy value: for some policies that is the sum
+ * assured (the dev mock stores it there), for others the current/surrender value (often 0,
+ * which the sum_assured_paise > 0 filter drops). insurance_policies is meant to hold the AA
+ * sum assured, but nothing in the AA sync writes it yet (processAAInsuranceData has no
+ * caller). So an AA canonical row with a positive value counts as a lower-bound fallback
+ * while insurance_policies has no AA-sourced row for the user. Once the AA sync stores
+ * policies there, those rows become the source of truth and the canonical copies are skipped
+ * so that a policy is not counted twice.
+ */
+function canonicalValueIsCover(source: string | null | undefined, hasStoredAAPolicies: boolean): boolean {
+  return !isAASource(source) || !hasStoredAAPolicies
 }
 
 /** Every active policy with a positive sum assured, from all the places policies are stored. */
@@ -108,6 +121,15 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
     WHERE user_id = $1 AND is_active = true
     AND policy_status = 'ACTIVE'
   `, [userId])
+
+  // Has the AA sync stored any policy (in any state) in insurance_policies for this user?
+  const storedAA = await pool.query(`
+    SELECT EXISTS (
+      SELECT 1 FROM insurance_policies
+       WHERE user_id = $1 AND LOWER(source) IN ('aa', 'setu_aa')
+    ) AS has_aa
+  `, [userId])
+  const hasStoredAAPolicies = storedAA.rows[0]?.has_aa === true
 
   // Also fetch any manual insurance policies
   const manualResult = await pool.query(`
@@ -142,7 +164,7 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
   }))
 
   const canonicalPolicies: CoverPolicy[] = canonicalResult.rows
-    .filter(c => canonicalValueIsCover(c.source))
+    .filter(c => canonicalValueIsCover(c.source, hasStoredAAPolicies))
     .map(c => ({
       policy_type: canonicalPolicyType(c.asset_class, c.asset_subtype),
       sum_assured_paise: Number(c.current_value_paise) || 0,

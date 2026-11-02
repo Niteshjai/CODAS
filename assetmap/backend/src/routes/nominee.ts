@@ -21,6 +21,10 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
 
   // ─────────────────────────────────────────────
   // GET /missing — Accounts missing nominees
+  //   accounts / summary: has_nominee = FALSE (the source says there is no nominee)
+  //   unverified / unverifiedSummary: has_nominee IS NULL (the source didn't say, so it
+  //   couldn't be checked). Kept apart so the page's counts match the notification bell.
+  //   POST /start with no assetIds updates only `accounts`; unverified ones must be picked by id.
   // ─────────────────────────────────────────────
   fastify.get('/missing', {
     preHandler: auth2FA,
@@ -45,7 +49,8 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
         ORDER BY current_value_paise DESC NULLS LAST
       `, [userId]);
 
-      const accounts = result.rows;
+      const accounts   = result.rows.filter(r => r.has_nominee === false);
+      const unverified = result.rows.filter(r => r.has_nominee === null);
 
       const summary = {
         total: accounts.length,
@@ -62,7 +67,14 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
         ),
       };
 
-      return reply.send(successResponse({ accounts, summary }));
+      const unverifiedSummary = {
+        total: unverified.length,
+        totalValuePaise: unverified.reduce(
+          (s, r) => s + parseInt(r.current_value_paise || '0'), 0
+        ),
+      };
+
+      return reply.send(successResponse({ accounts, summary, unverified, unverifiedSummary }));
     } catch (error: any) {
       logger.error('Failed to fetch missing nominees', { error: error.message });
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to fetch accounts'));

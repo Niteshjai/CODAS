@@ -1,4 +1,4 @@
-import { api, type ApiResponse } from './api';
+import { api, parseRetryAfter, type ApiResponse } from './api';
 
 /* Typed client for the asset-organiser endpoints (/api/agent).
    The backend queues runs for the agent worker; everything shown in the UI comes from here. */
@@ -59,7 +59,8 @@ export async function getAgentStatus(signal?: AbortSignal): Promise<AgentStatus>
 
 /** Ask for a fresh scan. Resolves to the queued run (deduped=true when one was already waiting). */
 export async function requestAgentRun(): Promise<RequestRunResult> {
-  const res = await api.post<ApiResponse<RequestRunResult>>('/agent/runs', {});
+  // The card shows its own toast for failures, so skip api.ts's generic one (one toast per failure)
+  const res = await api.post<ApiResponse<RequestRunResult>>('/agent/runs', {}, { suppressErrorToast: true });
   return res.data.data!;
 }
 
@@ -69,7 +70,7 @@ export async function getAgentAnomalies(signal?: AbortSignal): Promise<AgentAnom
 }
 
 export async function resolveAgentAnomaly(id: string): Promise<void> {
-  await api.patch<ApiResponse<unknown>>(`/agent/anomalies/${encodeURIComponent(id)}`, { resolved: true });
+  await api.patch<ApiResponse<unknown>>(`/agent/anomalies/${encodeURIComponent(id)}`, { resolved: true }, { suppressErrorToast: true });
 }
 
 /** HTTP status of an api.* error, if any. */
@@ -78,13 +79,47 @@ export function errorStatus(err: unknown): number | undefined {
   return e?.response?.status ?? e?.statusCode ?? undefined;
 }
 
-/** Seconds from a 429's Retry-After header (delta-seconds or HTTP date), if the server sent one. */
+/**
+ * Seconds from a 429's Retry-After header (delta-seconds or HTTP date). Null when the server sent
+ * none or the browser hides it (cross-origin without Access-Control-Expose-Headers).
+ */
 export function retryAfterSeconds(err: unknown): number | null {
-  const headers = (err as { response?: { headers?: Headers } } | null)?.response?.headers;
-  const raw = headers?.get?.('Retry-After');
-  if (!raw) return null;
-  const secs = Number(raw);
-  if (Number.isFinite(secs) && secs >= 0) return Math.ceil(secs);
-  const at = Date.parse(raw);
-  return Number.isNaN(at) ? null : Math.max(0, Math.ceil((at - Date.now()) / 1000));
+  return parseRetryAfter((err as { response?: { headers?: Headers } } | null)?.response?.headers);
+}
+
+/**
+ * Whether a run is queued or running. Uses the run's own status as well as `inFlight`, because the
+ * two come from separate queries and can briefly disagree; the card and the poller must agree.
+ */
+export function isRunInFlight(status: AgentStatus | null): boolean {
+  if (!status) return false;
+  const s = status.latestRun?.status;
+  return status.inFlight || s === 'queued' || s === 'running';
+}
+
+const MIN = 60_000;
+
+/** Milliseconds the current run has been waiting (queued) or running; 0 when unknown. */
+export function runElapsedMs(status: AgentStatus | null, now = Date.now()): number {
+  const run = status?.latestRun;
+  // inFlight can briefly point at a run newer than latestRun: treat it as just started
+  if (!run || (run.status !== 'queued' && run.status !== 'running')) return 0;
+  const since = Date.parse((run.status === 'running' ? run.startedAt ?? run.queuedAt : run.queuedAt) ?? '');
+  return Number.isNaN(since) ? 0 : Math.max(0, now - since);
+}
+
+/** Poll quickly at first, then back off: 5s for 2 min, 15s to 10 min, 1 min to an hour, then 5 min. */
+export function pollDelayMs(status: AgentStatus | null, now = Date.now()): number {
+  const elapsed = runElapsedMs(status, now);
+  if (elapsed < 2 * MIN) return 5_000;
+  if (elapsed < 10 * MIN) return 15_000;
+  if (elapsed < 60 * MIN) return 60_000;
+  return 5 * MIN;
+}
+
+/** A run waiting more than 10 min or running more than 15 min is taking longer than usual. */
+export function isRunTakingLong(status: AgentStatus | null, now = Date.now()): boolean {
+  if (!isRunInFlight(status)) return false;
+  const running = status?.latestRun?.status === 'running';
+  return runElapsedMs(status, now) > (running ? 15 : 10) * MIN;
 }

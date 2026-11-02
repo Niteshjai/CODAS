@@ -1,5 +1,5 @@
 import { CanonicalAsset } from '../schemas/canonicalAsset'
-import { toNumber, toPaise, toIsoDate, monthsSince } from '../../utils/sanitize'
+import { toNumber, toPaise, toIsoDate, monthsSince, opaqueRef } from '../../utils/sanitize'
 
 // ─────────────────────────────────────────────
 // Account Aggregator Data Normaliser
@@ -104,14 +104,19 @@ export function normaliseAAData(
     const lastTx        = latestTransactionDate(account)
     const dormantMonths = monthsSince(lastTx)
     const accountRef    = account.maskedAccNumber ?? account.accountRef ?? account.linkRefNumber
-    const sourceId      = account.linkRefNumber ?? account.accountRef ?? account.maskedAccNumber ?? account.id
+    const rawSourceId   = account.linkRefNumber ?? account.accountRef ?? account.maskedAccNumber ?? account.id
+    // source_record_ids is a plaintext column: store an opaque reference, never the
+    // (masked) account number or link ref. The dedup hash uses accountRef, not this.
+    const sourceId      = rawSourceId
+      ? opaqueRef(userId, 'setu_aa', account.fipId ?? account.fipName, String(rawSourceId))
+      : undefined
 
     assets.push({
       userId,
       assetClass,
       primarySource:      'setu_aa',
       secondarySources:   [],
-      sourceRecordIds:    sourceId ? { setu_aa: String(sourceId) } : {},
+      sourceRecordIds:    sourceId ? { setu_aa: sourceId } : {},
 
       institutionName:    account.fipName ?? account.institutionName ?? account.fipId,
       institutionType:    fiType,

@@ -24,8 +24,10 @@ export async function fraudRiskScore(
     AND (an.canonical_id IS NULL OR ca.is_active IS NOT FALSE)
   `, [userId])
 
-  // AI anomaly flags on assets that have no open anomaly row of their own — the agent records
-  // each flag as an asset_anomalies row too, and the same problem must not be penalised twice.
+  // AI anomaly flags on assets that have no anomaly row at all. The agent records each flag as
+  // an asset_anomalies row too; once such a row exists the flag follows that row's lifecycle
+  // (counted above while open and recently seen, not at all once the user resolves it), so the
+  // same problem is never penalised twice and resolving it never raises the penalty.
   const anomalyResult = await pool.query(`
     SELECT COUNT(*) AS active_anomalies
     FROM canonical_assets ca
@@ -34,7 +36,7 @@ export async function fraudRiskScore(
     AND ca.is_active = true
     AND NOT EXISTS (
       SELECT 1 FROM asset_anomalies an
-       WHERE an.user_id = ca.user_id AND an.canonical_id = ca.id AND an.is_resolved = false
+       WHERE an.user_id = ca.user_id AND an.canonical_id = ca.id
     )
   `, [userId])
 

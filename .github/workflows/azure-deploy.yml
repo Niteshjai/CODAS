@@ -139,7 +139,7 @@ jobs:
         MIGRATE_DATABASE_URL: ${{ secrets.AZURE_DATABASE_URL }}
       run: |
         if [ -z "$MIGRATE_DATABASE_URL" ]; then
-          echo "AZURE_DATABASE_URL secret not set — skipping migrations (apply them manually: npm run migrate)"
+          echo "::warning::AZURE_DATABASE_URL secret not set, skipping migrations (apply them manually: cd assetmap/backend && npm run migrate)"
           exit 0
         fi
         npm ci --omit=dev --ignore-scripts
@@ -229,48 +229,30 @@ jobs:
         app-name: 'codas-api-prod'
         images: ${{ env.IMAGE_SHA }}
 
-  # JOB 2: Build, push and deploy the agent worker (assetmap/agent-worker) to Azure Container Apps.
-  # Runs after deploy-backend so the migrations it depends on are already applied. Skipped unless the
-  # repo variable AGENT_CONTAINERAPP_NAME is set; also needs AZURE_RESOURCE_GROUP.
-  #
-  # One-time Azure setup this job assumes (it only swaps the image of an existing app):
-  #   - A Container App named $AGENT_CONTAINERAPP_NAME in $AZURE_RESOURCE_GROUP with ingress
-  #     DISABLED (the worker serves no HTTP) and min replicas 1 — with no ingress nothing would
-  #     scale it up from zero, so the BullMQ consumer and its 03:30 IST catch-up job must stay running.
-  #   - Secrets DATABASE_URL, REDIS_URL (rediss:// for Azure Cache for Redis), ENCRYPTION_KEY (the
-  #     backend's key, byte for byte) and ANTHROPIC_API_KEY, mapped to env vars of the same name via
-  #     secretref:, plus NODE_ENV=production. Same database and Redis as codas-api-prod.
-  #   - Registry credentials for ghcr.io (username + a PAT with read:packages, stored as a secret),
-  #     e.g. az containerapp registry set -g RG -n NAME --server ghcr.io --username U --password P
-  #   - The AZURE_CREDENTIALS service principal has Contributor on the Container App.
-  # Container Apps probes are HTTP/TCP only, so the heartbeat file (AGENT_HEARTBEAT_FILE) is checked
-  # by docker-compose locally, not by Azure; watch the app's logs/restarts instead.
-  # Roll back: az containerapp update -g RG -n NAME --image ghcr.io/<repo>/agent-worker:<older sha12>
-  deploy-agent-worker:
+  # JOB 2a: Build and push the agent worker image (assetmap/agent-worker). Needs only `checks`, so it
+  # runs in parallel with deploy-backend and the image is ready by the time the backend is live,
+  # keeping the window where the new backend enqueues jobs for the OLD worker as short as possible.
+  # Always runs (even without a Container App) so a broken Dockerfile shows up on every push and an
+  # image exists in GHCR to create the Container App from.
+  build-agent-worker:
     runs-on: ubuntu-latest
-    needs: deploy-backend
-    if: ${{ vars.AGENT_CONTAINERAPP_NAME != '' }}
+    needs: checks
     permissions:
       contents: read
       packages: write
+    outputs:
+      image: ${{ steps.tags.outputs.image_sha }}
     steps:
-    - name: Check agent worker configuration
-      env:
-        RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-      run: |
-        if [ -z "$RG" ]; then
-          echo "::error::Repo variable AGENT_CONTAINERAPP_NAME is set but AZURE_RESOURCE_GROUP is not. Set both (or neither)."
-          exit 1
-        fi
-
     - name: Checkout Code
       uses: actions/checkout@v4
 
     - name: Set image tags
+      id: tags
       run: |
         IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}/agent-worker"
         echo "IMAGE=$IMAGE" >> $GITHUB_ENV
         echo "IMAGE_SHA=$IMAGE:${GITHUB_SHA::12}" >> $GITHUB_ENV
+        echo "image_sha=$IMAGE:${GITHUB_SHA::12}" >> $GITHUB_OUTPUT
 
     - name: Log in to GitHub Container Registry
       uses: docker/login-action@v3
@@ -289,19 +271,111 @@ jobs:
           ${{ env.IMAGE_SHA }}
           ${{ env.IMAGE }}:latest
 
+    - name: Warn when the worker is not deployed
+      if: ${{ vars.AGENT_CONTAINERAPP_NAME == '' }}
+      run: |
+        echo "::warning::Repo variable AGENT_CONTAINERAPP_NAME is not set, so $IMAGE_SHA was pushed but not deployed. Without a running agent worker, runs the production backend enqueues stay 'queued' and every later Rescan returns that same stuck run."
+
+  # JOB 2b: Roll the agent worker Container App to the image built above, once the backend (and its
+  # migrations) is live. Skipped unless the repo variable AGENT_CONTAINERAPP_NAME is set; also needs
+  # AZURE_RESOURCE_GROUP. Fails unless the new revision reaches Running within ~3 minutes.
+  #
+  # One-time Azure setup this job assumes (it only swaps the image of an existing app):
+  #   - A Container App named $AGENT_CONTAINERAPP_NAME in $AZURE_RESOURCE_GROUP, single revision mode,
+  #     ingress DISABLED (the worker serves no HTTP) and min replicas 1. With no ingress nothing would
+  #     scale it up from zero, so the BullMQ consumer and its 03:30 IST catch-up job must stay running.
+  #   - Secrets DATABASE_URL, REDIS_URL (rediss:// for Azure Cache for Redis), ENCRYPTION_KEY (the
+  #     backend's key, byte for byte) and ANTHROPIC_API_KEY, mapped to env vars of the same name via
+  #     secretref:, plus NODE_ENV=production. Same database and Redis as codas-api-prod. Nothing else:
+  #     no Setu/Surepass/DigiLocker credentials, the backend owns every external call.
+  #   - Registry credentials for ghcr.io (username + a PAT with read:packages, stored as a secret),
+  #     e.g. az containerapp registry set -g RG -n NAME --server ghcr.io --username U --password P
+  #   - The AZURE_CREDENTIALS service principal has Contributor on the Container App.
+  # Container Apps probes are HTTP/TCP only, so the image's heartbeat HEALTHCHECK is not used by Azure;
+  # this job checks the revision's runningState instead, and a worker that exits at startup (missing
+  # secret, bad DATABASE_URL, registry auth) never reaches Running.
+  # Roll back: az containerapp update -g RG -n NAME --image ghcr.io/<repo>/agent-worker:<older sha12>
+  deploy-agent-worker:
+    runs-on: ubuntu-latest
+    needs: [deploy-backend, build-agent-worker]
+    if: ${{ vars.AGENT_CONTAINERAPP_NAME != '' }}
+    permissions:
+      contents: read
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+      NAME: ${{ vars.AGENT_CONTAINERAPP_NAME }}
+      IMAGE_SHA: ${{ needs.build-agent-worker.outputs.image }}
+    steps:
+    - name: Check agent worker configuration
+      env:
+        HAS_MIGRATE_URL: ${{ secrets.AZURE_DATABASE_URL != '' }}
+      run: |
+        if [ -z "$RG" ]; then
+          echo "::error::Repo variable AGENT_CONTAINERAPP_NAME is set but AZURE_RESOURCE_GROUP is not. Set both (or neither)."
+          exit 1
+        fi
+        if [ -z "$IMAGE_SHA" ]; then
+          echo "::error::build-agent-worker did not report an image tag"
+          exit 1
+        fi
+        if [ "$HAS_MIGRATE_URL" != "true" ]; then
+          echo "::warning::AZURE_DATABASE_URL secret is not set, so deploy-backend applied no migrations. The agent worker needs backend migrations 032 and 034; apply them manually (cd assetmap/backend && npm run migrate) or its runs fail."
+        fi
+
     - name: Log in to Azure
       uses: azure/login@v2
       with:
         creds: ${{ secrets.AZURE_CREDENTIALS }}
 
     - name: Deploy to Azure Container App
-      env:
-        RG: ${{ vars.AZURE_RESOURCE_GROUP }}
-        NAME: ${{ vars.AGENT_CONTAINERAPP_NAME }}
       run: |
         az extension add --name containerapp --upgrade --only-show-errors
         az containerapp update -g "$RG" -n "$NAME" --image "$IMAGE_SHA" --only-show-errors \
           --query "{revision: properties.latestRevisionName, state: properties.provisioningState}" -o table
+
+    # `az containerapp update` only reports provisioningState; a revision whose container exits on
+    # startup still provisions "Succeeded". Wait for the revision itself to be Running.
+    - name: Wait for the new revision to be running
+      run: |
+        REV=$(az containerapp show -g "$RG" -n "$NAME" --query properties.latestRevisionName -o tsv)
+        if [ -z "$REV" ]; then echo "::error::Could not resolve the latest revision of $NAME"; exit 1; fi
+        echo "Revision: $REV"
+
+        dump_logs() {
+          echo "--- revision $REV ---"
+          az containerapp revision show -g "$RG" -n "$NAME" --revision "$REV" \
+            --query "{running: properties.runningState, provisioning: properties.provisioningState, health: properties.healthState, replicas: properties.replicas}" -o json || true
+          echo "--- system log (last 50) ---"
+          az containerapp logs show -g "$RG" -n "$NAME" --revision "$REV" --type system --tail 50 --follow false || true
+          echo "--- console log (last 50) ---"
+          az containerapp logs show -g "$RG" -n "$NAME" --revision "$REV" --type console --tail 50 --follow false || true
+        }
+
+        IMG=$(az containerapp revision show -g "$RG" -n "$NAME" --revision "$REV" \
+          --query "properties.template.containers[0].image" -o tsv)
+        if [ "$IMG" != "$IMAGE_SHA" ]; then
+          echo "::error::Latest revision $REV runs '$IMG', expected '$IMAGE_SHA'; the update did not take effect"
+          dump_logs; exit 1
+        fi
+
+        STATE=""
+        for i in $(seq 1 18); do
+          STATE=$(az containerapp revision show -g "$RG" -n "$NAME" --revision "$REV" \
+            --query properties.runningState -o tsv)
+          echo "[$i/18] runningState=$STATE"
+          case "$STATE" in
+            Running|RunningAtMaxScale)
+              echo "Revision $REV is running $IMAGE_SHA"
+              exit 0 ;;
+            Failed|Degraded|Stopped)
+              echo "::error::Revision $REV is $STATE"
+              dump_logs; exit 1 ;;
+          esac
+          sleep 10
+        done
+        echo "::error::Revision $REV did not reach Running within 3 minutes (last state: ${STATE:-unknown})"
+        dump_logs
+        exit 1
 
   # JOB 3: Build and Deploy Vite Frontend
   deploy-frontend:

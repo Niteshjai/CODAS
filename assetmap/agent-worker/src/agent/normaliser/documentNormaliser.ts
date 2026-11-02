@@ -43,8 +43,8 @@ export function normaliseDocumentData(
         gainLossPaise:      0,
         currency:           'INR',
 
-        assetName:          doc.vehicleNumber ?? doc.registrationNumber ??
-                            doc.name ?? 'Vehicle',
+        // asset_name is plaintext: no registration numbers (they stay in raw_data_enc)
+        assetName:          doc.name ?? 'Vehicle',
         assetSubtype:       doc.vehicleClass ?? doc.vehicleType,
 
         isActive:           true,
@@ -133,8 +133,8 @@ export function normaliseDocumentData(
         gainLossPaise:      0,
         currency:           'INR',
 
-        assetName:          doc.surveyNumber ?? doc.plotNumber ??
-                            doc.name ?? 'Land Document',
+        // asset_name is plaintext: no survey / plot numbers (they stay in raw_data_enc)
+        assetName:          doc.name ?? 'Land Document',
         assetSubtype:       doc.docType ?? 'land_record',
 
         isActive:           true,

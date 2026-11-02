@@ -9,6 +9,7 @@ import { bankHandler } from './handlers/bankHandler';
 import { insuranceHandler } from './handlers/insuranceHandler';
 import { dematHandler } from './handlers/dematHandler';
 import { nomineeNotifier } from './notifications/nomineeNotifier';
+import { snapshotFromCanonical } from './nomineeSnapshot';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Orchestrator — "Fill Once, Update Everywhere"
@@ -225,7 +226,6 @@ export const nomineeOrchestrator = {
       FROM canonical_assets
       WHERE user_id = $1
       AND is_active = true
-      AND (has_nominee = false OR has_nominee IS NULL)
       AND asset_class IN (
         'BANK_ACCOUNT','FIXED_DEPOSIT',
         'MUTUAL_FUND','EQUITY',
@@ -235,9 +235,15 @@ export const nomineeOrchestrator = {
     `;
     const params: any[] = [userId];
 
+    // has_nominee FALSE = the source says there is no nominee; NULL = it couldn't be checked.
+    // "Update all" (no assetIds) covers only the confirmed-missing accounts, matching the
+    // GET /nominee/missing list. Unverified (NULL) accounts are included only when the user
+    // picks them explicitly by id.
     if (assetIds && assetIds.length > 0) {
-      query += ` AND id = ANY($2)`;
+      query += ` AND (has_nominee = false OR has_nominee IS NULL) AND id = ANY($2)`;
       params.push(assetIds);
+    } else {
+      query += ` AND has_nominee = false`;
     }
 
     query += ` ORDER BY asset_class, institution_name`;
@@ -273,9 +279,8 @@ export const nomineeOrchestrator = {
       else if (updateMethod === 'form_email') formCount++;
       else                                    manualCount++;
 
-      const preNominee = account.nominee_name_enc
-        ? decryptPII(account.nominee_name_enc)
-        : null;
+      // Snapshot of the nominee before the update — PII, so stored as ciphertext only
+      const preNominee = snapshotFromCanonical(account.nominee_name_enc);
 
       const taskResult = await pool.query(`
         INSERT INTO nominee_update_tasks (

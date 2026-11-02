@@ -2,15 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
-  AlertOctagon, AlertTriangle, CheckCheck, CheckCircle2, ChevronDown, CircleSlash, Info,
+  AlertOctagon, AlertTriangle, CheckCheck, CheckCircle2, ChevronDown, CircleSlash, Clock, Info,
   Layers, RefreshCw, ScanSearch, Sparkles, TriangleAlert,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { userFacingMessage } from '../errors/ErrorCard';
 import { AppError } from '../../errors/AppError';
 import {
-  errorStatus, getAgentAnomalies, requestAgentRun, resolveAgentAnomaly, retryAfterSeconds,
-  type AgentAnomaly, type AgentRun, type AgentStatus, type AnomalySeverity,
+  errorStatus, getAgentAnomalies, isRunInFlight, isRunTakingLong, requestAgentRun, resolveAgentAnomaly,
+  retryAfterSeconds, type AgentAnomaly, type AgentRun, type AgentStatus, type AnomalySeverity,
 } from '../../services/agent';
 import { useAgentStatus, useNow } from './useAgentStatus';
 
@@ -21,6 +21,9 @@ import { useAgentStatus, useNow } from './useAgentStatus';
    ═══════════════════════════════════════════════════ */
 
 const ANOMALIES_ANCHOR = 'agent-anomalies';
+const CARD_ANCHOR = 'agent-scan';
+/** Rescan pause after a 429 whose Retry-After the browser can't read (cross-origin, header not exposed). */
+const FALLBACK_COOLDOWN_S = 5 * 60;
 
 // ── Plain-language copy ──────────────────────────────
 
@@ -100,6 +103,9 @@ function stepInWords(step: string | null): string {
   return i >= 0 ? STAGES[i].label : 'Organising your assets';
 }
 
+/** True when AI insights were missing from this run (reported apart from data sources). */
+const aiMissing = (run: AgentRun) => !run.aiUsed || run.stepsFailed.some(isAiStep);
+
 /** "land records and company records" from the run's failed steps (AI steps are reported separately). */
 function failedSourcesInWords(run: AgentRun): string | null {
   const names = run.stepsFailed.filter(s => !isAiStep(s)).map(s => SOURCE_WORDS[s] ?? 'some of your data');
@@ -147,22 +153,24 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString
 
 type View = 'never' | 'queued' | 'running' | 'completed' | 'partial' | 'failed' | 'cancelled';
 
+/** Same in-flight rule as the poller (isRunInFlight), so the card never shows "Scanning" without polling. */
 function viewOf(status: AgentStatus): View {
   const run = status.latestRun;
   if (!run) return status.inFlight ? 'queued' : 'never';
-  if (status.inFlight) return run.status === 'running' ? 'running' : 'queued';
-  if (run.status === 'queued' || run.status === 'running') return run.status; // defensive: inFlight lagging
+  if (isRunInFlight(status)) return run.status === 'running' ? 'running' : 'queued';
   return run.status;
 }
 
+const NEUTRAL_BADGE = 'bg-zinc-300/70 text-zinc-700 dark:bg-white/10 dark:text-zinc-300';
+
 const BADGE: Record<View, { label: string; className: string }> = {
-  never:     { label: 'Not scanned yet', className: 'bg-muted text-muted-foreground' },
+  never:     { label: 'Not scanned yet', className: NEUTRAL_BADGE },
   queued:    { label: 'Waiting to start', className: 'bg-sky-500/10 text-sky-700 dark:bg-sky-400/15 dark:text-sky-300' },
   running:   { label: 'Scanning', className: 'bg-lime-300/40 text-lime-900 dark:bg-lime-400/15 dark:text-lime-300' },
   completed: { label: 'Up to date', className: 'bg-emerald-500/10 text-emerald-700 dark:bg-emerald-400/15 dark:text-emerald-300' },
   partial:   { label: 'Partly refreshed', className: 'bg-amber-500/10 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300' },
   failed:    { label: "Didn't finish", className: 'bg-rose-500/10 text-rose-600 dark:bg-rose-400/15 dark:text-rose-300' },
-  cancelled: { label: 'Stopped', className: 'bg-muted text-muted-foreground' },
+  cancelled: { label: 'Stopped', className: NEUTRAL_BADGE },
 };
 
 // ── Card ─────────────────────────────────────────────
@@ -172,29 +180,48 @@ export default function AssetScanCard() {
   const now = useNow();
   const location = useLocation();
   const [starting, setStarting] = useState(false);
-  const [cooldownUntil, setCooldownUntil] = useState<number | null>(null);
+  // `estimated`: no readable Retry-After, so the pause length is our guess, not the server's
+  const [cooldown, setCooldown] = useState<{ until: number; estimated: boolean } | null>(null);
   const [showAnomalies, setShowAnomalies] = useState(false);
   const [retrying, setRetrying] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const wasInFlight = useRef<boolean | null>(null);
+  const pendingScroll = useRef(false);
 
-  // Deep link (/dashboard?tab=overview#agent-anomalies) opens the "needs a look" list
+  // Deep link (/dashboard?tab=overview#agent-anomalies) opens the "needs a look" list and brings it
+  // into view. location.key re-runs this when the same link is followed again.
   useEffect(() => {
-    if (location.hash === `#${ANOMALIES_ANCHOR}`) setShowAnomalies(true);
-  }, [location.hash]);
+    if (location.hash !== `#${ANOMALIES_ANCHOR}`) return;
+    setShowAnomalies(true);
+    pendingScroll.current = true;
+  }, [location.hash, location.key]);
+
+  // Scroll once the status has loaded (to the list when something is open, otherwise to the card)
+  useEffect(() => {
+    if (!pendingScroll.current || !status) return;
+    pendingScroll.current = false;
+    const id = window.requestAnimationFrame(() => {
+      const target = document.getElementById(status.openAnomalies > 0 ? ANOMALIES_ANCHOR : CARD_ANCHOR);
+      target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => window.cancelAnimationFrame(id);
+  }, [status, showAnomalies]);
 
   // Re-enable Rescan exactly when the rate-limit window ends
   useEffect(() => {
-    if (cooldownUntil == null) return;
-    const id = window.setTimeout(() => setCooldownUntil(null), Math.max(0, cooldownUntil - Date.now()));
+    if (cooldown == null) return;
+    const id = window.setTimeout(() => setCooldown(null), Math.max(0, cooldown.until - Date.now()));
     return () => window.clearTimeout(id);
-  }, [cooldownUntil]);
+  }, [cooldown]);
 
   // Tell the user when a scan they watched finishes
   useEffect(() => {
     if (!status) return;
     const prev = wasInFlight.current;
-    wasInFlight.current = status.inFlight;
-    if (prev !== true || status.inFlight) return;
+    const nowInFlight = isRunInFlight(status);
+    wasInFlight.current = nowInFlight;
+    if (prev !== true || nowInFlight) return;
     const run = status.latestRun;
     if (run?.status === 'completed' || run?.status === 'partial') {
       const changed = run.recordsCreated + run.recordsUpdated;
@@ -224,19 +251,31 @@ export default function AssetScanCard() {
       if (httpStatus === 402) return; // api.ts already opened the upgrade prompt
       if (httpStatus === 429) {
         const wait = retryAfterSeconds(err);
-        if (wait != null) setCooldownUntil(Date.now() + wait * 1000);
+        // No readable Retry-After (e.g. cross-origin): still pause Rescan so it can't be hammered
+        setCooldown({ until: Date.now() + (wait ?? FALLBACK_COOLDOWN_S) * 1000, estimated: wait == null });
         toast.info('You can rescan again later', {
           description: wait != null
             ? `You've used your rescans for now. Try again ${waitInWords(wait)}.`
-            : "You've used your rescans for now. Please try again later.",
+            : "You've used your rescans for now. Please try again a bit later.",
         });
         return;
       }
+      // api.ts skips its generic toast for this call, so this is the only one
       toast.error("Couldn't start a rescan", { description: userFacingMessage(err) });
     } finally {
       setStarting(false);
     }
   }, [starting, refresh, setStatus]);
+
+  const checkAgain = useCallback(async () => {
+    setChecking(true);
+    try {
+      await refresh();
+      setCheckedAt(Date.now());
+    } finally {
+      setChecking(false);
+    }
+  }, [refresh]);
 
   // ── Loading / load error ──
   if (!status) {
@@ -274,9 +313,12 @@ export default function AssetScanCard() {
   const view = viewOf(status);
   const run = status.latestRun;
   const inFlight = view === 'queued' || view === 'running';
+  const takingLong = inFlight && isRunTakingLong(status, now);
+  // An AI-only partial run refreshed every source: it is up to date, just without AI insights
+  const aiOnlyPartial = view === 'partial' && !!run && !failedSourcesInWords(run) && aiMissing(run);
   // Cleared by a timer when the window ends; Date.now() keeps the wait exact between minute ticks
-  const cooling = cooldownUntil != null;
-  const coolingSeconds = cooling ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 1000)) : 0;
+  const cooling = cooldown != null;
+  const coolingSeconds = cooldown ? Math.max(0, Math.ceil((cooldown.until - Date.now()) / 1000)) : 0;
   const lastScanned = relativeTime(
     run && !inFlight && (run.status === 'completed' || run.status === 'partial') ? run.completedAt : status.lastSuccessfulAt,
     now,
@@ -284,6 +326,9 @@ export default function AssetScanCard() {
 
   const subtitle = (() => {
     if (view === 'never') return 'Brings everything you have linked into one clean, organised list.';
+    if (view === 'queued') {
+      return lastScanned ? `Starting shortly · last finished ${lastScanned}` : 'Your first scan will start shortly';
+    }
     if (inFlight) {
       return lastScanned ? `Updating now · last finished ${lastScanned}` : 'Your first scan is in progress';
     }
@@ -300,9 +345,10 @@ export default function AssetScanCard() {
   })();
 
   const rescanLabel = view === 'never' ? 'Scan now' : view === 'failed' ? 'Try again' : 'Rescan';
+  const badge = aiOnlyPartial ? BADGE.completed : BADGE[view];
 
   return (
-    <CardShell>
+    <CardShell id={CARD_ANCHOR}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6">
         <div className="flex items-start gap-3.5 min-w-0 flex-1">
@@ -312,9 +358,9 @@ export default function AssetScanCard() {
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <h3 className="text-lg font-semibold text-foreground leading-tight">Portfolio scan</h3>
-              <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold', BADGE[view].className)}>
+              <span className={cn('inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold', badge.className)}>
                 {inFlight && <span className="size-1.5 rounded-full bg-current motion-safe:animate-pulse" aria-hidden="true" />}
-                {BADGE[view].label}
+                {badge.label}
               </span>
             </div>
             <p className="mt-1 text-[13px] text-muted-foreground">{subtitle}</p>
@@ -322,18 +368,20 @@ export default function AssetScanCard() {
         </div>
 
         <div className="flex flex-col items-stretch sm:items-end gap-1.5 shrink-0">
-          <button
-            type="button"
-            onClick={() => { void startScan(); }}
-            disabled={inFlight || starting || cooling}
-            className="inline-flex items-center justify-center gap-2 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 h-10 px-5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-          >
-            <RefreshCw className={cn('size-4', (inFlight || starting) && 'motion-safe:animate-spin')} strokeWidth={2} />
-            {inFlight ? 'Scanning…' : starting ? 'Starting…' : rescanLabel}
-          </button>
-          {cooling && (
+          {takingLong ? (
+            <button type="button" onClick={() => { void checkAgain(); }} disabled={checking} className={PRIMARY_BUTTON}>
+              <RefreshCw className={cn('size-4', checking && 'motion-safe:animate-spin')} strokeWidth={2} />
+              {checking ? 'Checking…' : 'Check again'}
+            </button>
+          ) : (
+            <button type="button" onClick={() => { void startScan(); }} disabled={inFlight || starting || cooling} className={PRIMARY_BUTTON}>
+              <RefreshCw className={cn('size-4', (view === 'running' || starting) && 'motion-safe:animate-spin')} strokeWidth={2} />
+              {view === 'queued' ? 'Waiting…' : view === 'running' ? 'Scanning…' : starting ? 'Starting…' : rescanLabel}
+            </button>
+          )}
+          {cooldown && !inFlight && (
             <p className="text-[12px] text-muted-foreground text-center sm:text-right" role="status">
-              You can rescan again {waitInWords(coolingSeconds)}
+              {cooldown.estimated ? 'Rescan is paused for a few minutes' : `You can rescan again ${waitInWords(coolingSeconds)}`}
             </p>
           )}
         </div>
@@ -343,6 +391,19 @@ export default function AssetScanCard() {
       <div className="mt-5 pt-5 border-t border-zinc-300/70 dark:border-white/5">
         {view === 'never' && <NeverScanned />}
         {inFlight && <InProgress run={view === 'running' ? run : null} queued={view === 'queued'} status={status} now={now} />}
+        {takingLong && (
+          <div className="mt-4">
+            <Notice tone="info" icon={Clock} title="This is taking longer than usual">
+              {view === 'queued' ? "Your scan hasn't started yet." : 'Your scan is still running.'}
+              {" We'll keep checking in the background, or you can check again now."}
+              {checkedAt != null && !checking && (
+                <span className="block mt-0.5 text-muted-foreground">
+                  Still in progress · checked {relativeTime(new Date(checkedAt).toISOString(), now)}
+                </span>
+              )}
+            </Notice>
+          </div>
+        )}
         {(view === 'completed' || view === 'partial') && run && (
           <>
             {view === 'partial' && <PartialNotice run={run} />}
@@ -372,11 +433,14 @@ export default function AssetScanCard() {
 
 // ── Pieces ───────────────────────────────────────────
 
-function CardShell({ children }: { children: React.ReactNode }) {
+const PRIMARY_BUTTON = 'inline-flex items-center justify-center gap-2 rounded-full bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 hover:bg-zinc-800 dark:hover:bg-zinc-200 h-10 px-5 text-sm font-medium shadow-sm transition active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
+
+function CardShell({ children, id }: { children: React.ReactNode; id?: string }) {
   return (
     <section
+      id={id}
       aria-label="Portfolio scan"
-      className="bg-gradient-to-br from-zinc-200/90 via-zinc-100/90 to-zinc-300/90 dark:from-[#1A1D27] dark:via-[#21253A] dark:to-[#1A1D27] shadow-[inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-none backdrop-blur-xl rounded-[24px] p-5 sm:p-6 border border-zinc-300 dark:border-[#2E3148]"
+      className="scroll-mt-24 bg-gradient-to-br from-zinc-200/90 via-zinc-100/90 to-zinc-300/90 dark:from-[#1A1D27] dark:via-[#21253A] dark:to-[#1A1D27] shadow-[inset_0_1px_0_rgba(255,255,255,1)] dark:shadow-none backdrop-blur-xl rounded-[24px] p-5 sm:p-6 border border-zinc-300 dark:border-[#2E3148]"
     >
       {children}
     </section>
@@ -436,15 +500,16 @@ function NeverScanned() {
       <p className="text-sm text-foreground">
         You haven't run a scan yet. It uses only the data you've already shared with AssetMap, and takes a few moments.
       </p>
-      <ul className="mt-4 grid grid-cols-1 md:grid-cols-3 gap-3">
+      {/* Phones: a compact list of titles; wider screens: tiles with the explanation */}
+      <ul className="mt-3 sm:mt-4 grid grid-cols-1 md:grid-cols-3 gap-1.5 sm:gap-3">
         {points.map(p => (
-          <li key={p.title} className="flex items-start gap-3 rounded-2xl bg-white/60 dark:bg-white/5 border border-white/70 dark:border-white/5 p-3.5">
-            <span className="size-8 shrink-0 rounded-xl bg-lime-100 dark:bg-lime-400/10 text-lime-800 dark:text-lime-300 grid place-items-center">
-              <p.icon className="size-4" strokeWidth={1.75} />
+          <li key={p.title} className="flex items-center sm:items-start gap-3 rounded-xl sm:rounded-2xl bg-white/60 dark:bg-white/5 border border-white/70 dark:border-white/5 px-3 py-2 sm:p-3.5">
+            <span className="size-7 sm:size-8 shrink-0 rounded-lg sm:rounded-xl bg-lime-100 dark:bg-lime-400/10 text-lime-800 dark:text-lime-300 grid place-items-center">
+              <p.icon className="size-3.5 sm:size-4" strokeWidth={1.75} />
             </span>
             <span className="min-w-0">
               <span className="block text-[13px] font-semibold text-foreground">{p.title}</span>
-              <span className="block text-[12px] leading-relaxed text-muted-foreground">{p.body}</span>
+              <span className="hidden sm:block text-[12px] leading-relaxed text-muted-foreground">{p.body}</span>
             </span>
           </li>
         ))}
@@ -513,16 +578,23 @@ function RunStats({ status, run }: { status: AgentStatus; run: AgentRun }) {
 
 function PartialNotice({ run }: { run: AgentRun }) {
   const failed = failedSourcesInWords(run);
-  const lines: string[] = [];
-  if (failed) lines.push(`We couldn't refresh your ${failed} this time, so ${failed.includes(' and ') ? 'those were' : 'that was'} left as before. Everything else was organised.`);
-  if (!run.aiUsed) lines.push('AI insights were unavailable, but your assets were still organised.');
-  if (lines.length === 0) lines.push('A few steps didn’t finish, but your assets were still organised.');
+  const noAi = aiMissing(run);
+  // Only AI was missing: every source was refreshed, so this is information, not a problem to retry
+  if (!failed && noAi) {
+    return (
+      <div className="mb-4">
+        <Notice tone="info" icon={Info} title="Organised without AI insights">
+          All your data was refreshed and organised. AI explanations weren't available for this scan.
+        </Notice>
+      </div>
+    );
+  }
+  const text = failed
+    ? `We couldn't refresh your ${failed} this time, so ${failed.includes(' and ') ? 'those were' : 'that was'} left as before.${noAi ? " AI insights weren't available either." : ''} Everything else was organised, and we'll try again on the next scan.`
+    : "A few steps didn't finish, but your assets were still organised. We'll try again on the next scan.";
   return (
     <div className="mb-4">
-      <Notice tone="warning" icon={TriangleAlert} title="Some of this scan didn't complete">
-        {lines.map(l => <span key={l} className="block">{l}</span>)}
-        <span className="block mt-0.5">We'll try again on the next scan.</span>
-      </Notice>
+      <Notice tone="warning" icon={TriangleAlert} title="Some of this scan didn't complete">{text}</Notice>
     </div>
   );
 }
@@ -591,12 +663,22 @@ function Anomalies({ count, open, onToggle, onResolved, now }: {
 
   const resolve = async (item: AgentAnomaly) => {
     setResolving(item.id);
-    try {
-      await resolveAgentAnomaly(item.id);
+    const done = () => {
       setItems(prev => prev?.filter(i => i.id !== item.id) ?? prev);
       onResolved();
+    };
+    try {
+      await resolveAgentAnomaly(item.id);
+      done();
       toast.success('Marked as reviewed', { description: ANOMALY_WORDS[item.type] ?? 'Item reviewed' });
     } catch (err) {
+      // 404: already resolved elsewhere (another tab or device): the end state is what the user wanted
+      if (errorStatus(err) === 404) {
+        done();
+        toast.info('Already reviewed', { description: ANOMALY_WORDS[item.type] ?? 'This item was already marked as reviewed.' });
+        return;
+      }
+      // api.ts skips its generic toast for this call, so this is the only one
       toast.error("Couldn't update that item", { description: userFacingMessage(err) });
     } finally {
       setResolving(null);

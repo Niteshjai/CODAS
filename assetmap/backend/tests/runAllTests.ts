@@ -29,6 +29,7 @@ import { registerAccountSettingsTests } from './services/accountSettings.test';
 import { registerNotificationCenterTests } from './services/notificationCenter.test';
 import { registerSpendAiTests } from './services/spendAi.test';
 import { registerAgentRunsTests } from './services/agentRuns.test';
+import { registerAgentDataReaderTests } from './services/agentDataReaders.test';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from '../src/workers/redisConnection';
 import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
@@ -72,6 +73,7 @@ async function main() {
   registerNotificationCenterTests();
   registerSpendAiTests();
   registerAgentRunsTests();
+  registerAgentDataReaderTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

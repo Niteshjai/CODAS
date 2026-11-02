@@ -342,6 +342,10 @@ export async function handleConsentCallback(
         error: (error as Error).message,
       });
     });
+  } else if (mappedStatus === 'REVOKED' || mappedStatus === 'EXPIRED') {
+    // The AA accounts behind this consent must leave the agent's canonical view; the agent's
+    // catch-up never selects a user whose only source was AA once the consent is gone.
+    void enqueueAgentRun(userId, 'data_updated', { reason: mappedStatus === 'REVOKED' ? 'consent_revoked' : 'consent_expired' });
   }
 }
 
@@ -662,7 +666,7 @@ export async function revokeConsent(
       await client.put(`/v2/consents/${consentId}/revoke`);
     }
 
-    await pool.query(
+    const revoked = await pool.query(
       "UPDATE consents SET status = 'REVOKED', revoked_at = NOW() WHERE consent_id = $1 AND user_id = $2",
       [consentId, userId]
     );
@@ -670,6 +674,11 @@ export async function revokeConsent(
     await auditLogger.log(userId, 'CONSENT_REVOKED', 'consents', consentId, ipAddress, userAgent);
 
     logger.info('Consent revoked', { userId, consentId });
+
+    // Deactivate this consent's accounts in the agent's canonical view (never throws)
+    if ((revoked.rowCount ?? 0) > 0) {
+      void enqueueAgentRun(userId, 'data_updated', { reason: 'consent_revoked' });
+    }
   } catch (error) {
     logger.error('Failed to revoke consent', {
       consentId,

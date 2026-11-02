@@ -1,5 +1,6 @@
 import axios     from 'axios'
 import type { Queryable } from '../../db/types'
+import { config } from '../../config'
 
 // ─────────────────────────────────────────────
 // Fetch MCA21 Data Tool
@@ -7,7 +8,9 @@ import type { Queryable } from '../../db/types'
 // for directorships and shareholdings linked
 // to the user's PAN.
 // External call: only reachable when AGENT_ENABLE_EXTERNAL_SOURCES=true
-// (the backend has no MCA21 storage yet). Never logs the PAN.
+// (the backend has no MCA21 storage yet) AND a real endpoint is configured
+// (MCA_API_URL + MCA_API_KEY); otherwise skipped, so the PAN never goes to a
+// placeholder host. Never logs the PAN.
 // ─────────────────────────────────────────────
 
 interface FetchMCAParams {
@@ -21,6 +24,17 @@ export async function fetchMCADataTool(
 ): Promise<any> {
   const { userId, pan } = params
 
+  const api = config.mcaApi()
+  if (!api) {
+    return {
+      success: false,
+      skipped: true,
+      source:  'mca21',
+      error:   'MCA21 is not configured (MCA_API_URL / MCA_API_KEY)',
+      companies: [],
+    }
+  }
+
   if (!pan) {
     return {
       success: false,
@@ -32,11 +46,10 @@ export async function fetchMCADataTool(
   }
 
   try {
-    // Mock API for MCA21
     const mcaRes = await axios.post(
-      'https://mock-kyc-api.example.com/mca/search',
+      api.url,
       { pan },
-      { headers: { 'Authorization': 'Bearer mock-token' }, timeout: 15000 }
+      { headers: { 'Authorization': `Bearer ${api.key}` }, timeout: 15000 }
     )
 
     const companies = mcaRes.data?.companies ?? []
@@ -56,7 +69,8 @@ export async function fetchMCADataTool(
     return {
       success:   false,
       source:    'mca21',
-      error:     error.message,
+      // Status only: an axios message can echo the request
+      error:     `MCA21 search failed (${error.response?.status ?? 'no response'})`,
       companies: [],
       metadata: {
         fetchedAt: new Date().toISOString(),

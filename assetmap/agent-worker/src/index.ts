@@ -6,6 +6,10 @@ const REQUIRED_ENV = ['DATABASE_URL', 'REDIS_URL', 'ENCRYPTION_KEY']
 
 /** worker.close() waits for in-flight jobs; cap it so the platform's kill timeout is not hit. */
 const SHUTDOWN_GRACE_MS = 25_000
+/** pool.end() waits for checked-out clients (a run still in flight after a forced close). */
+const CLOSE_CONNECTIONS_MS = 2_000
+/** Absolute cap from the signal to process exit, whatever is still pending. */
+const SHUTDOWN_HARD_MS = 28_000
 
 async function main(): Promise<void> {
   const missing = REQUIRED_ENV.filter(key => !process.env[key]?.trim())
@@ -26,7 +30,7 @@ async function main(): Promise<void> {
   const { aiAvailable }                        = await import('./agent/ai')
   const { getPool, closeConnections }          = await import('./db/connections')
   const { setupSchedulers, getSchedulerQueue } = await import('./agent/queue/agentScheduler')
-  const { startSchedulerWorker }               = await import('./agent/queue/schedulerWorker')
+  const { startSchedulerWorker, sweepStaleRuns } = await import('./agent/queue/schedulerWorker')
   const { startAgentWorker }                   = await import('./agent/queue/agentWorker')
   const { getAgentQueue }                      = await import('./agent/queue/agentQueue')
   const { startHeartbeat }                     = await import('./heartbeat')
@@ -45,6 +49,9 @@ async function main(): Promise<void> {
   aiAvailable()
 
   await setupSchedulers()
+  // Repair runs a previous worker left 'running' (or 'queued' without a job) now, rather
+  // than at the next hourly sweep; never fatal.
+  await sweepStaleRuns().catch((err: any) => console.error(`[Startup] Stale-run sweep failed: ${err.message}`))
   const schedulerWorker = startSchedulerWorker()
   const agentWorker     = startAgentWorker()
   const stopHeartbeat   = startHeartbeat([agentWorker, schedulerWorker])
@@ -61,6 +68,12 @@ async function main(): Promise<void> {
     shuttingDown = true
     console.log(`[Shutdown] ${signal} received — no new jobs; finishing in-flight runs (max ${SHUTDOWN_GRACE_MS / 1000}s)`)
     stopHeartbeat()
+    // Whatever hangs below (a forced-closed run still holding its pg client keeps
+    // pool.end() waiting), exit before the platform's kill timeout.
+    setTimeout(() => {
+      console.warn('[Shutdown] Hard deadline reached; exiting')
+      process.exit(1)
+    }, SHUTDOWN_HARD_MS).unref()
 
     const graceful = Promise.allSettled([agentWorker.close(), schedulerWorker.close()])
     const timedOut = await Promise.race([
@@ -74,8 +87,12 @@ async function main(): Promise<void> {
     }
 
     await Promise.allSettled([getAgentQueue().close(), getSchedulerQueue().close()])
-    await closeConnections()
-    console.log('[Shutdown] Clean exit')
+    const closed = await Promise.race([
+      closeConnections().then(() => true),
+      new Promise<boolean>(resolve => setTimeout(() => resolve(false), CLOSE_CONNECTIONS_MS).unref()),
+    ])
+    // An abandoned in-flight run is retried by BullMQ (stalled-job recovery) on the next start
+    console.log(closed ? '[Shutdown] Clean exit' : '[Shutdown] Connections still busy; exiting anyway')
     process.exit(0)
   }
 

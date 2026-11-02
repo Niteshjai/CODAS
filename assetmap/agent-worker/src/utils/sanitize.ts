@@ -1,3 +1,5 @@
+import { createHash } from 'crypto'
+
 // ─────────────────────────────────────────────
 // Input sanitisers for data coming from external
 // APIs and from the LLM. A single NaN, over-long
@@ -88,4 +90,14 @@ export function monthsSince(value: unknown): number | null {
   const iso = toIsoDate(value)
   if (!iso) return null
   return Math.floor((Date.now() - new Date(iso).getTime()) / (1000 * 60 * 60 * 24 * 30))
+}
+
+/**
+ * Opaque, stable reference for a record (24 hex chars of a SHA-256). Used for
+ * plaintext columns such as canonical_assets.source_record_ids and
+ * asset_dedup_log.duplicate_ref, which must never hold account, folio, member
+ * or policy numbers (even masked ones).
+ */
+export function opaqueRef(...parts: Array<string | undefined | null>): string {
+  return createHash('sha256').update(parts.map(p => String(p ?? '').trim()).join('|')).digest('hex').slice(0, 24)
 }

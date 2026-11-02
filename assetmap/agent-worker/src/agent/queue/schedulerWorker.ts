@@ -1,18 +1,69 @@
 import { Worker } from 'bullmq'
 import type { Queryable } from '../../db/types'
-import { enqueueAgentRun } from './agentQueue'
-import { CATCH_UP_JOB_NAME, SCHEDULER_QUEUE_NAME } from './agentScheduler'
+import { enqueueAgentRun, getAgentQueue } from './agentQueue'
+import { CATCH_UP_JOB_NAME, SCHEDULER_QUEUE_NAME, SWEEP_JOB_NAME } from './agentScheduler'
 import { getPool, getRedis } from '../../db/connections'
 import { config } from '../../config'
 
 /** A run still `running` after this long belongs to a dead worker. */
 const STALE_RUNNING = '2 hours'
+/** A `queued` run older than this is checked against its BullMQ job. */
+const OLD_QUEUED = '2 hours'
+const SWEEP_QUEUED_LIMIT = 500
+
+/**
+ * Repair runs that would otherwise block their user (one queued run per user; the
+ * catch-up skips users with a run in flight). Runs at startup, hourly, and before
+ * each catch-up:
+ *  - `running` for over 2h → failed (the worker died mid-run, or BullMQ failed the
+ *    stalled job without calling the processor)
+ *  - `queued` for over 2h whose job is gone, failed or completed → failed ('Job lost'):
+ *    nothing would ever process it. Queued runs whose job is still waiting/delayed
+ *    (a long backlog) are left alone.
+ */
+export async function sweepStaleRuns(db: Queryable = getPool()): Promise<{ running: number; queued: number }> {
+  const stale = await db.query(`
+    UPDATE agent_runs
+       SET status = 'failed', completed_at = NOW(), current_step = NULL,
+           error_message = 'Run abandoned (worker stopped mid-run)'
+     WHERE status = 'running' AND COALESCE(started_at, queued_at) < NOW() - INTERVAL '${STALE_RUNNING}'
+  `)
+  if (stale.rowCount) console.warn(`[Scheduler] Marked ${stale.rowCount} abandoned run(s) failed`)
+
+  const queued = await db.query<{ id: string }>(`
+    SELECT id FROM agent_runs
+     WHERE status = 'queued' AND queued_at < NOW() - INTERVAL '${OLD_QUEUED}'
+     ORDER BY queued_at
+     LIMIT ${SWEEP_QUEUED_LIMIT}
+  `)
+  let lost = 0
+  const queue = getAgentQueue()
+  for (const { id } of queued.rows) {
+    try {
+      const job   = await queue.getJob(id)
+      const state = job ? await job.getState() : 'missing'
+      if (state !== 'missing' && state !== 'failed' && state !== 'completed' && state !== 'unknown') continue
+      const res = await db.query(`
+        UPDATE agent_runs
+           SET status = 'failed', completed_at = NOW(), current_step = NULL, error_message = 'Job lost'
+         WHERE id = $1 AND status = 'queued'
+      `, [id])
+      lost += res.rowCount ?? 0
+    } catch (err: any) {
+      console.error(`[Scheduler] Could not check queued run ${id}: ${err.message}`)
+    }
+  }
+  if (lost) console.warn(`[Scheduler] Marked ${lost} queued run(s) without a live job failed`)
+  return { running: stale.rowCount ?? 0, queued: lost }
+}
 
 /**
  * Users the daily catch-up should refresh: they have source data the agent reads
  * (AA snapshots of an ACTIVE consent, active land records, or unclaimed findings),
  * no run in flight, and either no successful run in the last 7 days or source
- * data newer than their last finished run. No PII is selected.
+ * data newer than their last finished run. Also users whose AA consents are all
+ * revoked/expired but who still have active setu_aa assets: their run is a
+ * successful empty AA load that deactivates those assets. No PII is selected.
  */
 const CATCH_UP_SQL = `
   WITH src AS (
@@ -25,7 +76,11 @@ const CATCH_UP_SQL = `
           WHERE lr.user_id = u.id AND lr.is_active IS NOT FALSE),
         (SELECT MAX(f.created_at) FROM unclaimed_assets_found f
           WHERE f.user_id = u.id)
-      ) AS newest_source_at
+      ) AS newest_source_at,
+      (EXISTS (SELECT 1 FROM canonical_assets ca
+                WHERE ca.user_id = u.id AND ca.primary_source = 'setu_aa' AND ca.is_active IS NOT FALSE)
+       AND NOT EXISTS (SELECT 1 FROM consents c WHERE c.user_id = u.id AND c.status = 'ACTIVE')
+      ) AS aa_orphaned
     FROM users u
   ), runs AS (
     SELECT r.user_id,
@@ -38,27 +93,22 @@ const CATCH_UP_SQL = `
   SELECT src.user_id
   FROM src
   LEFT JOIN runs ON runs.user_id = src.user_id
-  WHERE src.newest_source_at IS NOT NULL
+  WHERE (src.newest_source_at IS NOT NULL OR src.aa_orphaned)
     AND COALESCE(runs.in_flight, false) = false
     AND (
-      runs.last_ok_at IS NULL
+      src.aa_orphaned
+      OR runs.last_ok_at IS NULL
       OR runs.last_ok_at < NOW() - INTERVAL '7 days'
       OR runs.last_finished_at IS NULL
       OR src.newest_source_at > runs.last_finished_at
     )
-  ORDER BY src.newest_source_at DESC
+  ORDER BY src.newest_source_at DESC NULLS LAST
   LIMIT $1
 `
 
 export async function runCatchUp(db: Queryable = getPool()): Promise<{ selected: number; enqueued: number; deduped: number }> {
-  // Runs left 'running' by a crashed worker would block their users forever
-  const stale = await db.query(`
-    UPDATE agent_runs
-       SET status = 'failed', completed_at = NOW(), current_step = NULL,
-           error_message = 'Run abandoned (worker stopped mid-run)'
-     WHERE status = 'running' AND COALESCE(started_at, queued_at) < NOW() - INTERVAL '${STALE_RUNNING}'
-  `)
-  if (stale.rowCount) console.warn(`[Scheduler] Marked ${stale.rowCount} abandoned run(s) failed`)
+  // Runs left 'running' by a crashed worker (or 'queued' without a job) would block their users
+  await sweepStaleRuns(db)
 
   const cap = config.catchUpCap()
   const res = await db.query<{ user_id: string }>(CATCH_UP_SQL, [cap])
@@ -92,6 +142,7 @@ export function startSchedulerWorker(): Worker {
     SCHEDULER_QUEUE_NAME,
     async (job) => {
       if (job.name === CATCH_UP_JOB_NAME) return runCatchUp()
+      if (job.name === SWEEP_JOB_NAME)    return sweepStaleRuns()
       // Leftovers from the removed 02:00 / 6-hourly / weekly schedules
       console.warn(`[Scheduler] Ignoring obsolete job ${job.name}`)
     },

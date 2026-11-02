@@ -121,7 +121,8 @@ async function registerPlugins() {
   await app.register(cors, { 
     origin: env.FRONTEND_URL, 
     credentials: true,
-    exposedHeaders: ['x-access-token', 'x-refresh-token']
+    // retry-after: the SPA reads it on 429s; the API is cross-origin from the SPA in production
+    exposedHeaders: ['x-access-token', 'x-refresh-token', 'retry-after']
   });
   // General per-IP limit. In production the counters live in Redis so every instance shares
   // them; if Redis is briefly unreachable requests are allowed rather than failed.

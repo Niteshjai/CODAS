@@ -1,5 +1,6 @@
 import type { Queryable } from '../../db/types'
 import { CanonicalAsset, withComputedGainLoss } from '../schemas/canonicalAsset'
+import { opaqueRef } from '../../utils/sanitize'
 
 export async function deduplicateDataTool(
   db: Queryable,
@@ -21,6 +22,7 @@ export async function deduplicateDataTool(
       continue
     }
 
+    const sameSource = existing.primarySource === asset.primarySource
     seen.set(hash, mergeAssets(existing, asset))
 
     await db.query(`
@@ -31,22 +33,37 @@ export async function deduplicateDataTool(
     `, [
       runId, userId,
       asset.primarySource,
-      String(Object.values(asset.sourceRecordIds ?? {})[0] ?? 'unknown').slice(0, 200),
-      'merge_keep_higher_value',
-      ['currentValuePaise', 'investedValuePaise', 'secondarySources']
+      duplicateRef(userId, asset),
+      sameSource ? 'merge_keep_newest' : 'merge_keep_higher_value',
+      sameSource ? ['sourceRecordIds'] : ['currentValuePaise', 'investedValuePaise', 'secondarySources'],
     ])
   }
 
   return [...seen.values(), ...noHash]
 }
 
+/**
+ * duplicate_ref is a plaintext column: use the record's own source id, which the
+ * normalisers make opaque (sha-based for setu_aa / iepf / epfo / irdai, row uuid for
+ * land), or a hash when there is none. Never an account, folio or policy number.
+ */
+function duplicateRef(userId: string, asset: CanonicalAsset): string {
+  const id = asset.sourceRecordIds?.[asset.primarySource]
+  return id ? String(id).slice(0, 200) : opaqueRef(userId, asset.primarySource, asset.dedupHash ?? 'unknown')
+}
+
 function mergeAssets(
   primary: CanonicalAsset,
   secondary: CanonicalAsset
 ): CanonicalAsset {
-  // Keep the valuation from whichever record reports the higher value, and
-  // take its invested/gain figures with it so gain/loss stays consistent.
-  const valueFrom = secondary.currentValuePaise > primary.currentValuePaise ? secondary : primary
+  // Same source twice (e.g. one account under two AA consents): loaders return the
+  // newest record first, so keep the first record's valuation — a higher value from an
+  // older, no-longer-refreshed record is stale. Across different sources, keep the
+  // valuation from whichever record reports the higher value, and take its
+  // invested/gain figures with it so gain/loss stays consistent.
+  const valueFrom = primary.primarySource === secondary.primarySource
+    ? primary
+    : secondary.currentValuePaise > primary.currentValuePaise ? secondary : primary
 
   const secondarySources = [...new Set([
     ...primary.secondarySources,

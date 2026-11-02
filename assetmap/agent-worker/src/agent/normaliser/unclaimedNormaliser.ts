@@ -1,5 +1,5 @@
 import { CanonicalAsset } from '../schemas/canonicalAsset'
-import { toNumber, toPaise } from '../../utils/sanitize'
+import { toNumber, toPaise, opaqueRef } from '../../utils/sanitize'
 
 // ─────────────────────────────────────────────
 // Unclaimed Assets Normaliser
@@ -25,7 +25,7 @@ export function normaliseUnclaimedData(
           primarySource:      'iepf',
           secondarySources:   [],
           sourceRecordIds:    {
-            iepf: String(record.source_ref ?? record.reference_number ?? record.id ?? record.investor_id)
+            iepf: record.source_ref ?? opaqueRef(userId, 'iepf', record.reference_number ?? record.id ?? record.investor_id)
           },
 
           institutionName:    record.company_name ?? record.issuer,
@@ -64,7 +64,7 @@ export function normaliseUnclaimedData(
           primarySource:      'iepf',
           secondarySources:   [],
           sourceRecordIds:    {
-            iepf: String(record.source_ref ?? record.reference_number ?? record.id)
+            iepf: record.source_ref ?? opaqueRef(userId, 'iepf', record.reference_number ?? record.id)
           },
 
           institutionName:    record.company_name ?? record.issuer,
@@ -109,7 +109,7 @@ export function normaliseUnclaimedData(
         secondarySources:   [],
         sourceRecordIds:    {
           // Opaque ref when available: source_record_ids is not encrypted
-          epfo: String(account.source_ref ?? account.uan ?? account.member_id ?? account.id)
+          epfo: account.source_ref ?? opaqueRef(userId, 'epfo', account.uan ?? account.member_id ?? account.id)
         },
 
         institutionName:    account.establishment_name ?? account.company_name,
@@ -124,7 +124,7 @@ export function normaliseUnclaimedData(
         gainLossPaise:      toPaise(account.interest_earned),
         currency:           'INR',
 
-        assetName:          `EPF — ${account.establishment_name ?? account.uan ?? 'Unknown'}`,
+        assetName:          `EPF — ${account.establishment_name ?? 'EPFO'}`,
         assetSubtype:       account.account_type ?? 'epf',
 
         isActive:           account.status !== 'SETTLED' &&
@@ -153,7 +153,7 @@ export function normaliseUnclaimedData(
         primarySource:      'epfo',
         secondarySources:   [],
         sourceRecordIds:    {
-          epfo: `eps_${pension.source_ref ?? pension.uan ?? pension.member_id}`
+          epfo: `eps_${pension.source_ref ?? opaqueRef(userId, 'epfo', pension.uan ?? pension.member_id)}`
         },
 
         institutionName:    pension.establishment_name ?? pension.company_name,
@@ -193,7 +193,7 @@ export function normaliseUnclaimedData(
         assetClass:         'UNCLAIMED',
         primarySource:      'irdai',
         secondarySources:   [],
-        sourceRecordIds:    { irdai: String(record.source_ref ?? record.id ?? '') },
+        sourceRecordIds:    { irdai: record.source_ref ?? opaqueRef(userId, 'irdai', record.policy_number ?? record.id) },
 
         institutionName:    record.company_name ?? 'Insurer',
         institutionType:    'IRDAI',

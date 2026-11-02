@@ -70,11 +70,13 @@ function assetRow(userId: string, runId: string, asset: CanonicalAsset): Array<[
     ['ai_category_label',     truncate(asset.ai_category_label, 100) ?? null],
     ['ai_risk_level',         asset.ai_risk_level ?? null],
     ['ai_liquidity_score',    (() => { const s = clamp(asset.ai_liquidity_score, 0, 100); return s === undefined ? null : Math.round(s) })()],
-    ['ai_anomaly_flag',       asset.ai_anomaly_flag ?? false],
+    // Fallback enrichment (no Claude) leaves these undefined → NULL, and
+    // ai_enriched_at NULL marks the row as not AI-enriched (see AI_MERGE).
+    ['ai_anomaly_flag',       asset.ai_anomaly_flag ?? null],
     ['ai_anomaly_reason',     asset.ai_anomaly_reason ?? null],
-    ['ai_recommendations',    asset.ai_recommendations ?? []],
+    ['ai_recommendations',    asset.ai_recommendations ?? null],
     ['ai_summary',            asset.ai_summary ?? null],
-    ['ai_enriched_at',        asset.ai_enriched_at ?? new Date().toISOString()],
+    ['ai_enriched_at',        asset.ai_enriched_at ?? null],
     ['dedup_hash',            asset.dedupHash ?? null],
     ['digilocker_uri',        asset.digilockerUri ?? null],
     ['document_available',    asset.documentAvailable ?? false],
@@ -94,10 +96,23 @@ const UPDATE_COLUMNS = [
   'is_active', 'is_dormant',
   'title_status', 'ownership_type',
   'opened_date', 'maturity_date', 'last_transaction_date', 'valuation_date',
-  'ai_category_label', 'ai_risk_level', 'ai_liquidity_score',
-  'ai_anomaly_flag', 'ai_anomaly_reason', 'ai_recommendations', 'ai_summary', 'ai_enriched_at',
   'digilocker_uri', 'document_available', 'raw_data_enc',
 ]
+
+/**
+ * AI enrichment columns. A run without Claude writes ai_enriched_at = NULL: it then
+ * keeps the row's existing enrichment (a real earlier one is never wiped by an AI
+ * outage) and only fills columns that are still empty. A real enrichment
+ * (ai_enriched_at set) replaces all of them.
+ */
+const AI_COLUMNS = [
+  'ai_category_label', 'ai_risk_level', 'ai_liquidity_score',
+  'ai_anomaly_flag', 'ai_anomaly_reason', 'ai_recommendations', 'ai_summary', 'ai_enriched_at',
+]
+const AI_MERGE = AI_COLUMNS.map(c => `
+          ${c} = CASE WHEN EXCLUDED.ai_enriched_at IS NULL
+                   THEN COALESCE(canonical_assets.${c}, EXCLUDED.${c})
+                   ELSE EXCLUDED.${c} END`).join(',')
 
 /**
  * Backend-owned nominee state: the nominee verifier sets has_nominee = TRUE.
@@ -114,7 +129,7 @@ const UPSERT_SQL = (columns: string[]) => `
         INSERT INTO canonical_assets (${columns.join(', ')}, last_synced_at, next_sync_at, is_stale)
         VALUES (${columns.map((_, i) => `$${i + 1}`).join(', ')}, NOW(), NOW() + INTERVAL '${SYNC_INTERVAL}', false)
         ON CONFLICT (dedup_hash) DO UPDATE SET
-          ${UPDATE_COLUMNS.map(c => `${c} = EXCLUDED.${c}`).join(',\n          ')},${NOMINEE_MERGE},
+          ${UPDATE_COLUMNS.map(c => `${c} = EXCLUDED.${c}`).join(',\n          ')},${NOMINEE_MERGE},${AI_MERGE},
           last_synced_at = NOW(),
           next_sync_at   = NOW() + INTERVAL '${SYNC_INTERVAL}',
           is_stale       = false,

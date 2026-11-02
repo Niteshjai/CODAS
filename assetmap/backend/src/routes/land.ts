@@ -9,6 +9,7 @@ import { pool } from '../db/connection'
 import { ConsentModel } from '../models/consent'
 
 import { planEnforcer } from '../plans/planEnforcer'
+import { enqueueAgentRun } from '../agent/agentRuns'
 
 export async function landRoutes(app: FastifyInstance) {
 
@@ -155,6 +156,8 @@ export async function landRoutes(app: FastifyInstance) {
       )
 
       await landCache.invalidateUserRecords(request.user!.id)
+      // Let the asset-orchestration agent pick up the new parcel (never throws, deduped per user)
+      void enqueueAgentRun(request.user!.id, 'data_updated', { reason: 'land_records', trigger: 'manual' })
 
       return reply.status(201).send({
         success: true, data: { id: recordId }
@@ -187,6 +190,10 @@ export async function landRoutes(app: FastifyInstance) {
       )
       await landCache.invalidateSingleRecord(recordId)
       await landCache.invalidateUserRecords(request.user!.id)
+      // The agent reads ownership_type (not notes): only an ownership change needs a re-run
+      if ((request.body as Record<string, unknown> | undefined)?.ownershipType !== undefined) {
+        void enqueueAgentRun(request.user!.id, 'data_updated', { reason: 'land_records', trigger: 'manual_update' })
+      }
       return { success: true }
     }
   })
@@ -206,6 +213,8 @@ export async function landRoutes(app: FastifyInstance) {
       await softDeleteLandRecord(pool, recordId, request.user!.id)
       await landCache.invalidateSingleRecord(recordId)
       await landCache.invalidateUserRecords(request.user!.id)
+      // A deleted parcel must leave the canonical view; catch-up only sees active land rows
+      void enqueueAgentRun(request.user!.id, 'data_updated', { reason: 'land_records', trigger: 'manual_delete' })
       return { success: true }
     }
   })

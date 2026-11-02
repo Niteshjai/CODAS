@@ -13,7 +13,10 @@ export const INVESTMENT_CLASSES  = ['MUTUAL_FUND', 'EQUITY', 'NPS', 'EPF', 'PPF'
 export const PROPERTY_CLASSES    = ['LAND', 'PROPERTY', 'REAL_ESTATE'] as const
 export const OTHER_ASSET_CLASSES = ['VEHICLE', 'OTHER'] as const
 
-/** Every class whose current_value_paise counts towards the borrower's assets. */
+/**
+ * Every class whose current_value_paise counts towards the borrower's assets. Also the
+ * definition of "holdings" for the family vault's combined net worth (family/familyAggregator).
+ */
 export const COUNTED_ASSET_CLASSES: readonly string[] = [
   ...LIQUID_CLASSES, ...INVESTMENT_CLASSES, ...PROPERTY_CLASSES, ...OTHER_ASSET_CLASSES,
 ]

@@ -74,6 +74,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # The `builder` stage keeps devDependencies (tsx) so `npm run dev` below can run; the final
+      # `runner` stage is production-only (npm ci --omit=dev) and is what CI ships to Azure.
+      target: builder
     container_name: assetmap-backend
     restart: unless-stopped
     ports:
@@ -119,39 +122,45 @@ services:
       - assetmap-internal
 
   # Claude asset-orchestration worker (BullMQ consumer of the backend's `asset-orchestration` queue).
-  # No port. ENCRYPTION_KEY / ANTHROPIC_API_KEY come from the backend's .env so both services share
-  # the same key; without ANTHROPIC_API_KEY it runs in deterministic (non-AI) mode.
+  # No port, no source mount: it runs the image's bundled dist/index.js, so rebuild after code changes
+  # (`docker compose up -d --build agent-worker`). Image healthcheck: heartbeat file mtime < 2 min.
+  #
+  # Least privilege: it does NOT load backend/.env (JWT keys, Setu, Surepass, DigiLocker, Razorpay,
+  # Twilio, AWS...). Its two secrets are interpolated from assetmap/.env (gitignored; docker compose
+  # reads it automatically from this directory), e.g.
+  #   ENCRYPTION_KEY=<the exact value from backend/.env>   # required by the worker
+  #   ANTHROPIC_API_KEY=sk-ant-...                         # optional — without it runs are deterministic
+  # ENCRYPTION_KEY is deliberately not `${...:?}`: compose interpolates every service before filtering,
+  # so that would also block `docker compose up -d postgres redis`. Without it the worker logs
+  # "[Startup] Missing required env vars: ENCRYPTION_KEY", exits, and shows as Restarting.
+  # Optional tuning there as well: ANTHROPIC_MODEL, ANTHROPIC_ENRICH_MODEL, AGENT_CONCURRENCY,
+  # AGENT_PG_POOL_MAX, AGENT_CATCHUP_MAX_USERS (empty = the worker's default).
   agent-worker:
     build:
       context: ./agent-worker
       dockerfile: Dockerfile
     container_name: assetmap-agent-worker
     restart: unless-stopped
-    env_file:
-      - ./backend/.env
     environment:
+      # development: the compose Postgres has no TLS (production forces ssl in src/db/connections.ts)
       NODE_ENV: development
       DATABASE_URL: postgresql://assetmap:assetmap_dev_password@postgres:5432/assetmap
       REDIS_URL: redis://redis:6379
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      ANTHROPIC_ENRICH_MODEL: ${ANTHROPIC_ENRICH_MODEL:-}
+      AGENT_CONCURRENCY: ${AGENT_CONCURRENCY:-}
+      AGENT_PG_POOL_MAX: ${AGENT_PG_POOL_MAX:-}
+      AGENT_CATCHUP_MAX_USERS: ${AGENT_CATCHUP_MAX_USERS:-}
       AGENT_HEARTBEAT_FILE: /tmp/agent-worker.heartbeat
-      # backend/.env carries DigiLocker credentials; keep the agent on backend-stored data only
+      # DigiLocker / MCA21 direct calls stay off: the backend owns every external call
       AGENT_ENABLE_EXTERNAL_SOURCES: 'false'
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # Healthy while the worker touches its heartbeat file (every 30s) — stale after 2 minutes
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "const f=process.env.AGENT_HEARTBEAT_FILE||'/tmp/agent-worker.heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<120000?0:1)}catch{process.exit(1)}"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
     networks:
       - assetmap-internal
 

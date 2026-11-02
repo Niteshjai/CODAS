@@ -20,6 +20,11 @@ There is **no `python-service/`** directory despite references in README, ARCHIT
 ```bash
 # Infra (Postgres 15 + Redis 7 + backend + frontend + agent-worker)
 cd assetmap && docker-compose up -d
+docker compose up -d postgres redis          # only infra, when running backend/worker on the host
+docker compose up -d --build agent-worker    # after worker changes (image is bundled, no source mount)
+# The compose agent-worker does not load backend/.env: put ENCRYPTION_KEY (same value as backend/.env)
+# and optionally ANTHROPIC_API_KEY in assetmap/.env (gitignored). Don't run it alongside a host
+# `npm run dev` worker: both would consume the same queue.
 
 # Backend (port 3000)
 cd assetmap/backend
@@ -88,4 +93,4 @@ Standalone service (`src/server.ts`) for partners: API-key auth (`src/b2b/auth/a
 
 ## Deployment
 
-`.github/workflows/azure-deploy.yml` runs on every push to `main`. A `checks` job (backend typecheck + build, frontend lint + build, agent-worker typecheck + build) gates every deploy; the backend test suite runs alongside but is non-blocking. Then `deploy-backend` applies pending migrations (if the `AZURE_DATABASE_URL` secret is set) and ships the backend image (GHCR → Azure Web App, optionally via the `AZURE_STAGING_SLOT` slot swap), and the frontend goes to Azure Static Web Apps. `deploy-agent-worker` (after `deploy-backend`, so migrations ran first) pushes `ghcr.io/<repo>/agent-worker:<sha12>` and runs `az containerapp update`; it is skipped unless repo variable `AGENT_CONTAINERAPP_NAME` is set and fails if `AZURE_RESOURCE_GROUP` is missing. The Container App must already exist (no ingress, min replicas 1, secrets `DATABASE_URL`/`REDIS_URL`/`ENCRYPTION_KEY`/`ANTHROPIC_API_KEY`, ghcr registry credentials) — see the comment above the job. The gateway is not deployed by CI.
+`.github/workflows/azure-deploy.yml` runs on every push to `main`. A `checks` job (backend typecheck + build, frontend lint + build, agent-worker typecheck + build) gates every deploy; the backend test suite runs alongside but is non-blocking. Then `deploy-backend` applies pending migrations (if the `AZURE_DATABASE_URL` secret is set) and ships the backend image (GHCR → Azure Web App, optionally via the `AZURE_STAGING_SLOT` slot swap), and the frontend goes to Azure Static Web Apps. `build-agent-worker` (after `checks`, in parallel with `deploy-backend`) always builds and pushes `ghcr.io/<repo>/agent-worker:<sha12>`; `deploy-agent-worker` (after both) runs `az containerapp update` and fails unless the new revision reaches `Running` within ~3 min (it prints the revision's logs on failure). It is skipped unless repo variable `AGENT_CONTAINERAPP_NAME` is set and fails if `AZURE_RESOURCE_GROUP` is missing. The Container App must already exist (no ingress, min replicas 1, secrets `DATABASE_URL`/`REDIS_URL`/`ENCRYPTION_KEY`/`ANTHROPIC_API_KEY`, ghcr registry credentials) — see the comment above the job. Without a deployed agent worker, agent runs the production backend enqueues stay `queued` (and every later Rescan returns that same run); without the `AZURE_DATABASE_URL` secret no migrations run in CI, so apply them (including 032/034) manually — both cases emit a `::warning::`. The gateway is not deployed by CI.

@@ -12,6 +12,11 @@ import { fraudRiskScore } from '../../src/scoring/dimensions/fraudRiskScore';
 import { canonicalPolicyType, loadCoverPolicies } from '../../src/services/insuranceGapFinder';
 import { buildFeed, NOTIFICATION_SOURCES, ACTIVITY_COPY } from '../../src/services/notificationCenter';
 import { nomineeVerifier } from '../../src/nominee/verification/nomineeVerifier';
+import { nomineeOrchestrator } from '../../src/nominee/nomineeOrchestrator';
+import { readNomineeSnapshot, looksEncrypted, encryptLegacySnapshot } from '../../src/nominee/nomineeSnapshot';
+import { nomineeComplianceScore } from '../../src/scoring/dimensions/nomineeComplianceScore';
+import { familyAggregator } from '../../src/family/familyAggregator';
+import { familyVault } from '../../src/family/familyVault';
 
 /**
  * Readers of the tables the asset-orchestration agent fills (canonical_assets, asset_anomalies)
@@ -20,6 +25,7 @@ import { nomineeVerifier } from '../../src/nominee/verification/nomineeVerifier'
 export function registerAgentDataReaderTests() {
   describe('Agent data readers (canonical_assets, asset_anomalies, transactions)', () => {
     let userId: string;
+    let emptyUserId: string;   // a second user with no linked data
     const tag = crypto.randomBytes(6).toString('hex');
     const ids: Record<string, string> = {};
 
@@ -37,6 +43,9 @@ export function registerAgentDataReaderTests() {
       const u = await pool.query(`INSERT INTO users (aadhaar_hash, name_encrypted) VALUES ($1, $2) RETURNING id`,
         [`agent-readers-${tag}`, encryptPII('Agent Reader Test')]);
       userId = u.rows[0].id;
+      const e = await pool.query(`INSERT INTO users (aadhaar_hash, name_encrypted) VALUES ($1, $2) RETURNING id`,
+        [`agent-readers-empty-${tag}`, encryptPII('Agent Reader Empty')]);
+      emptyUserId = e.rows[0].id;
 
       await addAsset('hdfc', 'BANK_ACCOUNT', 'HDFC Bank', 250000_00, { hasNominee: false });
       await addAsset('sbi', 'BANK_ACCOUNT', 'SBI', 80000_00);
@@ -72,7 +81,15 @@ export function registerAgentDataReaderTests() {
     });
 
     afterAll(async () => {
+      if (emptyUserId) {
+        await pool.query(`DELETE FROM user_alerts WHERE user_id = $1`, [emptyUserId]);
+        await pool.query(`DELETE FROM notification_state WHERE user_id = $1`, [emptyUserId]);
+        await pool.query(`DELETE FROM canonical_assets WHERE user_id = $1`, [emptyUserId]);
+        await pool.query(`DELETE FROM users WHERE id = $1`, [emptyUserId]);
+      }
       if (!userId) return;
+      await pool.query(`DELETE FROM family_vaults WHERE primary_user_id = $1`, [userId]);
+      await pool.query(`DELETE FROM insurance_policies WHERE user_id = $1`, [userId]);
       await pool.query(`DELETE FROM nominee_update_tasks WHERE user_id = $1`, [userId]);
       await pool.query(`DELETE FROM nominee_update_batches WHERE user_id = $1`, [userId]);
       await pool.query(`DELETE FROM notification_state WHERE user_id = $1`, [userId]);
@@ -145,6 +162,100 @@ export function registerAgentDataReaderTests() {
       await pool.query(`UPDATE asset_anomalies SET occurrences = occurrences + 1, last_seen_at = NOW() WHERE user_id = $1`, [userId]);
       const again = await buildFeed(pool, userId, { sources });
       expect(again.items.filter(i => i.source === 'anomalies')).toHaveLength(1);
+    });
+
+    it('fraud risk: resolving an anomaly lowers the penalty, never raises it', async () => {
+      // The AI flagged HDFC and recorded it as an (open) anomaly row: counted once, as -15
+      await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = true WHERE id = $1`, [ids.hdfc]);
+      const open = await fraudRiskScore(pool, userId);
+      expect(open.data.activeAnomalies).toBe(0);
+
+      await pool.query(`UPDATE asset_anomalies SET is_resolved = true WHERE canonical_id = $1`, [ids.hdfc]);
+      const resolved = await fraudRiskScore(pool, userId);
+      expect(resolved.data.activeAnomalies).toBe(0);
+      expect(resolved.data.unresolvedAgentAnomalies).toBe(open.data.unresolvedAgentAnomalies - 1);
+      expect(resolved.score).toBeGreaterThan(open.score);
+
+      // A flag with no anomaly row at all still gets the AI-flag penalty
+      await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = true WHERE id = $1`, [ids.sbi]);
+      const bare = await fraudRiskScore(pool, userId);
+      expect(bare.data.activeAnomalies).toBe(1);
+
+      await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = false WHERE id = ANY($1)`, [[ids.hdfc, ids.sbi]]);
+      await pool.query(`UPDATE asset_anomalies SET is_resolved = false WHERE canonical_id = $1`, [ids.hdfc]);
+    });
+
+    it('insurance: AA rows with a value count as cover until insurance_policies holds AA policies', async () => {
+      await addAsset('aa_lic', 'INSURANCE_LIFE', 'LIC', 2500000_00);
+      const fallback = await loadCoverPolicies(pool, userId);
+      expect(fallback.filter(p => p.policy_type === 'LIFE').map(p => p.sum_assured_paise)).toEqual([2500000_00]);
+
+      await pool.query(`INSERT INTO insurance_policies (user_id, insurer_name, policy_type, sum_assured_paise, policy_status, source, source_policy_id)
+        VALUES ($1,'LIC','LIFE',300000000,'ACTIVE','aa',$2)`, [userId, `pol-${tag}`]);
+      const stored = await loadCoverPolicies(pool, userId);
+      expect(stored.filter(p => p.policy_type === 'LIFE').map(p => p.sum_assured_paise)).toEqual([3000000_00]);
+
+      await pool.query(`DELETE FROM insurance_policies WHERE user_id = $1`, [userId]);
+      await pool.query(`DELETE FROM canonical_assets WHERE id = $1`, [ids.aa_lic]);
+    });
+
+    it('family net worth counts holdings only; drill-down still lists shared non-holdings', async () => {
+      const vaultId = await familyVault.createVault(pool, userId, 'Reader Test');
+      await pool.query(`UPDATE family_vault_members SET share_bank_accounts = true, share_land = true, share_insurance = true,
+        share_gold = true, share_total_networth = true WHERE vault_id = $1`, [vaultId]);
+      const net = await familyAggregator.getCombinedNetWorth(pool, vaultId, userId);
+      const holdings = await pool.query(`SELECT COALESCE(SUM(current_value_paise),0)::bigint AS t FROM canonical_assets
+        WHERE user_id = $1 AND is_active = true AND asset_class = ANY($2)`, [userId, COUNTED_ASSET_CLASSES]);
+      expect(net.totalPaise).toBe(Number(holdings.rows[0].t));
+      expect(Object.keys(net.byAssetClass).some(c => c === 'UNCLAIMED' || c.startsWith('INSURANCE_'))).toBe(false);
+
+      const drill = await familyAggregator.getMemberAssets(pool, vaultId, userId, net.members[0].memberId);
+      expect(drill.assets.some((a: any) => a.asset_class === 'UNCLAIMED')).toBe(true);
+      expect(drill.assets.some((a: any) => a.asset_class === 'INSURANCE_HEALTH')).toBe(true);
+    });
+
+    it('empty data: no FOIR warning without income, neutral nominee score without accounts', async () => {
+      const income = await incomeStabilityScore(pool, emptyUserId, 5000000_00);
+      expect(income.warnings).toEqual(['No salary credits found in linked accounts']);
+      const nominee = await nomineeComplianceScore(pool, emptyUserId);
+      expect(nominee.score).toBe(50);
+      expect(nominee.warnings).toHaveLength(0);
+      expect(nominee.data.assessed).toBe(false);
+    });
+
+    it('notification feed: an unknown-nominee item does not hide a stored nominee_missing alert', async () => {
+      await pool.query(`INSERT INTO canonical_assets (user_id, asset_class, institution_name, current_value_paise, has_nominee, primary_source, source, dedup_hash)
+        VALUES ($1,'BANK_ACCOUNT','Axis Bank',1000000,NULL,'setu_aa','setu_aa',$2)`, [emptyUserId, `${tag}-axis`]);
+      await pool.query(`INSERT INTO user_alerts (user_id, alert_type, severity, title, body)
+        VALUES ($1,'nominee_missing','warning','No nominee on Axis Bank','Add a nominee.')`, [emptyUserId]);
+      const sources = NOTIFICATION_SOURCES.filter(s => s.name === 'alerts' || s.name === 'nominees');
+      const feed = await buildFeed(pool, emptyUserId, { sources });
+      expect(feed.items.some(i => i.id.startsWith('action:nominee-unknown:'))).toBe(true);
+      expect(feed.items.some(i => i.id.startsWith('alert:') && i.title === 'No nominee on Axis Bank')).toBe(true);
+    });
+
+    it('nominee snapshots: pre_update_nominee is ciphertext; legacy plaintext still reads', async () => {
+      await pool.query(`UPDATE canonical_assets SET nominee_name_enc = $2 WHERE id = $1`, [ids.hdfc, encryptPII('Asha Verma')]);
+      const all = await nomineeOrchestrator.createBatch(userId, []);
+      // "Update all" covers confirmed-missing (FALSE) accounts only — not SBI, whose status is unknown
+      expect(all.tasks.map(t => t.institutionName)).toEqual(['HDFC Bank']);
+      const row = await pool.query(`SELECT pre_update_nominee FROM nominee_update_tasks WHERE batch_id = $1`, [all.batchId]);
+      const stored = row.rows[0].pre_update_nominee;
+      expect(looksEncrypted(stored)).toBe(true);
+      expect(stored.includes('Asha')).toBe(false);
+      expect(readNomineeSnapshot(stored)).toBe('Asha Verma');
+
+      // An unverified (NULL) account is included when picked by id
+      const picked = await nomineeOrchestrator.createBatch(userId, [], [ids.sbi]);
+      expect(picked.tasks.map(t => t.institutionName)).toEqual(['SBI']);
+
+      expect(readNomineeSnapshot('Legacy Plain Name')).toBe('Legacy Plain Name');
+      expect(readNomineeSnapshot(`${'0'.repeat(32)}:${'0'.repeat(32)}:00`)).toBeNull();
+      expect(readNomineeSnapshot(encryptLegacySnapshot('Legacy Plain Name'))).toBe('Legacy Plain Name');
+
+      await pool.query(`DELETE FROM nominee_update_tasks WHERE batch_id = ANY($1)`, [[all.batchId, picked.batchId]]);
+      await pool.query(`DELETE FROM nominee_update_batches WHERE id = ANY($1)`, [[all.batchId, picked.batchId]]);
+      await pool.query(`UPDATE canonical_assets SET nominee_name_enc = NULL WHERE id = $1`, [ids.hdfc]);
     });
 
     it('covers the agent audit actions in the activity copy', () => {

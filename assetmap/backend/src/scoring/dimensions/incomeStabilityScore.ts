@@ -104,12 +104,18 @@ export async function incomeStabilityScore(
   if (consistency >= 80)
     reasons.push(`Highly consistent income — low variability`)
 
-  if (monthCount < 6)
-    warnings.push(`Only ${monthCount} months of income history found`)
-  if (foir > 0.55)
-    warnings.push(`FOIR of ${Math.round(foir*100)}% exceeds recommended 55%`)
-  if (cv > 0.3)
-    warnings.push(`Income is irregular — high month-to-month variation`)
+  if (avgIncome <= 0) {
+    // No salary-like credits at all: FOIR and variability can't be measured, so don't report
+    // the placeholder FOIR of 100% or an "irregular income" verdict.
+    warnings.push('No salary credits found in linked accounts')
+  } else {
+    if (monthCount < 6)
+      warnings.push(`Only ${monthCount} months of income history found`)
+    if (foir > 0.55)
+      warnings.push(`FOIR of ${Math.round(foir*100)}% exceeds recommended 55%`)
+    if (cv > 0.3)
+      warnings.push(`Income is irregular — high month-to-month variation`)
+  }
 
   return {
     score,

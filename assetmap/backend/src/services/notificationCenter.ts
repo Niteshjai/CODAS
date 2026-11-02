@@ -440,7 +440,8 @@ const nomineeSource: NotificationSource = {
         actionLabel: 'Review nominees',
         actionUrl: '/nominee',
         source: 'nominees',
-        supersedesAlertType: 'nominee_missing',
+        // No supersedesAlertType: this item only says the canonical data is unknown. A stored
+        // nominee_missing alert (nomineeChecker's AA result) must keep showing next to it.
       })
     }
 

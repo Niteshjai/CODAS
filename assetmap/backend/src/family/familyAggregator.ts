@@ -1,5 +1,12 @@
 import { Pool }    from 'pg'
 import { memberName, FamilyError } from './familyVault'
+import { COUNTED_ASSET_CLASSES } from '../scoring/assetClasses'
+
+// Classes whose current_value_paise is a holding. The rest (INSURANCE_* sum assured or
+// surrender value, UNCLAIMED registry money not yet recovered, unverified
+// AGRICULTURAL_LAND_MANUAL claims) are still shown in a member's drill-down when shared, but
+// never added to the combined net worth, matching the scorecard and the b2b transforms.
+const NET_WORTH_CLASSES = new Set<string>(COUNTED_ASSET_CLASSES)
 
 // Asset class → share column mapping. Covers every class in canonical_assets' CHECK list
 // (migration 032); a class missing here is never shown to the family.
@@ -111,6 +118,7 @@ export const familyAggregator = {
       let memberTotal = 0
 
       for (const row of assets.rows) {
+        if (!NET_WORTH_CLASSES.has(row.asset_class)) continue
         const value = Number(row.total_value) || 0
         memberAssets[row.asset_class] = value
         memberTotal += value
