@@ -78,7 +78,7 @@ function assetRow(userId: string, runId: string, asset: CanonicalAsset): Array<[
     ['ai_summary',            asset.ai_summary ?? null],
     ['ai_enriched_at',        asset.ai_enriched_at ?? null],
     ['dedup_hash',            asset.dedupHash ?? null],
-    ['digilocker_uri',        asset.digilockerUri ?? null],
+    ['digilocker_uri_enc',    encryptOptional(asset.digilockerUri)],   // embeds the document number
     ['document_available',    asset.documentAvailable ?? false],
     ['raw_data_enc',          Object.keys(asset.rawData ?? {}).length > 0
                                 ? encrypt(JSON.stringify(asset.rawData))
@@ -96,7 +96,7 @@ const UPDATE_COLUMNS = [
   'is_active', 'is_dormant',
   'title_status', 'ownership_type',
   'opened_date', 'maturity_date', 'last_transaction_date', 'valuation_date',
-  'digilocker_uri', 'document_available', 'raw_data_enc',
+  'digilocker_uri_enc', 'document_available', 'raw_data_enc',
 ]
 
 /**

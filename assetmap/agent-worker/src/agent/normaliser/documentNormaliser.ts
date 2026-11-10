@@ -1,4 +1,5 @@
 import { CanonicalAsset } from '../schemas/canonicalAsset'
+import { opaqueRef } from '../../utils/sanitize'
 
 // ─────────────────────────────────────────────
 // Document Normaliser (DigiLocker)
@@ -28,7 +29,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.issuer ?? 'RTO',
@@ -75,7 +76,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.issuer ?? doc.insurerName,
@@ -120,7 +121,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.district ?? 'Land Registry',
@@ -160,7 +161,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.registrationOffice ?? 'Sub-Registrar',

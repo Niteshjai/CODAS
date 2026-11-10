@@ -64,24 +64,26 @@ export const documentCollector = {
         const digiType = digilockerMap[doc.doc_type]
         if (!digiType) continue
 
-        // Check user's DigiLocker documents
+        // Check user's DigiLocker documents. The URI is an identifier (it embeds the document
+        // number), stored encrypted; it is copied as ciphertext, never decrypted here.
         const userDocs = await pool.query(`
-          SELECT digilocker_uri FROM canonical_assets
+          SELECT digilocker_uri_enc FROM canonical_assets
           WHERE user_id = $1
           AND primary_source = 'digilocker'
           AND asset_subtype = $2
+          AND digilocker_uri_enc IS NOT NULL
           LIMIT 1
         `, [userId, digiType])
 
         if (userDocs.rows[0]) {
           await pool.query(`
             UPDATE recovery_documents
-            SET digilocker_uri = $2,
+            SET digilocker_uri_enc = $2,
                 is_received    = true,
                 auto_fetched   = true,
                 uploaded_at    = NOW()
             WHERE id = $1
-          `, [doc.id, userDocs.rows[0].digilocker_uri])
+          `, [doc.id, userDocs.rows[0].digilocker_uri_enc])
         }
       }
     } catch (error) {

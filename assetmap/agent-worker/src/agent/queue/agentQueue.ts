@@ -1,6 +1,7 @@
 import { Queue, type JobsOptions } from 'bullmq'
 import type { Queryable } from '../../db/types'
 import { getRedis } from '../../db/connections'
+import { writeAuditLog } from '../../services/auditLogger'
 import type { AgentJobData, TriggerType } from '../schemas/canonicalAsset'
 
 // ─────────────────────────────────────────────
@@ -76,11 +77,18 @@ export async function enqueueAgentRun(
         // The job is finished but the row was never updated (e.g. the DB was unreachable
         // when the last attempt failed). Re-adding is a no-op while BullMQ keeps the
         // finished job under this jobId, so retire the row and create a fresh run.
-        await db.query(`
+        const lost = await db.query<{ id: string; user_id: string }>(`
           UPDATE agent_runs SET status = 'failed', completed_at = NOW(), current_step = NULL,
                  error_message = 'Job lost'
            WHERE id = $1 AND status = 'queued'
+           RETURNING id, user_id
         `, [runId])
+        for (const row of lost.rows) {
+          await writeAuditLog(db, {
+            userId: row.user_id, action: 'AGENT_RUN_FAILED', entityType: 'agent_runs', entityId: row.id,
+            metadata: { reason: 'job_lost' },
+          })
+        }
         console.warn(`[Queue] Queued run ${runId} had a ${state} job; marked failed and enqueueing a new run`)
         continue
       }

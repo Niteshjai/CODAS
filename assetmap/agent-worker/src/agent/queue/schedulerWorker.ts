@@ -4,6 +4,7 @@ import { enqueueAgentRun, getAgentQueue } from './agentQueue'
 import { CATCH_UP_JOB_NAME, SCHEDULER_QUEUE_NAME, SWEEP_JOB_NAME } from './agentScheduler'
 import { getPool, getRedis } from '../../db/connections'
 import { config } from '../../config'
+import { writeAuditLog } from '../../services/auditLogger'
 
 /** A run still `running` after this long belongs to a dead worker. */
 const STALE_RUNNING = '2 hours'
@@ -22,12 +23,19 @@ const SWEEP_QUEUED_LIMIT = 500
  *    (a long backlog) are left alone.
  */
 export async function sweepStaleRuns(db: Queryable = getPool()): Promise<{ running: number; queued: number }> {
-  const stale = await db.query(`
+  const stale = await db.query<{ id: string; user_id: string }>(`
     UPDATE agent_runs
        SET status = 'failed', completed_at = NOW(), current_step = NULL,
            error_message = 'Run abandoned (worker stopped mid-run)'
      WHERE status = 'running' AND COALESCE(started_at, queued_at) < NOW() - INTERVAL '${STALE_RUNNING}'
+     RETURNING id, user_id
   `)
+  for (const row of stale.rows) {
+    await writeAuditLog(db, {
+      userId: row.user_id, action: 'AGENT_RUN_FAILED', entityType: 'agent_runs', entityId: row.id,
+      metadata: { reason: 'stale_sweep' },
+    })
+  }
   if (stale.rowCount) console.warn(`[Scheduler] Marked ${stale.rowCount} abandoned run(s) failed`)
 
   const queued = await db.query<{ id: string }>(`
@@ -43,12 +51,19 @@ export async function sweepStaleRuns(db: Queryable = getPool()): Promise<{ runni
       const job   = await queue.getJob(id)
       const state = job ? await job.getState() : 'missing'
       if (state !== 'missing' && state !== 'failed' && state !== 'completed' && state !== 'unknown') continue
-      const res = await db.query(`
+      const res = await db.query<{ id: string; user_id: string }>(`
         UPDATE agent_runs
            SET status = 'failed', completed_at = NOW(), current_step = NULL, error_message = 'Job lost'
          WHERE id = $1 AND status = 'queued'
+         RETURNING id, user_id
       `, [id])
       lost += res.rowCount ?? 0
+      for (const row of res.rows) {
+        await writeAuditLog(db, {
+          userId: row.user_id, action: 'AGENT_RUN_FAILED', entityType: 'agent_runs', entityId: row.id,
+          metadata: { reason: 'job_lost' },
+        })
+      }
     } catch (err: any) {
       console.error(`[Scheduler] Could not check queued run ${id}: ${err.message}`)
     }
