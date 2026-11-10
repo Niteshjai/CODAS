@@ -334,7 +334,7 @@ jobs:
           --query "{revision: properties.latestRevisionName, state: properties.provisioningState}" -o table
 
     # `az containerapp update` only reports provisioningState; a revision whose container exits on
-    # startup still provisions "Succeeded". Wait for the revision itself to be Running.
+    # startup still provisions "Succeeded". Wait for the revision itself to be Running and stay healthy.
     - name: Wait for the new revision to be running
       run: |
         REV=$(az containerapp show -g "$RG" -n "$NAME" --query properties.latestRevisionName -o tsv)
@@ -358,22 +358,69 @@ jobs:
           dump_logs; exit 1
         fi
 
+        # Require sustained health, not a single Running sample: no ingress means no probes, so a
+        # replica is "Running" as soon as its container starts, even if the worker crashes seconds
+        # later. Pass only when the revision stays Running with zero container restarts for
+        # STABLE_SECS after first Running AND the worker logged its ready line, all within TIMEOUT_SECS.
+        READY_LINE='AssetMap agent worker running'
+        TIMEOUT_SECS=240
+        STABLE_SECS=60
+        START=$(date +%s)
+        FIRST_OK=""
+        READY=0
         STATE=""
-        for i in $(seq 1 18); do
+        while :; do
+          NOW=$(date +%s)
+          ELAPSED=$((NOW - START))
+          if [ "$ELAPSED" -ge "$TIMEOUT_SECS" ]; then break; fi
+
           STATE=$(az containerapp revision show -g "$RG" -n "$NAME" --revision "$REV" \
-            --query properties.runningState -o tsv)
-          echo "[$i/18] runningState=$STATE"
+            --query properties.runningState -o tsv || true)
+          echo "[${ELAPSED}s] runningState=${STATE:-unknown}"
           case "$STATE" in
             Running|RunningAtMaxScale)
-              echo "Revision $REV is running $IMAGE_SHA"
-              exit 0 ;;
+              RESTARTS=$(az containerapp replica list -g "$RG" -n "$NAME" --revision "$REV" \
+                --query "[].properties.containers[].restartCount" -o tsv || true)
+              if [ -z "$RESTARTS" ]; then
+                echo "  no replicas/containers reported yet; waiting"
+                FIRST_OK=""
+              elif echo "$RESTARTS" | grep -qv '^0$'; then
+                echo "::error::Revision $REV has container restarts (restartCount: $(echo $RESTARTS)); the worker is crash-looping"
+                dump_logs; exit 1
+              else
+                if [ -z "$FIRST_OK" ]; then FIRST_OK=$NOW; echo "  running with 0 restarts; watching for ${STABLE_SECS}s"; fi
+                if [ "$READY" -eq 0 ]; then
+                  if az containerapp logs show -g "$RG" -n "$NAME" --revision "$REV" --type console \
+                       --tail 100 --follow false 2>/dev/null | grep -q "$READY_LINE"; then
+                    READY=1
+                    echo "  worker ready line seen"
+                  else
+                    echo "  worker ready line not seen yet"
+                  fi
+                fi
+                if [ "$READY" -eq 1 ] && [ $((NOW - FIRST_OK)) -ge "$STABLE_SECS" ]; then
+                  echo "Revision $REV is running $IMAGE_SHA (stable ${STABLE_SECS}s, 0 restarts, worker ready)"
+                  exit 0
+                fi
+              fi ;;
             Failed|Degraded|Stopped)
               echo "::error::Revision $REV is $STATE"
               dump_logs; exit 1 ;;
+            *)
+              if [ -n "$FIRST_OK" ]; then
+                echo "::error::Revision $REV left Running (now: ${STATE:-unknown}) after it first started"
+                dump_logs; exit 1
+              fi ;;
           esac
           sleep 10
         done
-        echo "::error::Revision $REV did not reach Running within 3 minutes (last state: ${STATE:-unknown})"
+        if [ -z "$FIRST_OK" ]; then
+          echo "::error::Revision $REV did not reach Running within ${TIMEOUT_SECS}s (last state: ${STATE:-unknown})"
+        elif [ "$READY" -eq 0 ]; then
+          echo "::error::Revision $REV is Running but the worker never logged '$READY_LINE' within ${TIMEOUT_SECS}s (bad REDIS_URL, or stuck at startup?)"
+        else
+          echo "::error::Revision $REV did not stay healthy for ${STABLE_SECS}s within ${TIMEOUT_SECS}s"
+        fi
         dump_logs
         exit 1
 
