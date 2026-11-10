@@ -79,7 +79,7 @@ export const nomineeChecker = {
     userId: string
   ): Promise<{
     accounts: any[]
-    summary: { total: number; withNominee: number; withoutNominee: number; completionPct: number }
+    summary: { total: number; withNominee: number; withoutNominee: number; unverified: number; completionPct: number }
   }> {
     const result = await pool.query(`
       SELECT
@@ -105,9 +105,14 @@ export const nomineeChecker = {
       task_status: r.task_status
     }))
 
-    const withNominee    = accounts.filter(a => a.has_nominee).length
-    const withoutNominee = accounts.filter(a => !a.has_nominee).length
+    // has_nominee is tri-state: true, false (the source said none), or NULL (the source did
+    // not say). "Missing" means confirmed false; unknowns are reported separately, never as
+    // missing, so the headline can't accuse an account the bank simply didn't describe.
+    const withNominee    = accounts.filter(a => a.has_nominee === true).length
+    const withoutNominee = accounts.filter(a => a.has_nominee === false).length
+    const unverified     = accounts.filter(a => a.has_nominee === null || a.has_nominee === undefined).length
     const total          = accounts.length
+    const assessed       = withNominee + withoutNominee
 
     return {
       accounts,
@@ -115,7 +120,8 @@ export const nomineeChecker = {
         total,
         withNominee,
         withoutNominee,
-        completionPct: total > 0 ? Math.round((withNominee / total) * 100) : 0
+        unverified,
+        completionPct: assessed > 0 ? Math.round((withNominee / assessed) * 100) : 0
       }
     }
   }

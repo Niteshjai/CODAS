@@ -35,6 +35,8 @@ export default function NomineeUpdatePage() {
 
   // Data
   const [missingAccounts, setMissing]   = useState<MissingAccount[]>([]);
+  const [unverifiedAccounts, setUnverified] = useState<MissingAccount[]>([]);
+  const [includeUnverified, setIncludeUnverified] = useState(false);
   const [accountsLoading, setAccountsLoading] = useState(true);
   const [accountsError, setAccountsError]     = useState<unknown>(null);
   const [nominees, setNominees]         = useState<NomineeInput[]>([]);
@@ -56,6 +58,7 @@ export default function NomineeUpdatePage() {
     getMissingNominees()
       .then(data => {
         setMissing(data.accounts);
+        setUnverified(data.unverified ?? []);
       })
       .catch(err => setAccountsError(err))
       .finally(() => setAccountsLoading(false));
@@ -63,10 +66,17 @@ export default function NomineeUpdatePage() {
 
   useEffect(() => { loadMissingAccounts(); }, [loadMissingAccounts]);
 
-  // Compute filtered accounts based on targetAssetIds
-  const filteredAccounts = targetAssetIds 
+  // Accounts being submitted. With targetAssetIds, look across both lists; otherwise default to
+  // the confirmed-missing accounts, plus unverified ones only if the user opted in.
+  const selectedMissing = targetAssetIds
     ? missingAccounts.filter(a => targetAssetIds.includes(a.id))
     : missingAccounts;
+  const selectedUnverified = targetAssetIds
+    ? unverifiedAccounts.filter(a => targetAssetIds.includes(a.id))
+    : (includeUnverified ? unverifiedAccounts : []);
+  const filteredAccounts = [...selectedMissing, ...selectedUnverified];
+  // Unverified accounts shown in the info section (all of them, or just the targeted ones)
+  const listedUnverified = targetAssetIds ? selectedUnverified : unverifiedAccounts;
 
   const totalValueAtRiskPaise = filteredAccounts.reduce((sum, a) => sum + parseInt(a.current_value_paise || '0'), 0);
   
@@ -90,7 +100,14 @@ export default function NomineeUpdatePage() {
     setLoading(true);
     setError(null);
     try {
-      const result = await startNomineeUpdate(nominees, targetAssetIds);
+      // Unverified accounts must be sent explicitly by id; otherwise keep the default behaviour.
+      const explicitIds = selectedUnverified.length > 0 || targetAssetIds
+        ? filteredAccounts.map(a => a.id)
+        : undefined;
+      const result = await startNomineeUpdate(
+        nominees,
+        explicitIds && explicitIds.length > 0 ? explicitIds : targetAssetIds,
+      );
       setBatchId(result.batchId);
       setBatchSummary(result.summary);
       setStep('progress');
@@ -159,7 +176,7 @@ export default function NomineeUpdatePage() {
             {!accountsLoading && filteredAccounts.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 mt-4">
                 <span className="px-3 py-1 rounded-full bg-red-100 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-semibold">
-                  {filteredAccounts.length} account{filteredAccounts.length > 1 ? 's' : ''} missing nominees
+                  {filteredAccounts.length} account{filteredAccounts.length > 1 ? 's' : ''} {selectedUnverified.length > 0 && selectedMissing.length === 0 ? 'to confirm' : 'missing nominees'}
                 </span>
                 {totalValueAtRiskPaise > 0 && (
                   <span className="px-3 py-1 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 text-xs font-semibold">
@@ -167,6 +184,40 @@ export default function NomineeUpdatePage() {
                   </span>
                 )}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* Unverified accounts (source didn't report nominee status) */}
+        {(step === 'form' || step === 'review') && !accountsLoading && listedUnverified.length > 0 && (
+          <div className="bg-card rounded-2xl border border-border p-5 mb-6 shadow-sm">
+            <h3 className="text-base font-semibold text-foreground mb-1">
+              Couldn't verify — confirm with the institution ({listedUnverified.length})
+            </h3>
+            <p className="text-xs text-muted-foreground leading-relaxed mb-3">
+              The bank or AMC didn't report nominee status for these accounts, so we can't tell whether a nominee exists.
+            </p>
+            <ul className="space-y-2">
+              {listedUnverified.map(a => (
+                <li key={a.id} className="flex items-center justify-between gap-3 bg-muted/50 rounded-xl px-4 py-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-foreground truncate">{a.institution_name || 'Unknown'}</p>
+                    <p className="text-xs text-muted-foreground capitalize">{a.asset_class.replace(/_/g, ' ').toLowerCase()}</p>
+                  </div>
+                  {parseInt(a.current_value_paise || '0') > 0 && (
+                    <span className="text-xs font-semibold text-muted-foreground shrink-0">
+                      ₹{(parseInt(a.current_value_paise) / 100).toLocaleString('en-IN')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {!targetAssetIds && step === 'form' && (
+              <label className="flex items-start gap-2 mt-4 text-sm text-foreground cursor-pointer">
+                <input type="checkbox" className="mt-0.5 size-4" checked={includeUnverified}
+                  onChange={e => setIncludeUnverified(e.target.checked)} />
+                <span>Also apply the nominee to these {unverifiedAccounts.length} unverified account{unverifiedAccounts.length > 1 ? 's' : ''}</span>
+              </label>
             )}
           </div>
         )}
