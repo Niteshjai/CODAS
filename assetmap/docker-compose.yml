@@ -47,6 +47,9 @@ services:
       - ./backend/src/db/migrations/033_aa_transactions.sql:/docker-entrypoint-initdb.d/33-033_aa_transactions.sql
       - ./backend/src/db/migrations/034_agent_integration.sql:/docker-entrypoint-initdb.d/34-034_agent_integration.sql
       - ./backend/src/db/migrations/035_digilocker_uri_encrypted.sql:/docker-entrypoint-initdb.d/35-035_digilocker_uri_encrypted.sql
+      - ./backend/src/db/migrations/036_document_vault.sql:/docker-entrypoint-initdb.d/36-036_document_vault.sql
+      - ./backend/src/db/migrations/037_consent_renewal.sql:/docker-entrypoint-initdb.d/37-037_consent_renewal.sql
+      - ./backend/src/db/migrations/038_spend_alerts.sql:/docker-entrypoint-initdb.d/38-038_spend_alerts.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

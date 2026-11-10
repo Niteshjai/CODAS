@@ -21,6 +21,7 @@ import authRoutes from './routes/auth';
 import consentRoutes from './routes/consent';
 import assetRoutes from './routes/assets';
 import estateRoutes from './routes/estate';
+import documentsRoutes from './routes/documents';
 import reportRoutes from './routes/reports';
 import { landRoutes } from './routes/land';
 import { engagementRoutes } from './routes/alerts';
@@ -53,6 +54,7 @@ import { twoFactorRoutes } from './routes/twoFactor';
 import { notificationsRoutes } from './routes/notifications';
 import { agentRoutes } from './routes/agent';
 import { startTwoFactorSweeper } from './cron/twoFactorSweeper';
+import { startSpendAlertWorker } from './spend/spendAlerts';
 import { verifyAccessToken, requireRole } from './middleware/auth';
 
 const TRUST_PROXY_HOPS = parseInt(process.env.TRUST_PROXY_HOPS || (process.env.NODE_ENV === 'production' ? '1' : '0'), 10) || 0;
@@ -238,6 +240,7 @@ async function registerRoutes() {
   await app.register(assetRoutes, { prefix: '/api/assets' });
   await app.register(landRoutes, { prefix: '/api/assets' });
   await app.register(estateRoutes, { prefix: '/api/estate' });
+  await app.register(documentsRoutes, { prefix: '/api/documents' });
   await app.register(reportRoutes, { prefix: '/api/reports' });
   await app.register(engagementRoutes, { prefix: '/api/engagement' });
   await app.register(insuranceRoutes, { prefix: '/api/insurance' });
@@ -318,6 +321,7 @@ async function startServer(): Promise<void> {
       startFamilySnapshotWorker(pool);
       startAncestralSearchWorker(pool);
       startTwoFactorSweeper();
+      startSpendAlertWorker(pool);
     } else {
       logger.info('RUN_BACKGROUND_JOBS=false — cron jobs and queue workers are not started on this instance');
     }

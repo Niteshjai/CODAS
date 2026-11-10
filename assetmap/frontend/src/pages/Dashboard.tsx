@@ -14,6 +14,7 @@ import DormantAccounts from '../components/dormant/DormantAccounts';
 import NetWorthContainer from '../components/networth/NetWorthContainer';
 import UnclaimedAssets from './UnclaimedAssets';
 import WillBuilder from '../components/will/WillBuilder';
+import DocumentVault from '../components/documents/DocumentVault';
 import FinancialShield from '../components/FinancialShield';
 import InsuranceGapFinder from '../components/insurance/InsuranceGapFinder';
 import LoanEligibility from '../components/loan/LoanEligibility';
@@ -22,7 +23,7 @@ import {
   Search, SlidersHorizontal, Plus, Archive,
   LayoutGrid, Wallet, Shield, PieChart, LineChart, Layers,
   ChevronDown, Settings, LogOut, UserRound, HelpCircle,
-  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, Lock, Users, CornerDownRight, Landmark
+  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, CornerDownRight, Landmark
 } from 'lucide-react';
 
 import { usePlanStore } from '../store/planStore';
@@ -38,6 +39,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ErrorCard } from '../components/errors/ErrorCard';
 import NotificationCenter from '../components/notifications/NotificationCenter';
 import AssetScanCard from '../components/agent/AssetScanCard';
+import ConsentRenewalBanner from '../components/consent/ConsentRenewalBanner';
 
 /* ═══════════════════════════════════════════════════
    AssetMap Dashboard — Lovable-inspired Design
@@ -102,8 +104,8 @@ export default function Dashboard() {
   const activeConsent = consents?.find(c => c.status === 'ACTIVE');
   const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') || false;
 
-  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral';
-  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral'].includes(tabParam || '');
+  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
+  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');
   const activeTab = isValidTab ? tabParam : 'overview';
 
   const setActiveTab = (tab: typeof activeTab) => {
@@ -235,6 +237,7 @@ export default function Dashboard() {
     { key: 'family' as const, label: 'Family Vault', icon: <Users className="size-4" strokeWidth={1.75} /> },
     { key: 'ancestral' as const, label: 'Ancestral Property', icon: <Building2 className="size-4" strokeWidth={1.75} />, featureKey: 'ancestral_search' },
     { key: 'will' as const, label: 'Digital Will', icon: <FileText className="size-4" strokeWidth={1.75} />, featureKey: 'will_builder' },
+    { key: 'documents' as const, label: 'Documents', icon: <FolderLock className="size-4" strokeWidth={1.75} /> },
   ];
 
   const firstName = (user?.name || 'User').split(' ')[0];
@@ -544,6 +547,8 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
+
+            {activeTab === 'overview' && <ConsentRenewalBanner />}
 
             {/* Heading + CTA */}
             {activeTab === 'overview' && (
@@ -942,6 +947,13 @@ export default function Dashboard() {
             {activeTab === 'will' && (
               <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
                 <WillBuilder />
+              </div>
+            )}
+
+            {/* ════════ DOCUMENTS TAB ════════ */}
+            {activeTab === 'documents' && (
+              <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
+                <DocumentVault />
               </div>
             )}
           </ErrorBoundary>

@@ -11,7 +11,7 @@ const LIFE_COVER_MULTIPLIER   = 12   // 12× annual income
 const HEALTH_MIN_PER_PERSON   = 500000_00  // ₹5L per person in paise
 const TERM_LOAN_BUFFER        = 1.2  // 20% buffer over outstanding loans
 
-interface UserProfile {
+export interface UserProfile {
   annualIncomePaise:     number
   age:                   number
   dependentsCount:       number
@@ -107,7 +107,7 @@ const toPaise = (v: unknown): number => {
   return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
 }
 
-interface CoverPolicy {
+export interface CoverPolicy {
   policy_type:       string
   sum_assured_paise: number
   policy_status:     string
@@ -141,12 +141,10 @@ function isAASource(source: string | null | undefined): boolean {
  * Document/manual-sourced rows carry the sum assured, so they always count. Setu AA rows carry
  * whatever the AA payload reported as the policy value: for some policies that is the sum
  * assured (the dev mock stores it there), for others the current/surrender value (often 0,
- * which the sum_assured_paise > 0 filter drops). insurance_policies is meant to hold the AA
- * sum assured, but nothing in the AA sync writes it yet (processAAInsuranceData has no
- * caller). So an AA canonical row with a positive value counts as a lower-bound fallback
- * while insurance_policies has no AA-sourced row for the user. Once the AA sync stores
- * policies there, those rows become the source of truth and the canonical copies are skipped
- * so that a policy is not counted twice.
+ * which the sum_assured_paise > 0 filter drops). insurance_policies holds the AA sum assured
+ * (processAAInsuranceData writes it
+ * on every AA refresh), so once it has an AA-sourced row for the user those rows are the
+ * source of truth and the canonical copies are skipped so a policy is not counted twice.
  */
 function canonicalValueIsCover(source: string | null | undefined, hasStoredAAPolicies: boolean): boolean {
   return !isAASource(source) || !hasStoredAAPolicies
@@ -161,11 +159,13 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
     AND policy_status = 'ACTIVE'
   `, [userId])
 
-  // Has the AA sync stored any policy (in any state) in insurance_policies for this user?
+  // Does insurance_policies hold a live AA-sourced policy (any status) for this user? Rows the
+  // AA sync deactivated (the source stopped reporting them) no longer vouch for the canonical
+  // copies, which stay counted until the agent drops them: the same rows "Your policies" lists.
   const storedAA = await pool.query(`
     SELECT EXISTS (
       SELECT 1 FROM insurance_policies
-       WHERE user_id = $1 AND LOWER(source) IN ('aa', 'setu_aa')
+       WHERE user_id = $1 AND is_active = true AND LOWER(source) IN ('aa', 'setu_aa')
     ) AS has_aa
   `, [userId])
   const hasStoredAAPolicies = storedAA.rows[0]?.has_aa === true
@@ -222,6 +222,39 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
   return [...stored, ...manualPolicies, ...canonicalPolicies].filter(p => p.sum_assured_paise > 0)
 }
 
+/** Cover held, by type, from a set of policies (the same rules analyzeGaps applies). */
+export function computeCover(policies: CoverPolicy[]) {
+  const sum = (types: string[]) => policies
+    .filter(p => types.includes(p.policy_type))
+    .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
+  // Life cover includes term, endowment and ULIP; term is also counted on its own
+  const lifeCover   = sum(['LIFE', 'TERM', 'ULIP', 'ENDOWMENT'])
+  const termCover   = sum(['TERM'])
+  const healthCover = sum(['HEALTH', 'CRITICAL_ILLNESS'])
+  return {
+    lifeCover, termCover, healthCover,
+    hasTermPlan: termCover > 0,
+    hasHealthCover: healthCover > 0,
+    hasCriticalIllness: policies.some(p => p.policy_type === 'CRITICAL_ILLNESS'),
+  }
+}
+
+/** Cover needed for a profile, in paise. */
+export function computeNeed(profile: UserProfile) {
+  return {
+    recommendedLife: profile.annualIncomePaise * LIFE_COVER_MULTIPLIER,
+    recommendedTerm: Math.max(profile.annualIncomePaise * 10, profile.outstandingLoansPaise * TERM_LOAN_BUFFER),
+    recommendedHealth: HEALTH_MIN_PER_PERSON * Math.max(1, profile.dependentsCount + 1),
+  }
+}
+
+/** One-line explanations of the rules computeNeed applies, built from the same constants. */
+export const COVER_RULES = {
+  life: `${LIFE_COVER_MULTIPLIER} times your annual income`,
+  term: `the higher of 10 times your annual income or ${Math.round((TERM_LOAN_BUFFER - 1) * 100)}% more than your outstanding loans`,
+  health: `₹${(HEALTH_MIN_PER_PERSON / 100).toLocaleString('en-IN')} for you and each dependant`,
+}
+
 export const insuranceGapFinder = {
 
   /**
@@ -234,7 +267,13 @@ export const insuranceGapFinder = {
   async processAAInsuranceData(
     pool: Pool,
     userId: string,
-    aaPolicies: any[]
+    aaPolicies: any[],
+    /**
+     * Policy numbers the user still holds across ALL their active consents. Each consent's
+     * fetch only carries its own accounts, so deactivating by "not in this fetch" would switch
+     * off policies another consent still reports. Omit only when this fetch is the full set.
+     */
+    heldPolicyIds?: string[]
   ): Promise<void> {
     const seen: string[] = []
     for (const policy of aaPolicies) {
@@ -289,11 +328,12 @@ export const insuranceGapFinder = {
         encrypt(JSON.stringify(policy))
       ])
     }
-    // A policy the source stopped reporting is no longer cover
+    // A policy no active consent reports any more is no longer cover
+    const keep = Array.from(new Set([...seen, ...(heldPolicyIds ?? [])]))
     await pool.query(
       `UPDATE insurance_policies SET is_active = false, updated_at = NOW()
         WHERE user_id = $1 AND source = 'aa' AND is_active AND NOT (source_policy_id = ANY($2::text[]))`,
-      [userId, seen]
+      [userId, keep]
     )
   },
 
@@ -306,33 +346,10 @@ export const insuranceGapFinder = {
 
     const policies = await loadCoverPolicies(pool, userId)
 
-    // Aggregate coverage by type
-    const lifeCover  = policies
-      .filter(p => ['LIFE','TERM','ULIP','ENDOWMENT'].includes(p.policy_type))
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const termCover  = policies
-      .filter(p => p.policy_type === 'TERM')
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const healthCover = policies
-      .filter(p => ['HEALTH','CRITICAL_ILLNESS'].includes(p.policy_type))
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const hasTermPlan      = termCover > 0
-    const hasHealthCover   = healthCover > 0
-    const hasCriticalIllness = policies.some(
-      p => p.policy_type === 'CRITICAL_ILLNESS'
-    )
+    const { lifeCover, termCover, healthCover, hasTermPlan, hasHealthCover, hasCriticalIllness } = computeCover(policies)
 
     // Calculate recommendations
-    const recommendedLife = profile.annualIncomePaise * LIFE_COVER_MULTIPLIER
-    const recommendedTerm = Math.max(
-      profile.annualIncomePaise * 10,
-      profile.outstandingLoansPaise * TERM_LOAN_BUFFER
-    )
-    const recommendedHealth =
-      HEALTH_MIN_PER_PERSON * Math.max(1, profile.dependentsCount + 1)
+    const { recommendedLife, recommendedTerm, recommendedHealth } = computeNeed(profile)
 
     // Calculate gaps
     const lifeGap   = Math.max(0, recommendedLife - lifeCover)
@@ -532,6 +549,27 @@ export const insuranceGapFinder = {
       undefined,
       { partner, productType }
     )
+  },
+
+  /**
+   * Live cover vs need: stored policies against the user's last saved profile. Null when the
+   * user has never given a profile (the need cannot be computed without income, dependants, age).
+   * Writes nothing.
+   */
+  async getCoverVsNeed(pool: Pool, userId: string): Promise<any | null> {
+    const latest = await insuranceGapFinder.getLatestAnalysis(pool, userId)
+    if (!latest) return null
+    const profile: UserProfile = latest.profile
+    const c = computeCover(await loadCoverPolicies(pool, userId))
+    const n = computeNeed(profile)
+    const row = (have: number, need: number) => ({ havePaise: have, needPaise: need, gapPaise: Math.max(0, need - have) })
+    return {
+      profile,
+      life: row(c.lifeCover, n.recommendedLife),
+      term: row(c.termCover, n.recommendedTerm),
+      health: row(c.healthCover, n.recommendedHealth),
+      rules: COVER_RULES,
+    }
   },
 
   async getLatestAnalysis(pool: Pool, userId: string): Promise<any | null> {

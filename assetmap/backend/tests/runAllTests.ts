@@ -33,6 +33,10 @@ import { registerAgentDataReaderTests } from './services/agentDataReaders.test';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from '../src/workers/redisConnection';
 import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
+import { registerDocumentVaultTests } from './services/documentVault.test';
+import { registerConsentRenewalTests } from './services/consentRenewal.test';
+import { registerInsuranceCoverTests } from './services/insuranceCover.test';
+import { registerSpendAlertTests } from './services/spendAlerts.test';
 async function main() {
   const startTime = Date.now();
 
@@ -74,6 +78,10 @@ async function main() {
   registerSpendAiTests();
   registerAgentRunsTests();
   registerAgentDataReaderTests();
+  registerDocumentVaultTests();
+  registerConsentRenewalTests();
+  registerInsuranceCoverTests();
+  registerSpendAlertTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

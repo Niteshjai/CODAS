@@ -43,6 +43,11 @@ const envSchema = z.object({
   SUPPORT_INBOX_EMAIL: z.string().email().optional(),        // new support tickets are forwarded here
   SUPPORT_AI_ASSISTANT: z.enum(['true', 'false']).default('true'), // automated first reply (needs ANTHROPIC_API_KEY)
   ANTHROPIC_API_KEY: z.string().optional(),
+  // Document vault storage (optional; Azure Blob wins, then S3, else local disk outside production)
+  AZURE_STORAGE_CONNECTION_STRING: z.string().optional(),
+  AZURE_STORAGE_CONTAINER: z.string().optional(),
+  AWS_REGION: z.string().optional(),
+  S3_BUCKET_DOCUMENTS: z.string().optional(),
   TERM_AFFILIATE_URL: z.string().optional(),
   HEALTH_AFFILIATE_URL: z.string().optional(),
   ZOHO_SIGN_TOKEN: z.string().optional(),

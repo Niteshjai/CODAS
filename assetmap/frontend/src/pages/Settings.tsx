@@ -22,7 +22,8 @@ import {
   formatDate, InfoRow, LinkRow, SettingsSection, settingsErrorMessage, StatusPill, SubHeading, ToggleRow,
 } from '../components/settings/settingsUi';
 
-type NotificationKey = 'email' | 'sms' | 'push' | 'marketing' | 'balanceDrop' | 'newAccount' | 'landChange';
+type NotificationKey = 'email' | 'sms' | 'push' | 'marketing' | 'balanceDrop' | 'newAccount' | 'landChange'
+  | 'budgetAlerts' | 'billReminders' | 'spendAlertSms';
 
 interface SettingsData {
   account: {
@@ -272,6 +273,14 @@ export default function Settings() {
                 checked={n!.newAccount} saving={saving.newAccount} onChange={(v) => void setNotification('newAccount', v)} />
               <ToggleRow id="n-land" label="Property record changes" description="When a land record in your name is updated in the registry."
                 checked={n!.landChange} saving={saving.landChange} onChange={(v) => void setNotification('landChange', v)} />
+              <ToggleRow id="n-budget" label="Budget alerts" description="When a spending category is on pace to go over its budget, or already has. Always shown in the app; this controls email, push and text."
+                checked={n!.budgetAlerts} saving={saving.budgetAlerts} onChange={(v) => void setNotification('budgetAlerts', v)} />
+              <ToggleRow id="n-bills" label="Bill reminders" description="A heads-up a few days before a regular payment such as a subscription or EMI is likely due. Always shown in the app; this controls email, push and text."
+                checked={n!.billReminders} saving={saving.billReminders} onChange={(v) => void setNotification('billReminders', v)} />
+              <ToggleRow id="n-spend-sms" label="Text me budget alerts and bill reminders" description="Off by default. Sent as SMS only when SMS alerts above are on."
+                checked={n!.spendAlertSms} saving={saving.spendAlertSms}
+                locked={!ch!.smsAllowed} lockLabel={planName(ch!.requiredPlan)} onLockedClick={() => navigate('/pricing')}
+                onChange={(v) => void setNotification('spendAlertSms', v)} />
 
               <SubHeading>From AssetMap</SubHeading>
               <ToggleRow id="n-marketing" label="Product news & offers" description="Occasional updates about new features. Off unless you opt in; we never share your data with advertisers."

@@ -11,6 +11,7 @@ import { logger } from '../utils/logger'
 // Every preference here is read by something real:
 //   sms / push / email          → assetChangeWorker channels (push also gates all FCM sends)
 //   balanceDrop/newAccount/land → which alerts assetChangeWorker raises
+//   budgetAlerts / billReminders / spendAlertSms → email/push/SMS delivery of spendAlerts (in-app items always show)
 //   marketing                   → recorded opt-in consent (off by default)
 // ─────────────────────────────────────────────────────
 
@@ -29,6 +30,9 @@ const NOTIFICATION_COLUMNS = {
   balanceDrop: 'alert_balance_drop',
   newAccount:  'alert_new_account',
   landChange:  'alert_land_change',
+  budgetAlerts:  'alert_budget_projection',
+  billReminders: 'alert_bill_reminder',
+  spendAlertSms: 'spend_alert_sms',
 } as const
 export type NotificationKey = keyof typeof NOTIFICATION_COLUMNS
 export type NotificationPrefs = Record<NotificationKey, boolean>
@@ -126,11 +130,11 @@ export const accountSettings = {
         throw new SettingsError('Add and verify an email address first to get email alerts.', 400, 'EMAIL_REQUIRED')
       }
     }
-    for (const [key, feature] of [['sms', 'sms_alerts'], ['push', 'push_alerts']] as const) {
+    for (const [key, feature] of [['sms', 'sms_alerts'], ['spendAlertSms', 'sms_alerts'], ['push', 'push_alerts']] as const) {
       if (turningOn.has(key)) {
         const check = await planEnforcer.canAccess(pool, userId, feature)
         if (!check.allowed) {
-          throw new SettingsError(`${key === 'sms' ? 'SMS' : 'Push'} alerts are available on the Plus plan and above.`, 402, 'UPGRADE_REQUIRED')
+          throw new SettingsError(`${key === 'push' ? 'Push' : 'SMS'} alerts are available on the Plus plan and above.`, 402, 'UPGRADE_REQUIRED')
         }
       }
     }

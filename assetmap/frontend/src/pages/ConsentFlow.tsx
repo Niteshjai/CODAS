@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { createConsent, getConsents } from '../services/assets';
+import { toast } from 'sonner';
+import { createConsent, getConsents, type Consent } from '../services/assets';
+import { getConsentHealth } from '../services/consentHealth';
 import { api } from '../services/api';
 import { useAssetStore } from '../store/assetStore';
 
@@ -20,6 +22,10 @@ export default function ConsentFlow() {
 
   // Check if returning from AA callback
   const callbackConsentId = searchParams.get('consentId');
+  // Renewal: /consent?renew=<stale consentId> prefills that consent's sources and links the new
+  // consent to it; the stale one is retired by the backend after the new one's first fetch.
+  const renewId = searchParams.get('renew');
+  const [renewTarget, setRenewTarget] = useState<Consent | null>(null);
   const setHasConsent = useAssetStore((s) => s.setHasConsent);
 
   const [step, setStep] = useState(callbackConsentId ? 3 : 1);
@@ -54,6 +60,17 @@ export default function ConsentFlow() {
     // Fetch existing consents to disable already linked data types
     getConsents().then(consents => {
         const active = consents.filter(c => c.status === 'ACTIVE');
+        const renewing = renewId ? active.find(c => c.consentId === renewId) : undefined;
+        if (renewing) {
+          const renewTypes = new Set(renewing.fiTypes);
+          const others = new Set<string>();
+          active.filter(c => c.consentId !== renewing.consentId).forEach(c => c.fiTypes.forEach(t => { if (!renewTypes.has(t)) others.add(t); }));
+          setRenewTarget(renewing);
+          setLinkedTypes(Array.from(others));
+          setSelectedTypes([...renewing.fiTypes]);
+          setStep(2);
+          return;
+        }
         const types = new Set<string>();
         active.forEach(c => c.fiTypes.forEach(t => types.add(t)));
         const linked = Array.from(types);
@@ -71,7 +88,7 @@ export default function ConsentFlow() {
     }).finally(() => {
       setIsFetchingConsents(false);
     });
-  }, []);
+  }, [renewId]);
 
   const dateRangeStart = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
   // Display only: the server sets the data window's end to the consent's expiry (12 months from
@@ -100,6 +117,29 @@ export default function ConsentFlow() {
     }
   }
 
+  // Mock approval (local dev): flip the consent ACTIVE, then for a renewal wait for the backend to
+  // retire the replaced consent (it does so after the first successful fetch) before leaving.
+  async function approveMock(consentId: string) {
+    try {
+      await api.post('/consent/callback', { consentId, status: 'ACTIVE' });
+    } catch (err) {
+      console.error('Failed to trigger mock callback', err);
+    }
+    setHasConsent(true);
+    if (renewTarget) {
+      let retired = false;
+      for (let i = 0; i < 15 && !retired; i++) {
+        await new Promise((r) => setTimeout(r, 1000));
+        try {
+          const h = await getConsentHealth();
+          retired = h.consents.some((c) => c.consentId === renewTarget.consentId && c.status === 'REVOKED');
+        } catch { /* keep polling */ }
+      }
+      toast.success('Consent renewed. Your data will keep updating.');
+    }
+    setTimeout(() => navigate('/dashboard'), renewTarget ? 500 : 2000);
+  }
+
   async function handleSubmit() {
     setLoading(true);
     setError('');
@@ -110,6 +150,7 @@ export default function ConsentFlow() {
         purpose,
         dateRangeStart,
         dateRangeEnd,
+        ...(renewTarget ? { replacesConsentId: renewTarget.consentId } : {}),
       });
 
       // Mock approval is a local-dev shortcut only: real AA redirect URLs can contain "callback",
@@ -117,16 +158,7 @@ export default function ConsentFlow() {
       const isMockRedirect = result.redirectUrl.includes('localhost') || result.redirectUrl.includes('callback');
       if (import.meta.env.DEV && isMockRedirect) {
         setStep(3);
-        api.post('/consent/callback', { consentId: result.consentId, status: 'ACTIVE' })
-          .then(() => {
-            setHasConsent(true);
-            setTimeout(() => navigate('/dashboard'), 2000);
-          })
-          .catch((err) => {
-            console.error('Failed to trigger mock callback', err);
-            setHasConsent(true);
-            setTimeout(() => navigate('/dashboard'), 2000);
-          });
+        void approveMock(result.consentId);
       } else {
         window.location.href = result.redirectUrl;
       }
@@ -151,9 +183,11 @@ export default function ConsentFlow() {
 
         {/* Header */}
         <div className="text-center mb-8 md:mb-12 mt-4">
-          <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">Grant Data Access</h1>
+          <h1 className="text-2xl md:text-3xl font-bold text-foreground mb-2">{renewTarget ? 'Renew Data Access' : 'Grant Data Access'}</h1>
           <p className="text-zinc-600 dark:text-zinc-400 text-base">
-            Choose what financial data Codas can securely access on your behalf via the Account Aggregator network.
+            {renewTarget
+              ? 'Approve a fresh consent for the same accounts so new transactions keep coming in. Your current consent is replaced once the new one has delivered data.'
+              : 'Choose what financial data Codas can securely access on your behalf via the Account Aggregator network.'}
           </p>
         </div>
 

@@ -9,6 +9,8 @@ import { verifyAccessToken } from '../middleware/auth'
 import { pool } from '../db/connection'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { recoveryEngine } from '../recovery/recoveryEngine'
+import { documentVault, VaultError, MAX_DOCUMENT_BYTES } from '../services/documentVault'
+import { StorageNotConfiguredError } from '../services/documentStore'
 import { RECOVERY_CONFIGS, RecoveryType, LEGAL_DISCLAIMER } from '../recovery/types/recoveryTypes'
 import { RecoveryCaseSchema, RecoveryDocumentSchema, RecoveryLegacyRequestSchema } from '../utils/validators'
 import { successFeeCalculator } from '../recovery/billing/successFeeCalculator'
@@ -169,48 +171,70 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
     }
   })
 
-  // ─── POST /cases/:id/documents — Upload a document ───
+  // ─── POST /cases/:id/documents — Upload a document (multipart: file + docType) ───
   fastify.post('/cases/:id/documents', {
-    schema: { body: RecoveryDocumentSchema },
     preHandler: auth2FA
   }, async (request, reply) => {
     try {
       const userId = request.user!.id
       const { id } = request.params as { id: string }
-      const body = request.body as {
-        docType:       string
-        fileName:      string
+
+      let docType = ''
+      let file: { buffer: Buffer; filename: string } | null = null
+      for await (const part of request.parts({ limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1 } })) {
+        if (part.type === 'file') {
+          if (part.fieldname === 'file' && !file) file = { buffer: await part.toBuffer(), filename: part.filename }
+          else await part.toBuffer()
+        } else if (part.fieldname === 'docType') {
+          docType = String(part.value ?? '').slice(0, 100)
+        }
       }
 
-      if (!body.docType || !body.fileName) {
+      if (!docType || !file) {
         return reply.status(400).send(errorResponse(
           ERROR_CODES.VALIDATION_ERROR,
-          'docType and fileName are required'
+          'docType and a file are required'
         ))
       }
 
-      // Storage keys are generated server-side; the client filename is display-only
-      const ext = path.extname(body.fileName).toLowerCase()
-      const mimeType = ALLOWED_DOC_TYPES[ext]
-      if (!mimeType) {
-        return reply.status(400).send(errorResponse(
-          ERROR_CODES.VALIDATION_ERROR,
-          'Only PDF, JPG and PNG documents are accepted'
-        ))
+      // Confirm the case is the caller's before storing any bytes
+      const owned = await pool.query('SELECT 1 FROM recovery_cases WHERE id = $1 AND user_id = $2', [id, userId])
+      if (process.env.MOCK_MODE !== 'true' && owned.rows.length === 0) {
+        return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Recovery case not found'))
       }
-      const fileName = path.basename(body.fileName).slice(0, 200)
 
-      const result = await recoveryEngine.uploadDocument(
-        pool, userId, id,
-        body.docType,
-        `recovery/${userId}/${id}/${randomUUID()}${ext}`,
-        fileName,
-        0,
-        mimeType
-      )
+      const doc = await documentVault.upload({
+        userId, category: 'recovery', fileName: file.filename, buffer: file.buffer,
+        linkedEntityType: 'recovery_case', linkedEntityId: id,
+        ip: request.ip, userAgent: request.headers['user-agent'],
+      })
+
+      let result
+      try {
+        result = await recoveryEngine.uploadDocument(
+          pool, userId, id,
+          docType,
+          `vault:${doc.id}`,
+          doc.fileName,
+          doc.sizeBytes,
+          doc.mimeType
+        )
+      } catch (err) {
+        await documentVault.remove(userId, doc.id).catch(() => {})
+        throw err
+      }
 
       return successResponse(result)
     } catch (error: any) {
+      if (error instanceof VaultError) {
+        return reply.status(error.status).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, error.message))
+      }
+      if (error instanceof StorageNotConfiguredError) {
+        return reply.status(503).send(errorResponse(ERROR_CODES.SERVICE_UNAVAILABLE, 'Document storage is not available right now. Please try again later.'))
+      }
+      if (error?.code === 'FST_REQ_FILE_TOO_LARGE') {
+        return reply.status(413).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Files must be 10 MB or smaller'))
+      }
       if (error.message === 'Recovery case not found') {
         return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Recovery case not found'))
       }

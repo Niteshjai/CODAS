@@ -149,7 +149,8 @@ export async function createConsentRequest(
   purpose: string,
   dateRangeStart: string,
   ipAddress: string,
-  userAgent: string
+  userAgent: string,
+  replacesConsentId?: string
 ): Promise<ConsentArtefact> {
   const client = createSetuClient();
   // The server, not the client, decides where the data window ends
@@ -221,9 +222,9 @@ export async function createConsentRequest(
 
     // Store consent in database
     await pool.query(
-      `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
-       VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING')`,
-      [userId, consentId, fiTypes, purpose, dateRange.start, dateRange.end]
+      `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
+       VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
+      [userId, consentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
     );
 
     // Audit log
@@ -251,9 +252,9 @@ export async function createConsentRequest(
       const mockConsentId = randomUUID();
       
       await pool.query(
-        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
-         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING')`,
-        [userId, mockConsentId, fiTypes, purpose, dateRange.start, dateRange.end]
+        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
+         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
+        [userId, mockConsentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
       );
       
       return {
@@ -610,7 +611,16 @@ export async function fetchFinancialData(
             sumAssured: summary.sumAssured ?? item.rawJson?.sumAssured ?? item.rawJson?.coverAmount ?? (item.balance > 0 ? item.balance : undefined),
           };
         });
-      await insuranceGapFinder.processAAInsuranceData(pool, userId, policies);
+      // Policies still reported by any of the user's active consents (snapshots are replaced
+      // per consent, so this table holds the current view across all of them)
+      const held = await pool.query(
+        `SELECT s.account_ref_encrypted FROM asset_snapshots_aa s
+           JOIN consents c ON c.id = s.consent_id
+          WHERE s.user_id = $1 AND s.fi_type = 'INSURANCE_POLICIES' AND c.status = 'ACTIVE'`,
+        [userId]
+      );
+      const heldIds = held.rows.map((r) => safeDecrypt(r.account_ref_encrypted).trim()).filter(Boolean);
+      await insuranceGapFinder.processAAInsuranceData(pool, userId, policies, heldIds);
     } catch (e) {
       logger.error('Failed to store AA insurance policies', { error: (e as Error).message });
     }
@@ -661,6 +671,11 @@ export async function fetchFinancialData(
       itemCount: financialData.length,
     });
 
+    // Renewal: only now that the new consent has delivered data is the one it replaces retired
+    if (financialData.length > 0) {
+      await retireReplacedConsent(consentId, userId);
+    }
+
     return financialData;
   } catch (error) {
     logger.error('Financial data fetch failed', {
@@ -668,6 +683,36 @@ export async function fetchFinancialData(
       error: (error as Error).message,
     });
     throw new Error('Failed to fetch financial data. Please try again.');
+  }
+}
+
+// ─────────────────────────────────────────────
+// Renewal: retire the consent a renewal replaces
+// ─────────────────────────────────────────────
+
+/**
+ * Called after `newConsentId` delivered data. Revokes the still-ACTIVE consent it replaces (same
+ * user only) through revokeConsent, which also triggers the agent run that deactivates stale
+ * assets. Never throws: a failure here must not fail the fetch (the old consent just stays until
+ * the next successful fetch retries it).
+ */
+export async function retireReplacedConsent(newConsentId: string, userId: string): Promise<string | null> {
+  try {
+    const res = await pool.query(
+      `SELECT old.consent_id
+         FROM consents n
+         JOIN consents old ON old.consent_id = n.replaces_consent_id AND old.user_id = n.user_id
+        WHERE n.consent_id = $1 AND n.user_id = $2 AND n.status = 'ACTIVE' AND old.status = 'ACTIVE'`,
+      [newConsentId, userId]
+    );
+    const oldId: string | undefined = res.rows[0]?.consent_id;
+    if (!oldId) return null;
+    await revokeConsent(oldId, userId, '', 'consent-renewal');
+    logger.info('Replaced consent retired after renewal', { userId, newConsentId, oldConsentId: oldId });
+    return oldId;
+  } catch (error) {
+    logger.error('Failed to retire replaced consent', { newConsentId, error: (error as Error).message });
+    return null;
   }
 }
 

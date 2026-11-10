@@ -16,3 +16,4 @@ coverage
 dump.sql
 *.dump
 *.pgdump
+.uploads/

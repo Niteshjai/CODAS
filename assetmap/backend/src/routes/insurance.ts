@@ -2,6 +2,7 @@ import { FastifyPluginAsync } from 'fastify'
 import { verifyAccessToken } from '../middleware/auth'
 import { pool } from '../db/connection'
 import { insuranceGapFinder } from '../services/insuranceGapFinder'
+import { listUserPolicies, ENDING_SOON_DAYS, PREMIUM_DUE_DAYS } from '../services/insurancePolicies'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { InsuranceAnalyzeSchema } from '../utils/validators'
 import { planEnforcer } from '../plans/planEnforcer'
@@ -17,6 +18,27 @@ export const insuranceRoutes: FastifyPluginAsync = async (fastify, opts) => {
     } catch (error) {
       request.log.error(error)
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to fetch latest analysis'))
+    }
+  })
+
+  // Stored policies (masked numbers), renewal/nominee flags and live cover-vs-need
+  fastify.get('/policies', {
+    preHandler: [verifyAccessToken]
+  }, async (request, reply) => {
+    try {
+      const userId = request.user!.id
+      const [policies, coverVsNeed] = await Promise.all([
+        listUserPolicies(pool, userId),
+        insuranceGapFinder.getCoverVsNeed(pool, userId),
+      ])
+      return reply.send(successResponse({
+        policies,
+        coverVsNeed,
+        renewalWindows: { endingSoonDays: ENDING_SOON_DAYS, premiumDueDays: PREMIUM_DUE_DAYS },
+      }))
+    } catch (error) {
+      request.log.error(error)
+      return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to fetch policies'))
     }
   })
 

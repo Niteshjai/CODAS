@@ -5,6 +5,11 @@ import { logger } from '../utils/logger'
 import { AUDIT_ACTIONS } from '../utils/constants'
 import { familyVault } from '../family/familyVault'
 import { CATEGORY_BY_ID } from '../classifier/categoryConfig'
+import { planEnforcer } from '../plans/planEnforcer'
+import { budgetBurn, loadAnalysisTxs, MonthTotals } from '../spend/spendAnalysis'
+import {
+  billMessage, findDueBills, istDate, projectedExhaustionDate, rupees as spendRupees, shortDay, SPEND_ANALYSER_URLS,
+} from '../spend/spendAlerts'
 
 // ═══════════════════════════════════════════════════════════════
 // Notification Center
@@ -222,6 +227,9 @@ const ALERT_ACTIONS: Record<string, { label: string; url: string }> = {
   large_transaction:     { label: 'View spending',     url: '/dashboard?tab=analytics' },
   aadhaar_new_link:      { label: 'Review accounts',   url: '/dashboard?tab=discovery' },
   consent_expiring:      { label: 'Review consent',    url: '/settings#privacy' },
+  budget_projected_overspend: { label: 'View budgets',   url: SPEND_ANALYSER_URLS.budgets },
+  budget_exceeded:       { label: 'View budgets',      url: SPEND_ANALYSER_URLS.budgets },
+  bill_due_soon:         { label: 'View bills',        url: SPEND_ANALYSER_URLS.subscriptions },
 }
 
 /** Alert types that describe a standing condition; older copies are noise. */
@@ -653,7 +661,7 @@ const budgetSource: NotificationSource = {
   async load({ pool, userId, now }) {
     const r = await pool.query(`
       SELECT cb.category, cb.budget_paise, COALESCE(ms.total_paise, 0) AS spent_paise,
-             DATE_TRUNC('month', CURRENT_DATE)::DATE AS month, ms.updated_at
+             TO_CHAR(DATE_TRUNC('month', CURRENT_DATE), 'YYYY-MM') AS month, ms.updated_at
         FROM category_budgets cb
         LEFT JOIN monthly_spend_summary ms
           ON ms.user_id = cb.user_id AND ms.category = cb.category
@@ -661,15 +669,35 @@ const budgetSource: NotificationSource = {
        WHERE cb.user_id = $1 AND cb.is_active = true AND cb.budget_paise > 0
     `, [userId])
     const items: RawNotification[] = []
+    const asOf = istDate(now)
     for (const row of r.rows) {
       const spent = Number(row.spent_paise)
       const budget = Number(row.budget_paise)
+      const label = CATEGORY_BY_ID.get(row.category)?.label ?? String(row.category).replace(/_/g, ' ').toLowerCase()
+      const month = String(row.month)
       // Band from the raw amounts, so ₹995 of ₹1,000 is never called "over budget"
       const band = spent >= budget ? 100 : spent >= 0.8 * budget ? 80 : 0
-      if (!band) continue
       const pct = Math.floor((spent / budget) * 100)
-      const label = CATEGORY_BY_ID.get(row.category)?.label ?? String(row.category).replace(/_/g, ' ').toLowerCase()
-      const month = new Date(row.month).toISOString().slice(0, 7)
+      // Not over yet: is the month-to-date pace going to take it over? (same projection as the Spend Analyser)
+      const burn = band === 100 || !asOf.startsWith(month) ? null
+        : budgetBurn(new Map([[row.category, budget]]),
+            { byCategory: new Map([[row.category, { paise: spent, count: 0 }]]) } as unknown as MonthTotals, month, asOf)[0]
+      if (burn?.status === 'at_risk') {
+        items.push({
+          id: `action:budget:${fingerprint([row.category, month, 'projected'])}`,
+          kind: 'action',
+          severity: 'warning',
+          title: `${label} budget at risk`,
+          body: `At this pace you'll exceed your ${label} budget by about ${spendRupees(burn.projectedOverPaise)} around ${shortDay(projectedExhaustionDate(burn, month))}. ${formatINR(spent)} spent of ${formatINR(budget)} so far (${pct}%).`,
+          createdAt: row.updated_at ? new Date(row.updated_at) : now,
+          actionLabel: 'View budgets',
+          actionUrl: SPEND_ANALYSER_URLS.budgets,
+          source: 'budgets',
+          supersedesAlertType: 'budget_projected_overspend',
+        })
+        continue
+      }
+      if (!band) continue
       items.push({
         id: `action:budget:${fingerprint([row.category, month, band])}`,
         kind: 'action',
@@ -680,9 +708,37 @@ const budgetSource: NotificationSource = {
         actionLabel: 'View spending',
         actionUrl: '/dashboard?tab=analytics',
         source: 'budgets',
+        ...(band === 100 ? { supersedesAlertType: 'budget_exceeded' } : {}),
       })
     }
     return items
+  },
+}
+
+const billsSource: NotificationSource = {
+  name: 'bills',
+  async load({ pool, userId, now }) {
+    // Needs the Spend Analyser (that is where the bill is explained), so plan-gated like it
+    if (!(await planEnforcer.canAccess(pool, userId, 'spend_analyser')).allowed) return []
+    const asOf = istDate(now)
+    const txs = await loadAnalysisTxs(pool, userId, asOf.slice(0, 7))
+    const due = findDueBills(txs, asOf)
+    if (!due.length) return []
+    const total = due.reduce((sum, b) => sum + b.amountPaise, 0)
+    return [{
+      id: `action:bills-due:${fingerprint(due.map(b => `${b.merchant.toUpperCase()}@${b.dueDate}`).sort())}`,
+      kind: 'action',
+      severity: 'info',
+      title: due.length === 1 ? 'Bill due soon' : `${due.length} bills due soon`,
+      body: due.length === 1
+        ? `${billMessage(due[0])}.`
+        : `${due.slice(0, 3).map(billMessage).join('; ')}${due.length > 3 ? `; and ${due.length - 3} more` : ''}. About ${spendRupees(total)} in all.`,
+      createdAt: new Date(`${asOf}T00:00:00+05:30`),
+      actionLabel: 'View bills',
+      actionUrl: SPEND_ANALYSER_URLS.subscriptions,
+      source: 'bills',
+      supersedesAlertType: 'bill_due_soon',
+    }]
   },
 }
 
@@ -916,6 +972,8 @@ export const ACTIVITY_COPY: Record<(typeof AUDIT_ACTIONS)[number], ActivityCopy 
   UPLOAD_DOCUMENT: (_meta, entity) => entity === 'recovery_document'
     ? { title: 'Recovery document uploaded', body: 'A document was added to a recovery case.', label: 'View recovery', url: '/unclaimed' }
     : { title: 'Document uploaded', body: 'A document was uploaded to your account.' },
+  DOCUMENT_DOWNLOADED: null,
+  DOCUMENT_DELETED: { title: 'Document deleted', body: 'A document was removed from your vault.', label: 'Open documents', url: '/dashboard?tab=documents' },
   FAMILY_VAULT_CREATED: { title: 'Family vault created', body: 'You created a family vault.', severity: 'success', label: 'Open vault', url: '/dashboard?tab=family' },
   FAMILY_VAULT_CLOSED: { title: 'Family vault closed', body: 'Your family vault was closed and sharing stopped.', severity: 'warning', security: true, label: 'Open vault', url: '/dashboard?tab=family' },
   FAMILY_MEMBER_INVITED: { title: 'Family member invited', body: 'You invited someone to your family vault.', label: 'Open vault', url: '/dashboard?tab=family' },
@@ -1027,7 +1085,7 @@ const twoFactorActivitySource: NotificationSource = {
 export const NOTIFICATION_SOURCES: NotificationSource[] = [
   alertsSource, insightSource, recoverySource,
   consentSource, nomineeSource, dormantSource, anomalySource, willSource, familyInviteSource,
-  supportSource, budgetSource, twoFactorSource, landSource,
+  supportSource, budgetSource, billsSource, twoFactorSource, landSource,
   activitySource, twoFactorActivitySource,
 ]
 

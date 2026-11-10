@@ -148,6 +148,8 @@ const ACTION_DESCRIPTIONS: Record<AuditAction, string> = {
   CREATE_RECORD: 'Record created',
   UPDATE_RECORD: 'Record updated',
   UPLOAD_DOCUMENT: 'Document uploaded',
+  DOCUMENT_DOWNLOADED: 'Document downloaded',
+  DOCUMENT_DELETED: 'Document deleted',
   FAMILY_VAULT_CREATED: 'Family vault created',
   FAMILY_VAULT_CLOSED: 'Family vault closed',
   FAMILY_MEMBER_INVITED: 'Family member invited',

@@ -5,6 +5,7 @@ import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { ConsentModel } from '../models/consent';
 import { logger } from '../utils/logger';
 import { verifyAccessToken } from '../middleware/auth';
+import { getConsentHealth } from '../services/consentHealth';
 
 const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
@@ -26,10 +27,18 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
     try {
       // dateRangeEnd from the client is ignored: the server sets the data window's end to the
       // consent's expiry so periodic refreshes can keep fetching new transactions.
-      const { fiTypes, purpose, dateRangeStart } = request.body as Record<string, any>;
+      const { fiTypes, purpose, dateRangeStart, replacesConsentId } = request.body as Record<string, any>;
       const userId = request.user!.id;
       const ipAddress = request.ip || '';
       const userAgent = request.headers['user-agent'] || '';
+
+      // Renewal: the consent being replaced must be this user's own and still ACTIVE
+      if (replacesConsentId) {
+        const old = await ConsentModel.findByConsentId(replacesConsentId);
+        if (!old || old.userId !== userId || old.status !== 'ACTIVE') {
+          return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'The consent to renew was not found or is no longer active'));
+        }
+      }
 
       const result = await createConsentRequest(
         userId,
@@ -37,7 +46,8 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
         purpose,
         dateRangeStart,
         ipAddress,
-        userAgent
+        userAgent,
+        replacesConsentId
       );
 
       return reply.send(successResponse(result));
@@ -145,6 +155,19 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
       return reply.send(successResponse({ message: 'Consent revoked successfully' }));
     } catch (error) {
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to revoke consent'));
+    }
+  });
+
+  // ─────────────────────────────────────────────
+  // GET /api/consent/health — per-consent health (renewal prompts)
+  // ─────────────────────────────────────────────
+  fastify.get('/health', {
+    preHandler: [verifyAccessToken]
+  }, async (request, reply) => {
+    try {
+      return reply.send(successResponse(await getConsentHealth(request.user!.id)));
+    } catch (error) {
+      return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to check consent health'));
     }
   });
 

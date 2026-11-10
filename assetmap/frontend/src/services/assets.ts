@@ -107,6 +107,8 @@ export async function createConsent(data: {
   purpose: string;
   dateRangeStart: string;
   dateRangeEnd: string;
+  /** Renewal: the stale consent this one replaces (retired after the new one's first fetch). */
+  replacesConsentId?: string;
 }) {
   const res = await api.post<ApiResponse<{ consentId: string; redirectUrl: string; status: string }>>(
     '/consent/create',
