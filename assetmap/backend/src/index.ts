@@ -121,7 +121,11 @@ async function registerPlugins() {
   await app.register(cors, { 
     origin: env.FRONTEND_URL, 
     credentials: true,
-    // retry-after: the SPA reads it on 429s; the API is cross-origin from the SPA in production
+    // The SPA (Static Web Apps) and the API (App Service) are different origins in production,
+    // so preflights must allow every method the SPA uses; the plugin's default is GET/HEAD/POST,
+    // which silently blocked every PATCH, PUT and DELETE outside the local Vite proxy.
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    // retry-after: the SPA reads it on 429s
     exposedHeaders: ['x-access-token', 'x-refresh-token', 'retry-after']
   });
   // General per-IP limit. In production the counters live in Redis so every instance shares

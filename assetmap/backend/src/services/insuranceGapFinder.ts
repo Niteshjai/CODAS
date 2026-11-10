@@ -55,17 +55,56 @@ interface Recommendation {
   affiliateUrl?: string
 }
 
-function normalizePolicyType(raw: string): string {
+// Map a source's free-text type onto the insurance_policies.policy_type CHECK list.
+function normalizePolicyType(raw: string | null | undefined): string {
+  const key = String(raw ?? '').toUpperCase().replace(/[\s-]+/g, '_')
   const map: Record<string, string> = {
-    'LIFE_INSURANCE':     'LIFE',
-    'TERM_INSURANCE':     'TERM',
-    'HEALTH_INSURANCE':   'HEALTH',
-    'MOTOR_INSURANCE':    'VEHICLE',
-    'GENERAL_INSURANCE':  'OTHER',
-    'ULIP':               'ULIP',
-    'ENDOWMENT':          'ENDOWMENT',
+    LIFE: 'LIFE', LIFE_INSURANCE: 'LIFE', WHOLE_LIFE: 'LIFE', MONEY_BACK: 'LIFE',
+    TERM: 'TERM', TERM_LIFE: 'TERM', TERM_INSURANCE: 'TERM', TERM_PLAN: 'TERM',
+    HEALTH: 'HEALTH', HEALTH_INSURANCE: 'HEALTH', MEDICLAIM: 'HEALTH',
+    VEHICLE: 'VEHICLE', MOTOR: 'VEHICLE', MOTOR_INSURANCE: 'VEHICLE', CAR: 'VEHICLE', TWO_WHEELER: 'VEHICLE',
+    PROPERTY: 'PROPERTY', HOME: 'PROPERTY', HOME_INSURANCE: 'PROPERTY', FIRE: 'PROPERTY',
+    TRAVEL: 'TRAVEL', TRAVEL_INSURANCE: 'TRAVEL',
+    ULIP: 'ULIP', UNIT_LINKED: 'ULIP',
+    ENDOWMENT: 'ENDOWMENT',
+    PENSION: 'PENSION', ANNUITY: 'PENSION', RETIREMENT: 'PENSION',
+    CRITICAL_ILLNESS: 'CRITICAL_ILLNESS',
+    GENERAL_INSURANCE: 'OTHER',
   }
-  return map[raw?.toUpperCase()] ?? 'OTHER'
+  return map[key] ?? 'OTHER'
+}
+
+const FREQUENCIES: Record<string, string> = {
+  MONTHLY: 'MONTHLY', QUARTERLY: 'QUARTERLY',
+  HALF_YEARLY: 'HALF_YEARLY', HALFYEARLY: 'HALF_YEARLY', SEMI_ANNUAL: 'HALF_YEARLY', SEMI_ANNUALLY: 'HALF_YEARLY', BIANNUAL: 'HALF_YEARLY',
+  ANNUALLY: 'ANNUALLY', ANNUAL: 'ANNUALLY', YEARLY: 'ANNUALLY',
+}
+function normalizeFrequency(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  return FREQUENCIES[String(raw).toUpperCase().replace(/[\s-]+/g, '_')] ?? null
+}
+
+const STATUSES: Record<string, string> = {
+  ACTIVE: 'ACTIVE', INFORCE: 'ACTIVE', IN_FORCE: 'ACTIVE', LIVE: 'ACTIVE', PAID_UP: 'ACTIVE',
+  LAPSED: 'LAPSED', LAPSE: 'LAPSED', EXPIRED: 'LAPSED',
+  MATURED: 'MATURED', MATURITY: 'MATURED',
+  SURRENDERED: 'SURRENDERED', SURRENDER: 'SURRENDERED', CANCELLED: 'SURRENDERED',
+  CLAIMED: 'CLAIMED', CLAIM_SETTLED: 'CLAIMED',
+}
+function normalizeStatus(raw: unknown): string {
+  return STATUSES[String(raw ?? 'ACTIVE').toUpperCase().replace(/[\s-]+/g, '_')] ?? 'ACTIVE'
+}
+
+/** A DATE-column value or null: never let a malformed source date fail the whole sync. */
+function toDate(raw: unknown): string | null {
+  if (!raw) return null
+  const d = new Date(String(raw))
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
+}
+
+const toPaise = (v: unknown): number => {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, ''))
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
 }
 
 interface CoverPolicy {
@@ -185,13 +224,24 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
 
 export const insuranceGapFinder = {
 
-  // Parse raw AA insurance data and store in insurance_policies table
+  /**
+   * Store the insurance accounts of an AA refresh in insurance_policies (source 'aa').
+   * Called by accountAggregator.fetchFinancialData after its COMMIT. Each `policy` is a
+   * ReBIT insurance account (summary + profile) plus the masked policy number and insurer
+   * the snapshot carries. Rows are keyed by (user_id, 'aa', policy number), so a refresh
+   * updates rather than duplicates; policies missing from the refresh are deactivated.
+   */
   async processAAInsuranceData(
     pool: Pool,
     userId: string,
     aaPolicies: any[]
   ): Promise<void> {
+    const seen: string[] = []
     for (const policy of aaPolicies) {
+      const summary = policy.summary ?? {}
+      const sourceId = String(policy.policyNumber || policy.id || '').trim()
+      if (!sourceId) continue
+      seen.push(sourceId)
       await pool.query(`
         INSERT INTO insurance_policies (
           user_id, policy_number_enc, insurer_name,
@@ -199,38 +249,52 @@ export const insuranceGapFinder = {
           sum_assured_paise, premium_paise, premium_frequency,
           policy_start_date, policy_end_date, maturity_date,
           policy_status, nominee_name_enc, nominee_relation,
-          source, source_policy_id, raw_data_enc
+          source, source_policy_id, raw_data_enc, is_active
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true
         )
         ON CONFLICT (user_id, source, source_policy_id)
         DO UPDATE SET
+          insurer_name      = COALESCE(EXCLUDED.insurer_name, insurance_policies.insurer_name),
+          policy_type       = EXCLUDED.policy_type,
+          plan_name         = COALESCE(EXCLUDED.plan_name, insurance_policies.plan_name),
           policy_status     = EXCLUDED.policy_status,
           sum_assured_paise = EXCLUDED.sum_assured_paise,
           premium_paise     = EXCLUDED.premium_paise,
-          policy_end_date   = EXCLUDED.policy_end_date,
+          premium_frequency = COALESCE(EXCLUDED.premium_frequency, insurance_policies.premium_frequency),
+          policy_start_date = COALESCE(EXCLUDED.policy_start_date, insurance_policies.policy_start_date),
+          policy_end_date   = COALESCE(EXCLUDED.policy_end_date, insurance_policies.policy_end_date),
+          maturity_date     = COALESCE(EXCLUDED.maturity_date, insurance_policies.maturity_date),
+          raw_data_enc      = EXCLUDED.raw_data_enc,
+          is_active         = true,
           last_synced_at    = NOW(),
           updated_at        = NOW()
       `, [
         userId,
-        encrypt(policy.policyNumber || policy.id),
-        policy.insurerName || policy.company,
-        normalizePolicyType(policy.policyType || policy.type),
-        policy.planName || policy.productName,
-        Math.round((policy.sumAssured || 0) * 100),
-        Math.round((policy.premium || policy.annualPremium || 0) * 100),
-        policy.premiumFrequency || 'ANNUALLY',
-        policy.policyStartDate || policy.commencementDate,
-        policy.policyEndDate || policy.expiryDate,
-        policy.maturityDate,
-        (policy.policyStatus || 'ACTIVE').toUpperCase(),
+        encrypt(sourceId),
+        policy.insurerName || policy.company || null,
+        normalizePolicyType(summary.policyType || policy.policyType || policy.type),
+        summary.planName || policy.planName || policy.productName || null,
+        toPaise(summary.sumAssured ?? policy.sumAssured ?? policy.coverAmount ?? summary.coverAmount),
+        toPaise(summary.premiumAmount ?? policy.premium ?? policy.annualPremium ?? policy.premiumAmount),
+        normalizeFrequency(summary.premiumFrequency ?? policy.premiumFrequency),
+        toDate(summary.policyStartDate ?? policy.policyStartDate ?? policy.commencementDate),
+        toDate(summary.policyExpiryDate ?? summary.policyEndDate ?? policy.policyEndDate ?? policy.expiryDate),
+        toDate(summary.maturityDate ?? policy.maturityDate),
+        normalizeStatus(summary.policyStatus ?? policy.policyStatus ?? policy.status),
         policy.nomineeName ? encrypt(policy.nomineeName) : null,
-        policy.nomineeRelation,
+        policy.nomineeRelation || null,
         'aa',
-        policy.policyNumber || policy.id,
+        sourceId,
         encrypt(JSON.stringify(policy))
       ])
     }
+    // A policy the source stopped reporting is no longer cover
+    await pool.query(
+      `UPDATE insurance_policies SET is_active = false, updated_at = NOW()
+        WHERE user_id = $1 AND source = 'aa' AND is_active AND NOT (source_policy_id = ANY($2::text[]))`,
+      [userId, seen]
+    )
   },
 
   // Core gap analysis engine

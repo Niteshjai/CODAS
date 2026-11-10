@@ -45,7 +45,7 @@ export async function insertLandRecord(
       $13, $14, $15, $16, $17, $18,
       $19, $20, $21, $22, $23, $24,
       $25, $26, $27, $28, $29, $30,
-      $31, $32, $33
+      $31, $32, NOW() + make_interval(days => COALESCE($32::int, 30))
     )
     ON CONFLICT (user_id, source, source_record_id)
     DO UPDATE SET
@@ -85,7 +85,6 @@ export async function insertLandRecord(
     data.source, data.sourceRecordId,
     encryptField(JSON.stringify(rawResponse)),
     data.syncFrequencyDays ?? 30,
-    `NOW() + INTERVAL '${data.syncFrequencyDays ?? 30} days'`
   ])
   return result.rows[0].id
 }

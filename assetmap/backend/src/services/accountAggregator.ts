@@ -4,6 +4,7 @@ import { pool } from '../db/connection';
 import { decryptPII, encryptPII } from '../utils/encryption';
 import { nomineeChecker } from './nomineeChecker';
 import { dormantAccountFinder } from './dormantAccountFinder';
+import { insuranceGapFinder } from './insuranceGapFinder';
 import { FIType, FI_TYPE_LABELS } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { auditLogger } from './auditLogger';
@@ -591,6 +592,27 @@ export async function fetchFinancialData(
     // New transactions feed the Spend Analyser: classify them in the background
     if (newTransactions > 0) {
       void enqueueSpendAnalysis(userId);
+    }
+
+    // Insurance accounts become insurance_policies rows (cover for the gap analysis)
+    try {
+      const policies = financialData
+        .filter((item) => item.fiType === 'INSURANCE_POLICIES')
+        .map((item) => {
+          const account = accountObject(item.rawJson);
+          const summary = account.summary ?? item.rawJson?.summary ?? item.rawJson ?? {};
+          return {
+            ...account,
+            summary,
+            policyNumber: item.accountRef,
+            insurerName: item.institutionName,
+            // No cover figure in the payload: the snapshot balance is the best figure we have
+            sumAssured: summary.sumAssured ?? item.rawJson?.sumAssured ?? item.rawJson?.coverAmount ?? (item.balance > 0 ? item.balance : undefined),
+          };
+        });
+      await insuranceGapFinder.processAAInsuranceData(pool, userId, policies);
+    } catch (e) {
+      logger.error('Failed to store AA insurance policies', { error: (e as Error).message });
     }
 
     // Engagement Features: Nominee and Dormant Checks

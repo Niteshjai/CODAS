@@ -21,10 +21,14 @@ import { getAssetDetail } from '../services/assetDetail';
 const MAX_PAGE_SIZE = 100;
 
 // Account-scoped routes take accountId from the URL, so ownership must be checked explicitly
+// Account ids the SPA uses are asset_snapshots_aa ids (what /summary and /financial return);
+// financial_accounts is a legacy table that nothing writes any more, kept as a fallback.
 async function ownsAccount(accountId: string, userId: string): Promise<boolean> {
   if (process.env.MOCK_MODE === 'true') return true;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) return false;
   const res = await pool.query(
-    'SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2',
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM asset_snapshots_aa WHERE id = $1 AND user_id = $2)
+              OR EXISTS (SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2)`,
     [accountId, userId]
   );
   return (res.rowCount ?? 0) > 0;
@@ -164,25 +168,41 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
 
 
-      // Find the most recent active consent
+      // Every active consent holds its own set of accounts (each fetch replaces only that
+      // consent's snapshots), so refreshing just the newest one left the others stale forever.
       const consents = await ConsentModel.getActiveConsents(userId);
       if (consents.length === 0) {
         return reply.status(403).send(errorResponse(ERROR_CODES.NO_ACTIVE_CONSENT, 'No active consent. Please grant consent first.'));
       }
 
-      const activeConsent = consents[0];
       const ipAddress = request.ip || '';
       const userAgent = request.headers['user-agent'] || '';
 
-      const freshData = await fetchFinancialData(activeConsent.consentId, userId, ipAddress, userAgent, 'aa_refresh');
-
-      await auditLogger.log(userId, 'DATA_REFRESHED', 'asset_snapshots', activeConsent.consentId, ipAddress, userAgent);
+      let refreshed = 0;
+      const failed: string[] = [];
+      for (const consent of consents) {
+        try {
+          const fresh = await fetchFinancialData(consent.consentId, userId, ipAddress, userAgent, 'aa_refresh');
+          refreshed += fresh.length;
+          await auditLogger.log(userId, 'DATA_REFRESHED', 'asset_snapshots', consent.consentId, ipAddress, userAgent);
+        } catch (err) {
+          failed.push(consent.consentId);
+          logger.warn('Consent refresh failed', { userId, consentId: consent.consentId, error: (err as Error).message });
+        }
+      }
+      if (failed.length === consents.length) {
+        return reply.status(502).send(errorResponse(ERROR_CODES.DATA_FETCH_FAILED, 'Your bank did not respond. Please try again in a few minutes.'));
+      }
 
       // Return fresh summary
       const summary = await AssetSnapshotModel.getSummary(userId);
 
       return reply.send(successResponse({
-        message: `Refreshed ${freshData.length} asset records`,
+        message: failed.length
+          ? `Refreshed ${refreshed} asset records; ${failed.length} of ${consents.length} consents could not be refreshed`
+          : `Refreshed ${refreshed} asset records`,
+        refreshedConsents: consents.length - failed.length,
+        failedConsents: failed.length,
         summary,
       }));
     } catch (error) {
