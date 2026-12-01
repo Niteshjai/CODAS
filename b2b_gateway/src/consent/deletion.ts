@@ -178,7 +178,10 @@ export async function sweepConsentDeletions(): Promise<{ expired: number; dispat
 export async function startDeletionWorker(log: { info: (m: string) => void; error: (o: object, m: string) => void }): Promise<{ close: () => Promise<void> }> {
   await deletionQueue().upsertJobScheduler('consent-deletion-sweep', { every: 15 * 60_000 }, { name: 'sweep', data: {} })
   const worker = new Worker(DELETION_QUEUE, async (job: Job) => {
-    if (job.name === 'sweep') return sweepConsentDeletions()
+    if (job.name === 'sweep') {
+      const { sweepKeyExpiry } = await import('../webhooks/keyExpiry.js')
+      return { ...await sweepConsentDeletions(), keyExpiryNotices: await sweepKeyExpiry() }
+    }
     const data = job.data as DeletionJob
     let ctx: TenantContext
     try {

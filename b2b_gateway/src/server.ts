@@ -1,11 +1,10 @@
 import 'dotenv/config'
 import { buildApp } from './app.js'
 import { pool } from './db/connection.js'
-import { webhookWorker } from './b2b/webhooks/webhookWorker.js'
-import { webhookQueue } from './b2b/webhooks/webhookManager.js'
 import { startDeletionWorker } from './consent/deletion.js'
 import { startPackWorker } from './packs/jobs.js'
 import './packs/results.js'
+import './webhooks/webhooks.js'
 
 const jwtSecret = process.env.JWT_SECRET
 if (!jwtSecret) {
@@ -58,10 +57,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     const force = setTimeout(() => process.exit(1), 25000)
     force.unref()
     await app.close().catch(() => {})
-    await webhookWorker.close().catch(() => {})
     await deletionWorker.close().catch(() => {})
     await packWorker.close().catch(() => {})
-    await webhookQueue.close().catch(() => {})
     await pool.end().catch(() => {})
     process.exit(0)
   })

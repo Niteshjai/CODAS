@@ -96,7 +96,7 @@ The root of `assetmap/backend/` contains many one-off debug/seed scripts (`check
 
 ## B2B gateway
 
-Standalone service (`src/server.ts`) for partners: API-key auth (`src/b2b/auth/apiKeyManager.ts`), sliding-window rate limiting in Redis, per-partner response transforms (`src/b2b/transforms/` — NBFC, insurance, law firm, HR/payroll, wealth manager), and BullMQ webhook delivery (`src/b2b/webhooks/`). It shares the backend's Postgres via `DATABASE_URL`; its tables come from the backend migration `009_b2b_api.sql`. Its JWT plugin uses a shared-secret `JWT_SECRET` (HS256), unlike the backend's RS256 keys.
+Standalone service (`src/server.ts`) for partners: API-key auth (`src/b2b/auth/apiKeyManager.ts`), sliding-window rate limiting in Redis, per-partner response transforms (`src/b2b/transforms/` — NBFC, insurance, law firm, HR/payroll, wealth manager). These legacy `/b2b/v1` routes no longer send webhooks: institution webhooks are `/v1/webhooks` (`src/webhooks/`, ADR 0008); emit events with `emitEvent()` inside the transaction of the change, and the 009 webhook tables now live in schema `b2b_legacy` as a backup. It shares the backend's Postgres via `DATABASE_URL`; its tables come from the backend migration `009_b2b_api.sql`. Its JWT plugin uses a shared-secret `JWT_SECRET` (HS256), unlike the backend's RS256 keys.
 
 ## Deployment
 

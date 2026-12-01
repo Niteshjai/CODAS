@@ -14,6 +14,7 @@ import { SCOPES } from '../auth/apiKeyFormat.js'
 import { applyV1Pipeline } from './pipeline.js'
 import { buildOpenApi } from './openapi.js'
 import { runNextJob } from '../packs/jobs.js'
+import { setWebhookTransportForTests } from '../webhooks/transport.js'
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => void
 const app: FastifyInstance = await testApp()
@@ -46,7 +47,7 @@ before(async () => {
 })
 
 type Res = Awaited<ReturnType<FastifyInstance['inject']>>
-async function call(method: 'GET' | 'POST', url: string, body?: unknown, apiKey = key): Promise<Res> {
+async function call(method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, body?: unknown, apiKey = key): Promise<Res> {
   return app.inject({ method, url: `/v1${url}`, headers: { authorization: `Bearer ${apiKey}`, ...(body ? { 'content-type': 'application/json' } : {}) }, payload: body ? JSON.stringify(body) : undefined })
 }
 
@@ -78,7 +79,7 @@ test('the OpenAPI document is complete and well-formed', () => {
   assert.equal(spec.openapi, '3.1.0')
   assert.match(spec.info.version, /^1\.\d+\.\d+$/)
   const ops = Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods as object).map(([m, op]) => ({ path, method: m, op: op as any })))
-  assert.equal(ops.length, 25, `${ops.length} operations`)
+  assert.equal(ops.length, 35, `${ops.length} operations`)
   const opIds = ops.map(o => o.op.operationId)
   assert.equal(new Set(opIds).size, opIds.length, 'operationIds are unique')
   for (const { path, method, op } of ops) {
@@ -254,6 +255,41 @@ test('contract: lending, estate and wealth packs', async () => {
   conforms(await call('GET', `/estate-reports/${er.data.id}?format=pdf`), 'GET', '/v1/estate-reports/{reportId}')
   conforms(await call('POST', `/estate-reports/${er.data.id}/feedback`, { kind: 'feedback', reasonCode: 'helpful' }), 'POST', '/v1/estate-reports/{reportId}/feedback')
   conforms(await call('GET', `/customers/${ids.hni_gurugram}/wealth?purpose=wealth_advisory`), 'GET', '/v1/customers/{customerId}/wealth')
+})
+
+test('contract: webhooks, and delivered events match the webhooks section of the spec', async () => {
+  const bodies: string[] = []
+  setWebhookTransportForTests({ validateUrl: async () => {}, send: async (_u, _h, body) => { bodies.push(body); return { statusCode: 200, errorCode: null, durationMs: 1 } } })
+  try {
+    const drain = async () => { while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* run every ready job */ } }
+    const ep = conforms(await call('POST', '/webhooks', { url: 'https://hooks.example/c', eventTypes: ['consent.revoked', 'data.refreshed'] }), 'POST', '/v1/webhooks').data
+    conforms(await call('GET', '/webhooks'), 'GET', '/v1/webhooks')
+    conforms(await call('GET', `/webhooks/${ep.id}`), 'GET', '/v1/webhooks/{webhookId}')
+    conforms(await call('PATCH', `/webhooks/${ep.id}`, { description: 'contract' }), 'PATCH', '/v1/webhooks/{webhookId}')
+    conforms(await call('POST', `/webhooks/${ep.id}/rotate-secret`, { overlapHours: 1 }), 'POST', '/v1/webhooks/{webhookId}/rotate-secret')
+    const t = conforms(await call('POST', `/webhooks/${ep.id}/test`), 'POST', '/v1/webhooks/{webhookId}/test').data
+    const cid = (await call('POST', '/customers', {})).json().data.id
+    const consent = (await call('POST', `/customers/${cid}/consents`, { purpose: 'credit_assessment', dataScopes: ['accounts'], grantedAt: iso(-1), expiresAt: iso(30), collectedBy: 'institution_digital' })).json().data
+    await call('POST', `/customers/${cid}/data`, { consentId: consent.id, source: 'institution_records', accounts: [{ type: 'savings', institution: 'B', accountRef: 'S-7', currentValue: 9 }] })
+    await call('POST', `/consents/${consent.id}/revoke`, {})
+    await drain()
+    conforms(await call('GET', '/webhook-deliveries'), 'GET', '/v1/webhook-deliveries')
+    conforms(await call('GET', `/webhook-deliveries/${t.deliveryId}`), 'GET', '/v1/webhook-deliveries/{deliveryId}')
+    conforms(await call('POST', `/webhook-deliveries/${t.deliveryId}/replay`), 'POST', '/v1/webhook-deliveries/{deliveryId}/replay')
+    await drain()
+    const types = new Set<string>()
+    for (const raw of bodies) {
+      const body = JSON.parse(raw)
+      types.add(body.type)
+      const ref = `openapi#/webhooks/${ptr(body.type)}/post/requestBody/content/application~1json/schema`
+      const validate = ajv.getSchema(ref) ?? ajv.compile({ $ref: ref })
+      assert.ok(validate(body), `${body.type} does not match the published schema: ${JSON.stringify(validate.errors?.slice(0, 2))}`)
+    }
+    assert.deepEqual([...types].sort(), ['consent.revoked', 'data.refreshed', 'webhook.test'])
+    conforms(await call('DELETE', `/webhooks/${ep.id}`), 'DELETE', '/v1/webhooks/{webhookId}')
+  } finally {
+    setWebhookTransportForTests(null)
+  }
 })
 
 test('every documented operation was exercised by these contract tests', () => {

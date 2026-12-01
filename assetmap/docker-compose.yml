@@ -62,6 +62,7 @@ services:
       - ./backend/src/db/migrations/048_b2b_sandbox_vendor_guard.sql:/docker-entrypoint-initdb.d/48-048_b2b_sandbox_vendor_guard.sql
       - ./backend/src/db/migrations/049_b2b_packs.sql:/docker-entrypoint-initdb.d/49-049_b2b_packs.sql
       - ./backend/src/db/migrations/050_b2b_llm_usage.sql:/docker-entrypoint-initdb.d/50-050_b2b_llm_usage.sql
+      - ./backend/src/db/migrations/051_b2b_webhooks.sql:/docker-entrypoint-initdb.d/51-051_b2b_webhooks.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

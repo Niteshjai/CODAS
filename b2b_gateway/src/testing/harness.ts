@@ -37,14 +37,11 @@ export async function testApp(): Promise<FastifyInstance> {
 }
 
 let closed = false
-/** Closes the module-level pool, Redis client and webhook queue so the test process can exit. */
+/** Closes the module-level pools and the Redis client so the test process can exit. */
 export async function closeSharedConnections(): Promise<void> {
   if (closed) return
   closed = true
-  const [{ pool }, { redis }, { webhookQueue }] = await Promise.all([
-    import('../db/connection.js'), import('../db/redis.js'), import('../b2b/webhooks/webhookManager.js'),
-  ])
-  await webhookQueue.close().catch(() => {})
+  const [{ pool }, { redis }] = await Promise.all([import('../db/connection.js'), import('../db/redis.js')])
   await pool.end().catch(() => {})
   const { closeB2BPools } = await import('../db/tenantPool.js')
   await closeB2BPools()

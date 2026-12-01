@@ -6,6 +6,7 @@ import { tenantRows, type TenantContext } from '../tenancy/context.js'
 import { getCustomer, auditActor, type ApiActor } from '../customers/customers.js'
 import { getConsent } from '../consent/consents.js'
 import { requireConsent } from '../consent/enforcement.js'
+import { emitEvent } from '../webhooks/events.js'
 import { ALL_ASSET_TYPES, DATA_SCOPES, scopeOfAssetType, type DataScope } from '../consent/vocabulary.js'
 import {
   ItemRejected, accountIdentity, assertDateInRange, classify, counterpartyHash, normaliseDetails, parseAmount,
@@ -300,6 +301,13 @@ export async function ingestCustomerData(
       accountsStored: counts.accStored, transactionsStored: counts.txStored, duplicates: counts.txDup, rejected: counts.accRejected + counts.txRejected,
     },
   })
+
+  if (counts.accStored + counts.txStored > 0) {
+    await emitEvent(client, ctx, 'data.refreshed', {
+      customerId, batchId, consentId: grant.consent.id, storedScopes: DATA_SCOPES.filter(s => storedScopes.has(s)),
+      accountsStored: counts.accStored, transactionsStored: counts.txStored,
+    })
+  }
 
   return {
     batchId,

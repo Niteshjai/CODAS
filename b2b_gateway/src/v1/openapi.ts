@@ -1,6 +1,7 @@
 import type { FastifyInstance, RouteOptions } from 'fastify'
 import { SCOPES } from '../auth/apiKeyFormat.js'
 import { ErrorEnvelope, componentName } from './schemas.js'
+import { openApiWebhooks } from '../webhooks/payloadSchemas.js'
 
 // The OpenAPI 3.1 document for /v1, generated from the route definitions themselves (schemas,
 // scopes, deprecation), so it cannot drift from what the gateway does. Served without
@@ -135,9 +136,10 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
       ].join('\n'),
     },
     tags: [
-      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Sandbox' }, { name: 'Account' },
+      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Sandbox' }, { name: 'Account' },
     ],
     paths,
+    webhooks: openApiWebhooks(),
     components: {
       schemas: components,
       securitySchemes: {

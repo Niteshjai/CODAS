@@ -18,8 +18,12 @@ import { assertOrgCanAccess } from '../tenancy/orgAccess.js'
 // Each job then runs inside its tenant (row-level security). A failure is retried with backoff
 // up to max_attempts; a job for a suspended organisation waits until it is reinstated.
 
-export type JobKind = 'assessment' | 'estate_report'
-export type JobProcessor = (client: pg.PoolClient, ctx: TenantContext, resourceId: string, log: WorkerLog) => Promise<void>
+export type JobKind = 'assessment' | 'estate_report' | 'webhook_delivery'
+/**
+ * A processor either completes (returns nothing), or reports a failed attempt that should be
+ * retried by returning { retry: code }: unlike throwing, its writes (e.g. an attempt log) commit.
+ */
+export type JobProcessor = (client: pg.PoolClient, ctx: TenantContext, resourceId: string, log: WorkerLog) => Promise<void | { retry: string }>
 export interface WorkerLog { info: (m: string) => void; warn: (o: object, m: string) => void; error: (o: object, m: string) => void }
 
 const processors = new Map<JobKind, { run: JobProcessor; onGiveUp: (client: pg.PoolClient, resourceId: string, code: string) => Promise<void> }>()
@@ -35,10 +39,10 @@ export function swapProcessorForTests(kind: JobKind, run: JobProcessor | null): 
 }
 
 /** Enqueue in the caller's tenant transaction. */
-export async function enqueueJob(client: pg.PoolClient, ctx: TenantContext, kind: JobKind, resourceId: string): Promise<string> {
+export async function enqueueJob(client: pg.PoolClient, ctx: TenantContext, kind: JobKind, resourceId: string, opts: { maxAttempts?: number } = {}): Promise<string> {
   const r = await client.query(
-    `INSERT INTO b2b.job_queue (org_id, environment, kind, resource_id) VALUES ($1, $2, $3, $4) RETURNING id`,
-    [ctx.orgId, ctx.environment, kind, resourceId])
+    `INSERT INTO b2b.job_queue (org_id, environment, kind, resource_id, max_attempts) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    [ctx.orgId, ctx.environment, kind, resourceId, opts.maxAttempts ?? 3])
   return r.rows[0].id as string
 }
 
@@ -67,15 +71,21 @@ export async function runNextJob(workerId: string, log: WorkerLog): Promise<bool
     throw err
   }
 
+  let failure: string | null = null
   try {
     if (!proc) throw new Error(`No processor for ${claimed.kind}`)
-    await withTenant(ctx, async c => {
-      await proc.run(c, ctx, claimed.resource_id, log)
-      await c.query(`UPDATE b2b.job_queue SET state = 'done', finished_at = NOW(), locked_by = NULL WHERE id = $1`, [claimed.id])
+    const outcome = await withTenant(ctx, async c => {
+      const r = await proc.run(c, ctx, claimed.resource_id, log)
+      if (!r?.retry) await c.query(`UPDATE b2b.job_queue SET state = 'done', finished_at = NOW(), locked_by = NULL WHERE id = $1`, [claimed.id])
+      return r
     })
+    if (outcome?.retry) failure = outcome.retry
   } catch (err) {
-    const code = err instanceof ApiError ? err.code : 'PROCESSING_ERROR'
-    log.error({ jobId: claimed.id, kind: claimed.kind, code, errorType: (err as Error).name }, 'pack job failed')
+    failure = err instanceof ApiError ? err.code : 'PROCESSING_ERROR'
+    log.error({ jobId: claimed.id, kind: claimed.kind, code: failure, errorType: (err as Error).name }, 'job failed')
+  }
+  if (failure) {
+    const code = failure
     const max = (await withTenant(ctx, c => c.query(`SELECT max_attempts FROM b2b.job_queue WHERE id = $1`, [claimed.id]))).rows[0]?.max_attempts ?? 3
     if (claimed.attempts >= max) {
       await withTenant(ctx, async c => {

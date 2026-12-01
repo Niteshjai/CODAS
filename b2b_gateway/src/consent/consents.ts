@@ -4,6 +4,7 @@ import { findPii } from '../privacy/piiGuard.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
 import { decodeCursor, toPage, type Page } from '../http/pagination.js'
+import { emitEvent } from '../webhooks/events.js'
 import { getCustomer, isUuid, auditActor, type ApiActor } from '../customers/customers.js'
 import {
   PURPOSES, DATA_SCOPES, COLLECTED_BY, REVOCATION_REASONS,
@@ -207,5 +208,6 @@ export async function revokeConsent(
     requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
     metadata: { reason: r, deletionRequestId: del[0].id },
   })
+  await emitEvent(client, ctx, 'consent.revoked', { consentId: consent.id, customerId: consent.customerId, reason: r, revokedAt: consent.revokedAt })
   return { consent, deletionRequestId: del[0].id as string, alreadyRevoked: false }
 }

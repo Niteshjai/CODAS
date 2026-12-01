@@ -15,6 +15,8 @@ import { generateNarrative, NARRATIVE_SYSTEM_PROMPT } from '../ai/llm.js'
 import { computeLendingAssessment, lendingFacts, lendingTemplate, type LoanRequest } from './lending.js'
 import { computeEstateReport, estateFacts, estateTemplate, ESTATE_METHODOLOGY } from './estate.js'
 import { enqueueJob, registerProcessor } from './jobs.js'
+import { emitEvent } from '../webhooks/events.js'
+import { tenantContext } from '../tenancy/context.js'
 
 // Assessments (lending decision support) and estate reports: requested synchronously, computed
 // by the fair job queue, read back by id. Results are encrypted at rest and withdrawn when the
@@ -28,6 +30,13 @@ export type ResourceType = 'assessment' | 'estate_report'
 const TABLE: Record<ResourceType, string> = { assessment: 'b2b.assessments', estate_report: 'b2b.estate_reports' }
 const PURPOSE: Record<ResourceType, string> = { assessment: 'credit_assessment', estate_report: 'estate_planning' }
 const aad = (type: ResourceType, ctx: TenantContext, id: string) => `${type}.result:${ctx.orgId}:${ctx.environment}:${id}`
+
+/** assessment.completed / estate_report.completed on every terminal state, so integrators never wait forever. */
+async function emitFinished(client: pg.PoolClient, ctx: TenantContext, type: ResourceType, id: string, customerId: string, status: string, extra: Record<string, unknown> = {}) {
+  await emitEvent(client, ctx, type === 'assessment' ? 'assessment.completed' : 'estate_report.completed', {
+    [type === 'assessment' ? 'assessmentId' : 'estateReportId']: id, customerId, status, ...extra,
+  })
+}
 
 // ---- requests ----------------------------------------------------------------------------------
 
@@ -79,6 +88,7 @@ async function startOrCancel(client: pg.PoolClient, ctx: TenantContext, type: Re
     if (err instanceof ApiError && err.statusCode === 403) {
       await client.query(`UPDATE ${TABLE[type]} SET status = 'cancelled', failure_code = $2, completed_at = NOW() WHERE id = $1`, [id, err.code])
       await appendAuditEvent(client, ctx.orgId, { action: `${type}.cancelled`, actorType: 'system', actorId: 'pack-worker', environment: ctx.environment, resourceType: type, resourceId: id, metadata: { reason: err.code } })
+      await emitFinished(client, ctx, type, id, row.customer_id as string, 'cancelled', { failureCode: err.code })
       return null
     }
     throw err
@@ -118,8 +128,10 @@ registerProcessor('assessment', async (client, ctx, id, log) => {
     action: 'assessment.completed', actorType: 'system', actorId: 'pack-worker', environment: ctx.environment, resourceType: 'assessment', resourceId: id,
     consentId: grant.consent.id, metadata: { model: `${result.model.id}@${result.model.version}`, scoreBand: result.scoreBand, narrative: narrative.source },
   })
+  await emitFinished(client, ctx, 'assessment', id, customerId, 'completed', { scoreBand: result.scoreBand, humanReviewRequired: result.humanReview.required })
 }, async (client, id, code) => {
-  await client.query(`UPDATE b2b.assessments SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running')`, [id, code])
+  const r = (await client.query(`UPDATE b2b.assessments SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running') RETURNING org_id, environment, customer_id`, [id, code])).rows[0]
+  if (r) await emitFinished(client, tenantContext(r.org_id, r.environment), 'assessment', id, r.customer_id, 'failed', { failureCode: code })
 })
 
 registerProcessor('estate_report', async (client, ctx, id, log) => {
@@ -149,8 +161,10 @@ registerProcessor('estate_report', async (client, ctx, id, log) => {
     action: 'estate_report.completed', actorType: 'system', actorId: 'pack-worker', environment: ctx.environment, resourceType: 'estate_report', resourceId: id,
     consentId: grant.consent.id, metadata: { leads: report.probableUnclaimed.length, narrative: narrative.source },
   })
+  await emitFinished(client, ctx, 'estate_report', id, row.customer_id as string, 'completed', { leads: report.probableUnclaimed.length })
 }, async (client, id, code) => {
-  await client.query(`UPDATE b2b.estate_reports SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running')`, [id, code])
+  const r = (await client.query(`UPDATE b2b.estate_reports SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running') RETURNING org_id, environment, customer_id`, [id, code])).rows[0]
+  if (r) await emitFinished(client, tenantContext(r.org_id, r.environment), 'estate_report', id, r.customer_id, 'failed', { failureCode: code })
 })
 
 // ---- reads -------------------------------------------------------------------------------------

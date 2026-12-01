@@ -7,7 +7,6 @@ import { transformForWealthManager }     from './transforms/wealthManagerTransfo
 import { transformForNBFC }              from './transforms/nbfcTransform.js'
 import { transformForInsurance }         from './transforms/insuranceTransform.js'
 import { transformForHRPayroll }         from './transforms/hrPayrollTransform.js'
-import { fireWebhooks }                  from './webhooks/webhookManager.js'
 import { auditLogger }                   from '../services/auditLogger.js'
 
 export async function b2bMiddleware(
@@ -201,14 +200,7 @@ export async function handleB2BRequest(
     costPaise:      client.price_per_call_paise
   })
 
-  // Fire webhooks if client has subscribed
-  if (client.webhook_url && client.webhook_events?.includes('data.accessed')) {
-    await fireWebhooks(pool, client.id, userId, 'data.accessed', {
-      requestId,
-      endpoint,
-      dataTypes: fieldsReturned
-    })
-  }
+  // Legacy (009) webhooks were retired by migration 051; institutions use /v1/webhooks (ADR 0008)
 
   await auditLogger.log({
     userId,

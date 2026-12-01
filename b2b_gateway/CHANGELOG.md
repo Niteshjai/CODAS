@@ -37,6 +37,12 @@ First version of the institution API.
 - Estate reports (methodology `estate-report` 1.0.0): `POST /v1/customers/{id}/estate-reports`
   (async), `GET /v1/estate-reports/{id}` (JSON or PDF), `POST /v1/estate-reports/{id}/feedback`.
 - Wealth summary (methodology `wealth-summary` 1.0.0): `GET /v1/customers/{id}/wealth`.
+- Webhooks: `POST/GET /v1/webhooks`, `GET/PATCH/DELETE /v1/webhooks/{id}`,
+  `POST /v1/webhooks/{id}/rotate-secret`, `POST /v1/webhooks/{id}/test`,
+  `GET /v1/webhook-deliveries` (delivery log; `status=dead` for dead letters),
+  `GET /v1/webhook-deliveries/{id}`, `POST /v1/webhook-deliveries/{id}/replay`. Events:
+  `assessment.completed`, `estate_report.completed`, `consent.revoked`, `data.refreshed`,
+  `key.expiring`, `webhook.test` (schemas in the OpenAPI `webhooks` section).
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

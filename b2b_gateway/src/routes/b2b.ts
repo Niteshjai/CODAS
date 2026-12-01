@@ -22,7 +22,7 @@ export async function b2bRoutes(app: FastifyInstance) {
       const body = req.body as any
 
       if (body.webhookUrl) {
-        const { assertSafeWebhookUrl } = await import('../b2b/webhooks/urlGuard.js')
+        const { assertSafeWebhookUrl } = await import('../webhooks/urlGuard.js')
         try {
           await assertSafeWebhookUrl(body.webhookUrl)
         } catch (err: any) {
@@ -277,25 +277,13 @@ export async function b2bRoutes(app: FastifyInstance) {
     }
   })
 
-  // POST /b2b/v1/webhook/test
-  // Client tests their webhook endpoint
+  // POST /b2b/v1/webhook/test: the 009 webhook layer was retired (migration 051)
   app.post('/b2b/v1/webhook/test', {
     preHandler: [withB2BAuth],
-    handler: async (req, reply) => {
-      const client = (req as any).b2bClient
-      if (!client.webhook_url) return reply.status(400).send({
-        success: false,
-        error: { code:'NO_WEBHOOK_URL', message:'Configure webhook URL first' }
-      })
-
-      const { fireWebhooks } = await import('../b2b/webhooks/webhookManager.js')
-      await fireWebhooks(app.pg, client.id, null, 'webhook.test', {
-        message: 'AssetMap webhook test — your endpoint is working',
-        timestamp: new Date().toISOString()
-      })
-
-      return { success: true, data: { message: 'Test webhook fired' } }
-    }
+    handler: async (_req, reply) => reply.status(410).send({
+      success: false,
+      error: { code: 'GONE', message: 'Legacy webhooks were retired. Register endpoints with POST /v1/webhooks (institution API).' },
+    }),
   })
 
   // GET /b2b/v1/usage
