@@ -3,6 +3,7 @@ import { buildApp } from './app.js'
 import { pool } from './db/connection.js'
 import { webhookWorker } from './b2b/webhooks/webhookWorker.js'
 import { webhookQueue } from './b2b/webhooks/webhookManager.js'
+import { startDeletionWorker } from './consent/deletion.js'
 
 const jwtSecret = process.env.JWT_SECRET
 if (!jwtSecret) {
@@ -33,6 +34,12 @@ app.listen({ port, host: '0.0.0.0' }, (err, address) => {
   app.log.info(`B2B Gateway listening at ${address}`)
 })
 
+// Deletes customer data after a consent is revoked or expires (and sweeps for expiries)
+const deletionWorker = await startDeletionWorker({
+  info: (m) => app.log.info(m),
+  error: (o, m) => app.log.error(o, m),
+})
+
 // Graceful shutdown: /health turns 503 first, then stop taking requests, let in-flight webhook
 // deliveries finish (otherwise they stall and are re-sent to the partner), then close connections
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {
@@ -44,6 +51,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     force.unref()
     await app.close().catch(() => {})
     await webhookWorker.close().catch(() => {})
+    await deletionWorker.close().catch(() => {})
     await webhookQueue.close().catch(() => {})
     await pool.end().catch(() => {})
     process.exit(0)

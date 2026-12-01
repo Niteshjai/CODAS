@@ -103,7 +103,7 @@ jobs:
       - name: Migration rollback scripts (export, drop, re-apply)
         run: |
           mkdir -p /tmp/b2b-backup
-          for f in 044_b2b_idempotency 043_b2b_api_keys 042_b2b_audit_log 041_b2b_tenancy; do
+          for f in 047_b2b_data_deletion 046_b2b_customer_data 045_b2b_customers_consent 044_b2b_idempotency 043_b2b_api_keys 042_b2b_audit_log 041_b2b_tenancy; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v backup_dir=/tmp/b2b-backup -f assetmap/backend/src/db/migrations/rollback/$f.rollback.sql
           done
           ls /tmp/b2b-backup

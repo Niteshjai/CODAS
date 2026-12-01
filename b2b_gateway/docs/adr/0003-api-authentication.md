@@ -10,7 +10,8 @@
 - Shown once at creation. Stored: a keyed HMAC of the whole key (`B2B_HASH_KEY`, which is not in the
   database, so a database leak alone does not allow offline guessing), the public id, scopes, CIDR
   allowlist, expiry and lifecycle timestamps. Compared in constant time.
-- Scopes: `assets:read`, `cashflow:read`, `score:read`, `estate:read`, `consent:write`, `webhooks:manage`.
+- Scopes: `assets:read`, `cashflow:read`, `score:read`, `estate:read`, `consent:write`, `webhooks:manage`,
+  and `data:write` (added in Phase 3, migration 046, for pushing customer data).
 - Expiry 1–730 days (default 365). Rotation issues a replacement with the same scopes, allowlist and
   signing setting; the old key keeps working for a 0–168 h overlap (default 24 h). Revocation is
   immediate. Keys are never deleted (audit trail); identity columns cannot change.

@@ -10,7 +10,7 @@ import type { Environment } from '../tenancy/context.js'
 // The HMAC key (B2B_HASH_KEY) lives outside the database, so a database leak alone does not
 // allow offline checking of guessed keys.
 
-export const SCOPES = ['assets:read', 'cashflow:read', 'score:read', 'estate:read', 'consent:write', 'webhooks:manage'] as const
+export const SCOPES = ['assets:read', 'cashflow:read', 'score:read', 'estate:read', 'consent:write', 'data:write', 'webhooks:manage'] as const
 export type Scope = typeof SCOPES[number]
 export const isScope = (s: string): s is Scope => (SCOPES as readonly string[]).includes(s)
 

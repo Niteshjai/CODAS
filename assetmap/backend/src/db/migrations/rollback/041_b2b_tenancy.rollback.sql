@@ -26,6 +26,13 @@ SELECT to_char(NOW(), 'YYYYMMDD"T"HH24MISS') AS ts \gset
 \set envs_file    :backup_dir '/b2b_org_environments_' :ts '.csv'
 \set members_file :backup_dir '/b2b_org_members_' :ts '.csv'
 
+-- Export and drop run in ONE transaction. FORCE ROW LEVEL SECURITY applies to the table owner, so
+-- without a tenant set an owner that is not a superuser would export zero rows and then drop the
+-- data. NO FORCE (owners then bypass RLS) is undone by the ROLLBACK if anything fails, and
+-- row_security = off makes any query RLS would still filter fail instead of returning nothing.
+BEGIN;
+SET LOCAL row_security = off;
+ALTER TABLE b2b.org_members NO FORCE ROW LEVEL SECURITY;
 \o :orgs_file
 COPY (SELECT * FROM b2b.organizations ORDER BY created_at) TO STDOUT WITH (FORMAT csv, HEADER);
 \o :envs_file
@@ -35,7 +42,6 @@ COPY (SELECT * FROM b2b.org_members ORDER BY org_id, created_at) TO STDOUT WITH 
 \o
 \echo exported :orgs_file :envs_file :members_file
 
-BEGIN;
 DROP TABLE IF EXISTS b2b.org_members;
 DROP TABLE IF EXISTS b2b.org_environments;
 DROP TABLE IF EXISTS b2b.org_roles;

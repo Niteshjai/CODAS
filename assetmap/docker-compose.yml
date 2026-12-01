@@ -56,6 +56,9 @@ services:
       - ./backend/src/db/migrations/042_b2b_audit_log.sql:/docker-entrypoint-initdb.d/42-042_b2b_audit_log.sql
       - ./backend/src/db/migrations/043_b2b_api_keys.sql:/docker-entrypoint-initdb.d/43-043_b2b_api_keys.sql
       - ./backend/src/db/migrations/044_b2b_idempotency.sql:/docker-entrypoint-initdb.d/44-044_b2b_idempotency.sql
+      - ./backend/src/db/migrations/045_b2b_customers_consent.sql:/docker-entrypoint-initdb.d/45-045_b2b_customers_consent.sql
+      - ./backend/src/db/migrations/046_b2b_customer_data.sql:/docker-entrypoint-initdb.d/46-046_b2b_customer_data.sql
+      - ./backend/src/db/migrations/047_b2b_data_deletion.sql:/docker-entrypoint-initdb.d/47-047_b2b_data_deletion.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s
