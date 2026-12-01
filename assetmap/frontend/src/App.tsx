@@ -1,5 +1,5 @@
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import { useAssetStore } from './store/assetStore';
 import { useNetworkStore } from './store/networkStore';
@@ -31,7 +31,12 @@ import TwoFactorSettings from './pages/Settings/TwoFactorSettings';
 import TOTPSetup from './pages/Settings/TOTPSetup';
 import EmailSetup from './pages/Settings/EmailSetup';
 import { rememberPostLoginPath } from './utils/postLoginRedirect';
+import { PageLoader } from './components/loading/PageLoader';
 import './index.css';
+
+// The institution admin console (B2B gateway, ADR 0011): its own sign-in and session, so it sits
+// outside the consumer session bootstrap, in a separate bundle.
+const ConsoleApp = lazy(() => import('./console/ConsoleApp'));
 
 function ScrollToTop() {
   const { pathname, search } = useLocation();
@@ -156,10 +161,9 @@ function ConnectionErrorScreen({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export default function App() {
+function ConsumerApp() {
   return (
-    <ErrorBoundary>
-      <BrowserRouter>
+    <>
         <ScrollToTop />
         <NetworkManager />
         <ToastContainer />
@@ -195,6 +199,18 @@ export default function App() {
             </ReloadOnReconnect>
           </div>
         </SessionBootstrap>
+    </>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/console/*" element={<Suspense fallback={<PageLoader message="Loading console…" fullPage />}><ConsoleApp /></Suspense>} />
+          <Route path="*" element={<ConsumerApp />} />
+        </Routes>
       </BrowserRouter>
     </ErrorBoundary>
   );

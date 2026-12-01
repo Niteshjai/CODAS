@@ -24,6 +24,13 @@ export default defineConfig({
         target: 'http://127.0.0.1:3000',
         changeOrigin: true,
       },
+      // Institution console API (B2B gateway). Same origin, so the SameSite=Strict session
+      // cookie works in development; production uses the same /gateway prefix (ADR 0011).
+      '/gateway': {
+        target: process.env.GATEWAY_PROXY_TARGET ?? 'http://127.0.0.1:3001',
+        changeOrigin: true,
+        rewrite: (p) => p.replace(/^\/gateway/, ''),
+      },
     },
   },
 })

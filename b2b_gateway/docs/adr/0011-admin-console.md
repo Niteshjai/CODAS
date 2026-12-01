@@ -95,10 +95,30 @@ The sender name changes only the display name: mail is sent as `"<name> via Asse
 so onboarding never depends on delivery. Staff email carries no customer data and is AssetMap's own
 operational messaging, so it does not go through the sandbox vendor ledger.
 
+## Pages (Phase 10b)
+The pages live in `assetmap/frontend/src/console/`, mounted at `/console/*` outside the consumer
+app's session bootstrap and loaded as a separate bundle. They call the gateway through
+`VITE_GATEWAY_URL` (default `/gateway`; the Vite dev server proxies it to `127.0.0.1:3001` and strips
+the prefix, so the cookie stays same-origin). `src/console/api.ts` adds the console headers, opens
+the step-up dialog on `STEP_UP_REQUIRED` and retries once, and returns to sign-in on
+`SESSION_REQUIRED`. Navigation hides pages the role cannot use (the gateway still enforces it). The
+organisation's primary colour replaces the theme's primary colour inside the console. The invitation
+token is read from the URL fragment and removed from the address bar before anything else happens.
+
+`npm run test:e2e` in `assetmap/frontend` runs a Playwright smoke test (`e2e/console.smoke.spec.ts`)
+against the local gateway and database: it creates an organisation through
+`b2b_gateway/src/testing/e2eOrg.ts` (local or CI databases only), enrols the owner from the invitation
+link, opens every page, creates a sandbox key, steps up to invite a member, signs out, signs in with
+a recovery code, checks that the code is refused a second time, and deletes the organisation.
+`CONSOLE_SHOTS=<dir>` also saves a light and dark screenshot of each page.
+
 ## Deployment
 The cookie is `SameSite=Strict`, so the console and gateway must be on the same site: one origin
-behind a proxy (preferred; `CONSOLE_ORIGINS` empty) or sibling subdomains such as `console.` and
-`api.` under one registrable domain (list the console origin in `CONSOLE_ORIGINS`). Set
+behind a proxy that forwards `/gateway/*` to the gateway without the prefix (preferred;
+`CONSOLE_ORIGINS` empty, `VITE_GATEWAY_URL=/gateway`) or sibling subdomains such as `console.` and
+`api.` under one registrable domain (list the console origin in `CONSOLE_ORIGINS` and set
+`VITE_GATEWAY_URL` to the gateway's URL). The frontend's Azure Static Web Apps hosting does not
+proxy to the gateway yet, so production needs that proxy before the console can be used there. Set
 `CONSOLE_BASE_URL` to the console's public URL and configure `MAIL_TRANSPORT=smtp` with a verified
 sending domain before inviting real users. The gateway is not deployed by CI yet.
 

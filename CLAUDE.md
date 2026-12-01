@@ -67,7 +67,7 @@ Institution data lives in the `b2b` Postgres schema (migrations 041+, rollbacks 
 
 The backend uses a custom, dependency-free harness (`tests/testFramework.ts`), not Jest/Vitest. Each `*.test.ts` exports a `registerXxxTests()` function that must be imported and called in `tests/runAllTests.ts` — a new test file is not picked up automatically. There is no CLI filter; to run a single suite, temporarily comment out the other `register*` calls in `runAllTests.ts`. The runner imports the real `pool`/`kvStore` from `src/db/connection`, so Postgres and Redis must be up.
 
-Frontend has no test runner.
+Frontend has no unit test runner. `npm run test:e2e` (Playwright, `e2e/`) runs the institution console smoke test against the local gateway, Postgres and Redis; it starts the gateway (3001) and Vite (5173) if they are not running and creates/deletes its own org via `b2b_gateway/src/testing/e2eOrg.ts`.
 
 ## Backend architecture
 
@@ -93,6 +93,7 @@ The root of `assetmap/backend/` contains many one-off debug/seed scripts (`check
 - `src/App.tsx` bootstraps the session once via `getSession()` and gates protected routes on `authChecked`.
 - All backend calls go through `src/services/api.ts`: it sends `credentials: 'include'`, on 401 refreshes via `/auth/refresh` once while queueing concurrent requests (`failedQueue`), and dispatches an `upgrade-required` window event on 402. Base URL is `VITE_API_URL`.
 - Global state is in Zustand stores under `src/store/`; `assetStore` persists to `sessionStorage` (including `authUser`). Prefer these stores over duplicating state locally.
+- `src/console/` is the separate institution admin console (`/console/*`, lazy bundle, outside `SessionBootstrap`): it talks only to the B2B gateway's `/console` API through `src/console/api.ts` (`VITE_GATEWAY_URL`, default `/gateway`, proxied by Vite to port 3001) and keeps its own store; pages use the helpers in `src/console/ui.tsx`. The theme redefines `--spacing-sm/md/lg/xl`, so Tailwind `max-w-sm`… resolve to tiny widths: use explicit values like `max-w-[24rem]`.
 
 ## B2B gateway
 

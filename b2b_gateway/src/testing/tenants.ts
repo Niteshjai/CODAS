@@ -5,11 +5,14 @@ import { after } from 'node:test'
 import { randomBytes } from 'node:crypto'
 import './harness.js'
 import { b2bConfig } from '../config/b2bConfig.js'
-import { platformPool, tenantPool } from '../db/tenantPool.js'
+import { tenantPool } from '../db/tenantPool.js'
 import { createOrganization, type OrgType } from '../tenancy/organizations.js'
 import { setOrgStatus, enableProduction } from '../tenancy/platformOps.js'
 import { tenantContext, type TenantContext, type Environment } from '../tenancy/context.js'
 import { closeSharedConnections } from './harness.js'
+import { destroyTestOrgs } from './orgCleanup.js'
+
+export { destroyTestOrgs }
 
 /** Isolation tests are meaningless if the tenant role bypasses RLS: refuse to run them that way. */
 export async function requireEnforcedRls(): Promise<void> {
@@ -55,32 +58,6 @@ export async function createTestOrg(label: string, opts: { status?: 'pending_rev
   return { orgId, ownerMemberId, ctx: (environment: Environment = 'sandbox') => tenantContext(orgId, environment) }
 }
 
-/**
- * Remove test orgs including their append-only audit events. Needs a superuser connection
- * (session_replication_role disables the immutability trigger); the harness has already
- * refused to run against anything but a local or CI database.
- */
-export async function destroyTestOrgs(orgIds: string[]): Promise<void> {
-  if (!orgIds.length) return
-  const client = await platformPool().connect()
-  try {
-    await client.query('BEGIN')
-    // Replica mode disables the audit log's immutability trigger, but ALSO the triggers that
-    // implement ON DELETE CASCADE: use it only for the audit rows, then switch back so deleting
-    // the organisations cascades to every tenant table (keys, members, idempotency, ...)
-    await client.query(`SET LOCAL session_replication_role = replica`)
-    await client.query(`DELETE FROM b2b.audit_events WHERE org_id = ANY($1::uuid[])`, [orgIds])
-    await client.query(`DELETE FROM b2b.audit_chain_heads WHERE org_id = ANY($1::uuid[])`, [orgIds])
-    await client.query(`SET LOCAL session_replication_role = origin`)
-    await client.query(`DELETE FROM b2b.organizations WHERE id = ANY($1::uuid[])`, [orgIds])
-    await client.query('COMMIT')
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {})
-    throw err
-  } finally {
-    client.release()
-  }
-}
 
 /** A raw b2b_app connection with an arbitrary (or no) tenant setting, for attack-style tests. */
 export async function rawTenantQuery(setting: { orgId?: string | null; environment?: string | null }, sql: string, params: unknown[] = []) {
