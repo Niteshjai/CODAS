@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "oxlint src",
     "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
-    "health-check": "tsx src/cli/healthCheck.ts"
+    "health-check": "tsx src/cli/healthCheck.ts",
+    "org": "tsx src/cli/org.ts"
   },
   "keywords": [],
   "author": "",

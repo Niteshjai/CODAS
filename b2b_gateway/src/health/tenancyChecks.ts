@@ -1,0 +1,89 @@
+import { b2bConfig } from '../config/b2bConfig.js'
+import { tenantPool, platformPool } from '../db/tenantPool.js'
+import { verifyAuditChain } from '../audit/auditLog.js'
+import { withPlatformTenant, tenantContext } from '../tenancy/context.js'
+import { listAuditedOrgIds } from '../tenancy/platformOps.js'
+import { registerHealthCheck, type HealthCheck } from './checks.js'
+
+// Org registry tables: RLS enabled but not forced, so platform operations can list them as the
+// owner role (see migration 041). Every other b2b table must also FORCE row-level security.
+export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads'])
+
+export function tenantDbRoleCheck(): HealthCheck {
+  const production = b2bConfig().production
+  return {
+    name: 'tenant_db_role',
+    critical: production,
+    description: 'The tenant connection uses a role that cannot bypass row-level security',
+    run: async () => {
+      const r = await tenantPool().query(
+        `SELECT current_user AS role, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`
+      )
+      const { role, rolsuper, rolbypassrls } = r.rows[0]
+      if (rolsuper || rolbypassrls) {
+        const detail = `tenant connection role "${role}" bypasses row-level security` +
+          (b2bConfig().tenantPoolIsFallback ? ' (B2B_APP_DATABASE_URL not set: using DATABASE_URL)' : '')
+        return { status: production ? 'fail' : 'warn', detail }
+      }
+      const owns = await tenantPool().query(
+        `SELECT count(*)::int AS n FROM pg_tables WHERE schemaname = 'b2b' AND tableowner = current_user`
+      )
+      if (owns.rows[0].n > 0) return { status: 'fail', detail: `role "${role}" owns b2b tables, so unforced RLS does not apply to it` }
+      return { status: 'pass', detail: `role "${role}"` }
+    },
+  }
+}
+
+export function rlsCoverageCheck(): HealthCheck {
+  return {
+    name: 'rls_coverage',
+    critical: true,
+    description: 'Every b2b table has RLS enabled, forced (except the org registry), and at least one policy',
+    run: async () => {
+      const r = await tenantPool().query(`
+        SELECT c.relname AS table, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
+               (SELECT count(*) FROM pg_policies p WHERE p.schemaname = 'b2b' AND p.tablename = c.relname)::int AS policies
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'b2b' AND c.relkind IN ('r', 'p')
+         ORDER BY c.relname
+      `)
+      if (!r.rows.length) return { status: 'fail', detail: 'no tables in schema b2b (migrations 041+ not applied?)' }
+      const problems: string[] = []
+      for (const t of r.rows) {
+        if (!t.enabled) problems.push(`${t.table}: RLS disabled`)
+        else if (!t.forced && !RLS_UNFORCED_REGISTRY.has(t.table)) problems.push(`${t.table}: RLS not forced`)
+        if (t.policies === 0) problems.push(`${t.table}: no policy`)
+      }
+      return problems.length
+        ? { status: 'fail', detail: problems.join('; ') }
+        : { status: 'pass', detail: `${r.rows.length} tables covered` }
+    },
+  }
+}
+
+export function auditChainCheck(lastN = 200): HealthCheck {
+  return {
+    name: 'audit_chain',
+    critical: false,
+    description: `The newest ${lastN} audit events of every organisation hash-verify`,
+    run: async () => {
+      // The platform pool reads the registry of chains; each chain is verified inside its own org
+      await platformPool().query('SELECT 1')
+      const orgIds = await listAuditedOrgIds()
+      const broken: string[] = []
+      for (const orgId of orgIds) {
+        const v = await withPlatformTenant(tenantContext(orgId, 'sandbox'), c => verifyAuditChain(c, orgId, { lastN }))
+        if (!v.ok) broken.push(`${orgId} at seq ${v.brokenAtSeq} (${v.reason})`)
+      }
+      return broken.length
+        ? { status: 'fail', detail: `broken chains: ${broken.join('; ')}` }
+        : { status: 'pass', detail: `${orgIds.length} chains verified` }
+    },
+  }
+}
+
+export function registerTenancyChecks(opts: { includePlatformChecks: boolean }): void {
+  registerHealthCheck(tenantDbRoleCheck())
+  registerHealthCheck(rlsCoverageCheck())
+  if (opts.includePlatformChecks) registerHealthCheck(auditChainCheck())
+}

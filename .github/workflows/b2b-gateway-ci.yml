@@ -80,11 +80,17 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f src/db/schema.sql
           MIGRATE_DATABASE_URL="$DATABASE_URL" node migrate_azure.js --from=000 --no-ssl
 
-      - name: Database role script (create, verify, roll back)
+      # Tenant isolation tests must run as b2b_app, which cannot bypass row-level security
+      - name: Database role and throwaway keys
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v b2b_app_password=ci_only_password -f b2b_gateway/db/roles/001_create_b2b_app_role.sql
           psql "postgresql://b2b_app:ci_only_password@localhost:5432/assetmap" -At -c "SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = current_user" | grep -qx f
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f b2b_gateway/db/roles/001_create_b2b_app_role.rollback.sql
+          {
+            echo "B2B_APP_DATABASE_URL=postgresql://b2b_app:ci_only_password@localhost:5432/assetmap"
+            echo "B2B_DATA_KEYS=k1:$(openssl rand -hex 32)"
+            echo "B2B_DATA_ACTIVE_KEY=k1"
+            echo "B2B_HASH_KEY=$(openssl rand -hex 32)"
+          } >> "$GITHUB_ENV"
 
       - name: Test
         working-directory: b2b_gateway
@@ -93,3 +99,12 @@ jobs:
       - name: Health check
         working-directory: b2b_gateway
         run: npm run health-check
+
+      - name: Migration rollback scripts (export, drop, re-apply)
+        run: |
+          mkdir -p /tmp/b2b-backup
+          for f in 042_b2b_audit_log 041_b2b_tenancy; do
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v backup_dir=/tmp/b2b-backup -f assetmap/backend/src/db/migrations/rollback/$f.rollback.sql
+          done
+          ls /tmp/b2b-backup
+          cd assetmap/backend && MIGRATE_DATABASE_URL="$DATABASE_URL" node migrate_azure.js --from=041 --no-ssl

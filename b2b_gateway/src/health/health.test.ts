@@ -57,7 +57,8 @@ test('/health runs the critical checks and exposes names and statuses only', asy
   const data = res.json().data
   assert.equal(data.status, 'healthy')
   const names = data.checks.map((c: { name: string }) => c.name).sort()
-  assert.deepEqual(names, ['database', 'redis', 'schema_version'])
+  // tenant_db_role is critical in production only, so it is not in this development list
+  assert.deepEqual(names, ['database', 'redis', 'rls_coverage', 'schema_version'])
   for (const c of data.checks) assert.deepEqual(Object.keys(c).sort(), ['name', 'status'])
   assert.ok(!res.body.includes('latest'), 'no migration filenames in the public body')
 })

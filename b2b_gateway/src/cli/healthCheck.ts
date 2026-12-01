@@ -9,11 +9,14 @@ import { pool } from '../db/connection.js'
 import { redis } from '../db/redis.js'
 import { registerHealthCheck, runHealthChecks, type CheckResult } from '../health/checks.js'
 import { registerBuiltinChecks } from '../health/builtinChecks.js'
+import { registerTenancyChecks } from '../health/tenancyChecks.js'
+import { closeB2BPools } from '../db/tenantPool.js'
 
 const gatewayUrl = (process.env.GATEWAY_URL ?? 'http://localhost:3001').replace(/\/+$/, '')
 const asJson = process.argv.includes('--json')
 
 registerBuiltinChecks({ pool, redis })
+registerTenancyChecks({ includePlatformChecks: true })
 
 // A running gateway is optional (CI runs this before starting one), so it only warns
 registerHealthCheck({
@@ -49,5 +52,6 @@ if (asJson) {
 }
 
 await pool.end().catch(() => {})
+await closeB2BPools()
 redis.disconnect()
 process.exit(report.status === 'fail' ? 1 : 0)

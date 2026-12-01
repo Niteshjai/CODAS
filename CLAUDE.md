@@ -56,9 +56,12 @@ npm run lint         # oxlint
 npm run typecheck    # includes tests (tsconfig.typecheck.json); build excludes them
 npm test             # node:test over src/**/*.test.ts against a REAL local Postgres + Redis
 npm run health-check # critical + advisory checks; exit 1 if a critical one fails
+npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit> ...  # AssetMap operator CLI
 ```
 
 Gateway tests import `src/testing/harness.ts`, which refuses to run unless `DATABASE_URL` is local (or `CI=true` / `ALLOW_REMOTE_TEST_DB=true`); `testApp()` builds the real app via `buildApp()` (`src/app.ts`) without listening. The institution-platform plan and its decisions are in `b2b_gateway/docs/adr/0001-institution-platform-foundations.md`; new phases register health checks in `src/health/` and use the `ApiError` envelope in `src/http/errors.ts`.
+
+Institution data lives in the `b2b` Postgres schema (migrations 041+, rollbacks in `migrations/rollback/`). Tenancy rules are in `b2b_gateway/docs/adr/0002-tenancy-and-audit.md`: serve institutions only via `withTenant(ctx, fn)` (b2b_app pool, `SET LOCAL app.org_id/app.environment`, RLS fail-closed) and `tenantRows()`; platform-only changes via `withPlatformTenant`; caches via `tenantCache`; queue jobs via `tenantJob`/`tenantProcessor`; audit events via `appendAuditEvent` in the same transaction (the PII guard rejects identifiers). New `b2b` tables need RLS enabled and forced plus a policy, or the critical `rls_coverage` check fails. Gateway tests need `B2B_APP_DATABASE_URL` (b2b_app role) and the `B2B_DATA_KEYS`/`B2B_DATA_ACTIVE_KEY`/`B2B_HASH_KEY` settings from `.env.example`.
 
 ### Backend tests
 

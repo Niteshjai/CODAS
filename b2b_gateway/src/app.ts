@@ -7,6 +7,8 @@ import { b2bRoutes } from './routes/b2b.js'
 import { genRequestId, registerRequestContext } from './http/requestContext.js'
 import { registerErrorHandling } from './http/errors.js'
 import { registerBuiltinChecks } from './health/builtinChecks.js'
+import { registerTenancyChecks } from './health/tenancyChecks.js'
+import { b2bConfig } from './config/b2bConfig.js'
 import { healthRoutes } from './health/routes.js'
 
 export interface AppOptions {
@@ -22,6 +24,8 @@ export interface AppOptions {
  * app through app.inject(). server.ts adds the listener, the webhook worker and shutdown.
  */
 export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
+  // Fail fast on missing or invalid institution-platform configuration (keys, tenant DB URL)
+  b2bConfig()
   const hops = opts.trustProxyHops ?? 0
   const app = Fastify({
     logger: opts.logger === false ? false : {
@@ -44,6 +48,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   app.decorate('pg', pool)
 
   registerBuiltinChecks({ pool, redis })
+  // The audit-chain sweep is a platform check: it runs from `npm run health-check`, not per request
+  registerTenancyChecks({ includePlatformChecks: false })
   await app.register(healthRoutes, { isShuttingDown: opts.isShuttingDown ?? (() => false) })
   await app.register(b2bRoutes)
 

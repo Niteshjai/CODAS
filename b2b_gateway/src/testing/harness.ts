@@ -44,5 +44,7 @@ export async function closeSharedConnections(): Promise<void> {
   ])
   await webhookQueue.close().catch(() => {})
   await pool.end().catch(() => {})
+  const { closeB2BPools } = await import('../db/tenantPool.js')
+  await closeB2BPools()
   redis.disconnect()
 }
