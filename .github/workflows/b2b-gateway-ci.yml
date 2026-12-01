@@ -1,0 +1,95 @@
+name: B2B gateway CI
+
+# Runs on every pull request and every push that touches the gateway, the schema it depends on,
+# or this workflow. (The deploy workflow only runs on main, so PRs had no checks before.)
+on:
+  pull_request:
+    paths:
+      - 'b2b_gateway/**'
+      - 'assetmap/backend/src/db/**'
+      - 'assetmap/backend/migrate_azure.js'
+      - '.github/workflows/b2b-gateway-ci.yml'
+  push:
+    paths:
+      - 'b2b_gateway/**'
+      - 'assetmap/backend/src/db/**'
+      - 'assetmap/backend/migrate_azure.js'
+      - '.github/workflows/b2b-gateway-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: b2b-gateway-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: assetmap
+          POSTGRES_PASSWORD: assetmap_ci
+          POSTGRES_DB: assetmap
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U assetmap" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      DATABASE_URL: postgresql://assetmap:assetmap_ci@localhost:5432/assetmap
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            b2b_gateway/package-lock.json
+            assetmap/backend/package-lock.json
+
+      - name: Install gateway
+        working-directory: b2b_gateway
+        run: npm ci
+
+      - name: Lint
+        working-directory: b2b_gateway
+        run: npm run lint
+
+      - name: Typecheck
+        working-directory: b2b_gateway
+        run: npm run typecheck
+
+      - name: Build
+        working-directory: b2b_gateway
+        run: npm run build
+
+      # The gateway shares the backend's database: build it from schema.sql plus every migration,
+      # exactly as a fresh environment would be
+      - name: Create schema
+        working-directory: assetmap/backend
+        run: |
+          npm ci --omit=dev
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f src/db/schema.sql
+          MIGRATE_DATABASE_URL="$DATABASE_URL" node migrate_azure.js --from=000 --no-ssl
+
+      - name: Database role script (create, verify, roll back)
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v b2b_app_password=ci_only_password -f b2b_gateway/db/roles/001_create_b2b_app_role.sql
+          psql "postgresql://b2b_app:ci_only_password@localhost:5432/assetmap" -At -c "SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = current_user" | grep -qx f
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f b2b_gateway/db/roles/001_create_b2b_app_role.rollback.sql
+
+      - name: Test
+        working-directory: b2b_gateway
+        run: npm test
+
+      - name: Health check
+        working-directory: b2b_gateway
+        run: npm run health-check

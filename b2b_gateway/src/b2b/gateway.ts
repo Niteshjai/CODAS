@@ -9,7 +9,6 @@ import { transformForInsurance }         from './transforms/insuranceTransform.j
 import { transformForHRPayroll }         from './transforms/hrPayrollTransform.js'
 import { fireWebhooks }                  from './webhooks/webhookManager.js'
 import { auditLogger }                   from '../services/auditLogger.js'
-import { v4 as uuidv4 }                 from 'uuid'
 
 export async function b2bMiddleware(
   request:  FastifyRequest,
@@ -77,7 +76,6 @@ export async function b2bMiddleware(
   reply
     .header('X-RateLimit-Remaining', String(rateCheck.remaining))
     .header('X-RateLimit-Reset', rateCheck.resetAt.toISOString())
-    .header('X-AssetMap-Request-Id', uuidv4())
 
   return { client, keyId: keyId!, environment }
 }
@@ -93,7 +91,8 @@ export async function handleB2BRequest(
   reply:      FastifyReply
 ): Promise<any> {
 
-  const requestId = uuidv4()
+  // Same ID as the X-Request-Id header, so a partner can quote either
+  const requestId = reply.request.id
   const startTime = Date.now()
 
   if (environment === 'sandbox') {

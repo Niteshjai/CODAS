@@ -1,7 +1,9 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 
-declare module 'fastify' {
-  interface FastifyRequest {
+// request.user's type is declared through @fastify/jwt's augmentation point; re-declaring it on
+// FastifyRequest conflicts with the plugin's own declaration
+declare module '@fastify/jwt' {
+  interface FastifyJWT {
     user: { id: string; role: string; sessionId: string };
   }
 }

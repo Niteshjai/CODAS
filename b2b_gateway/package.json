@@ -7,8 +7,10 @@
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/b2b/transforms/wealthManagerTransform.test.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
+    "lint": "oxlint src",
+    "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
+    "health-check": "tsx src/cli/healthCheck.ts"
   },
   "keywords": [],
   "author": "",
@@ -29,6 +31,7 @@
     "@types/node": "^26.1.1",
     "@types/pg": "^8.20.0",
     "@types/uuid": "^10.0.0",
+    "oxlint": "^1.96.0",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2"
   }

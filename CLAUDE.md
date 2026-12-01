@@ -49,12 +49,16 @@ npm run typecheck
 npm run build        # esbuild -> dist/index.js
 npm start            # node dist/index.js
 
-# B2B gateway (port 3001, requires JWT_SECRET)
+# B2B gateway (port GATEWAY_PORT, default 3001; requires JWT_SECRET). See b2b_gateway/.env.example
 cd b2b_gateway
 npm run dev
-npm run typecheck
-npm test             # node:test via tsx --test, only wealthManagerTransform.test.ts
+npm run lint         # oxlint
+npm run typecheck    # includes tests (tsconfig.typecheck.json); build excludes them
+npm test             # node:test over src/**/*.test.ts against a REAL local Postgres + Redis
+npm run health-check # critical + advisory checks; exit 1 if a critical one fails
 ```
+
+Gateway tests import `src/testing/harness.ts`, which refuses to run unless `DATABASE_URL` is local (or `CI=true` / `ALLOW_REMOTE_TEST_DB=true`); `testApp()` builds the real app via `buildApp()` (`src/app.ts`) without listening. The institution-platform plan and its decisions are in `b2b_gateway/docs/adr/0001-institution-platform-foundations.md`; new phases register health checks in `src/health/` and use the `ApiError` envelope in `src/http/errors.ts`.
 
 ### Backend tests
 
