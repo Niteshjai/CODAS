@@ -19,6 +19,8 @@
 //   npm run org -- key-usage                                       ciphertexts per field-encryption key id
 //   npm run org -- reencrypt --operator <you> [--dry-run]          move every ciphertext to the active key
 //   npm run org -- export-audit <orgId> [--from <iso>] [--to <iso>] > audit.ndjson   (verified chain export)
+//   npm run org -- console-invite <orgId> --operator <you> [--member <memberId>] [--send-email]
+//                                    (enrolment link for the admin console; default: the first owner)
 //   npm run org -- list-plans
 //   npm run org -- set-plan <orgId> --env production --plan growth --operator <you> [--overrides '{"monthlyAssessments":20000}']
 //   npm run org -- set-billing-profile <orgId> --legal-name "..." --state-code 27 [--gstin 27ABCDE1234F1Z5] [--address "..."] --operator <you>
@@ -40,6 +42,7 @@ import { initKeyProvider } from '../crypto/keyProviders.js'
 import { keyUsage, reencryptAll } from '../crypto/reencrypt.js'
 import { setRetentionPolicy } from '../privacy/retention.js'
 import { exportAuditEvents } from '../audit/export.js'
+import { issueInvite, sendInviteEmail } from '../console/accounts.js'
 import { listPlans, setOrgPlan } from '../billing/plans.js'
 import { buildStatement, statementCsv } from '../billing/statement.js'
 import { getBillingProfile, invoiceGenerator, setBillingProfile, supplierFromEnv } from '../billing/invoice.js'
@@ -48,7 +51,7 @@ import { istMonth } from '../billing/meter.js'
 const [command, ...rest] = process.argv.slice(2)
 const flags: Record<string, string> = {}
 const positional: string[] = []
-const BOOLEAN_FLAGS = new Set(['signing', 'dry-run'])
+const BOOLEAN_FLAGS = new Set(['signing', 'dry-run', 'send-email'])
 for (let i = 0; i < rest.length; i++) {
   if (rest[i].startsWith('--')) {
     const name = rest[i].slice(2)
@@ -162,6 +165,20 @@ async function main(): Promise<void> {
       console.log('Ciphertexts per key now:', JSON.stringify(r.remaining))
       return
     }
+    case 'console-invite': {
+      const orgId = positional[0]
+      const members = await listMembers(orgId)
+      const target = flags.member ? members.find(m => m.id === flags.member) : members.find(m => m.role === 'owner' && m.status !== 'disabled')
+      if (!target) throw new Error(flags.member ? 'Member not found in this organisation' : 'No owner to invite: pass --member')
+      const operator = need('operator')
+      const inv = await withPlatformTenant(tenantContext(orgId, 'sandbox'), c => issueInvite(c, orgId, target.id, null, { actorType: 'platform_operator', actorId: operator }))
+      const emailed = flags['send-email'] !== undefined ? await sendInviteEmail(orgId, target.id, inv.url) : false
+      console.log(JSON.stringify({ memberId: target.id, role: target.role, expiresAt: inv.expiresAt, emailed }, null, 2))
+      // The link is a credential until used: give it to the member directly, never in a ticket or chat log
+      console.log(`Enrolment link (single use, 72 h):
+${inv.url}`)
+      return
+    }
     case 'list-plans':
       console.log(JSON.stringify(await withPlatformTenant(tenantContext(positional[0] ?? '00000000-0000-4000-8000-000000000000', 'sandbox'), c => listPlans(c)), null, 2))
       return
@@ -196,7 +213,7 @@ async function main(): Promise<void> {
       return
     }
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit|list-plans|set-plan|set-billing-profile|statement|invoice-draft> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit|console-invite|list-plans|set-plan|set-billing-profile|statement|invoice-draft> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }

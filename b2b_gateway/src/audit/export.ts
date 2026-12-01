@@ -36,15 +36,19 @@ function range(opts: { from?: string; to?: string }): { from: string | null; to:
   return { from: check(opts.from, 'from'), to: check(opts.to, 'to') }
 }
 
-export async function listAuditEvents(client: pg.PoolClient, orgId: string, opts: { from?: string; to?: string; action?: string; limit: number; cursor?: string }): Promise<Page<AuditEventOut>> {
+/** Oldest first by default (the API); the console lists newest first (order 'desc'). */
+export async function listAuditEvents(client: pg.PoolClient, orgId: string, opts: { from?: string; to?: string; action?: string; limit: number; cursor?: string; order?: 'asc' | 'desc'; actorType?: string }): Promise<Page<AuditEventOut>> {
   const { from, to } = range(opts)
-  const after = decodeCursor('audit_events', opts.cursor, 1)
+  const desc = opts.order === 'desc'
+  const list = desc ? 'audit_events_desc' : 'audit_events'
+  const after = decodeCursor(list, opts.cursor, 1)
   const rows = (await client.query(`
     SELECT * FROM b2b.audit_events
      WHERE org_id = $1 AND ($2::timestamptz IS NULL OR occurred_at >= $2) AND ($3::timestamptz IS NULL OR occurred_at < $3)
-       AND ($4::text IS NULL OR action = $4) AND ($5::bigint IS NULL OR seq > $5)
-     ORDER BY seq LIMIT $6`, [orgId, from, to, opts.action ?? null, after?.[0] ?? null, opts.limit + 1])).rows
-  return toPage('audit_events', rows, opts.limit, r => [Number(r.seq)], toOut)
+       AND ($4::text IS NULL OR action = $4) AND ($5::bigint IS NULL OR seq ${desc ? '<' : '>'} $5)
+       AND ($7::text IS NULL OR actor_type = $7)
+     ORDER BY seq ${desc ? 'DESC' : ''} LIMIT $6`, [orgId, from, to, opts.action ?? null, after?.[0] ?? null, opts.limit + 1, opts.actorType ?? null])).rows
+  return toPage(list, rows, opts.limit, r => [Number(r.seq)], toOut)
 }
 
 /** NDJSON: one event per line, then a summary line with the chain verification of the range. */

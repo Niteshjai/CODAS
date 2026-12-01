@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { withTenant, tenantRows } from '../tenancy/context.js'
-import { getEffectivePlan } from '../billing/plans.js'
+import { planSummary } from '../billing/plans.js'
 import { istMonth } from '../billing/meter.js'
 import { buildStatement, statementCsv, statementPdf } from '../billing/statement.js'
 import { component, successOf } from './schemas.js'
@@ -77,33 +77,7 @@ export function registerBillingRoutes(app: FastifyInstance): void {
         }),
       },
     },
-  }, async (req) => {
-    const ctx = req.tenant!
-    const month = istMonth()
-    return withTenant(ctx, async c => {
-      const plan = await getEffectivePlan(c, ctx)
-      const u = Object.fromEntries((await c.query(`
-        SELECT meter, sum(quantity)::bigint AS q, sum(amount_paise)::bigint AS a FROM b2b.usage_daily
-         WHERE org_id = $1 AND environment = $2 AND day >= $3::date GROUP BY meter`, [ctx.orgId, ctx.environment, `${month}-01`])).rows
-        .map(r => [r.meter as string, { q: Number(r.q), a: Number(r.a) }]))
-      // Allowances count requests (queued work included), so use the resource tables for packs
-      const created = async (table: string) => Number((await c.query(`SELECT count(*) AS n FROM ${table} WHERE org_id = $1 AND environment = $2 AND created_at >= ($3::date AT TIME ZONE 'Asia/Kolkata')`, [ctx.orgId, ctx.environment, `${month}-01`])).rows[0].n)
-      const assessments = await created('b2b.assessments')
-      const estateReports = await created('b2b.estate_reports')
-      const left = (limit: number | null, used: number) => (limit === null ? null : Math.max(0, limit - used))
-      const mtd = {
-        apiCalls: u.api_calls?.q ?? 0, apiErrors: u.api_errors?.q ?? 0, assessments, estateReports,
-        llmTokens: u.llm_tokens?.q ?? 0, vendorCalls: u.vendor_calls?.q ?? 0, vendorCostPaise: u.vendor_calls?.a ?? 0,
-      }
-      return {
-        success: true,
-        data: {
-          plan, month, monthToDate: mtd,
-          remaining: { apiCalls: left(plan.monthlyApiCalls, mtd.apiCalls), assessments: left(plan.monthlyAssessments, assessments), estateReports: left(plan.monthlyEstateReports, estateReports), llmTokens: left(plan.monthlyLlmTokens, mtd.llmTokens) },
-        },
-      }
-    })
-  })
+  }, async (req) => ({ success: true, data: await withTenant(req.tenant!, c => planSummary(c, req.tenant!)) }))
 
   app.get('/billing/statement', {
     config: {

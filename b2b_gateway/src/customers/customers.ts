@@ -13,13 +13,16 @@ import { decodeCursor, toPage, type Page } from '../http/pagination.js'
 // to the org and environment, and anything that looks like a personal identifier (Aadhaar, PAN,
 // mobile, email, account number) is refused, so no raw identifier is ever stored.
 
-/** Who acts: an institution's API key, or (apiKeyId null) an AssetMap system job such as sandbox seeding. */
-export interface ApiActor { apiKeyId: string | null; systemId?: string; requestId?: string; sourceIp?: string | null }
+/**
+ * Who acts: an institution's API key, a console member (memberId, apiKeyId null), or (both null)
+ * an AssetMap system job such as sandbox seeding.
+ */
+export interface ApiActor { apiKeyId: string | null; memberId?: string; systemId?: string; requestId?: string; sourceIp?: string | null }
 
-export function auditActor(a: ApiActor): { actorType: 'api_key' | 'system'; actorId: string; apiKeyId: string | null } {
-  return a.apiKeyId
-    ? { actorType: 'api_key', actorId: a.apiKeyId, apiKeyId: a.apiKeyId }
-    : { actorType: 'system', actorId: a.systemId ?? 'system', apiKeyId: null }
+export function auditActor(a: ApiActor): { actorType: 'api_key' | 'member' | 'system'; actorId: string; apiKeyId: string | null } {
+  if (a.apiKeyId) return { actorType: 'api_key', actorId: a.apiKeyId, apiKeyId: a.apiKeyId }
+  if (a.memberId) return { actorType: 'member', actorId: a.memberId, apiKeyId: null }
+  return { actorType: 'system', actorId: a.systemId ?? 'system', apiKeyId: null }
 }
 
 export interface Customer {

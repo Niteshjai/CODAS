@@ -106,7 +106,7 @@ export function registerComplianceRoutes(app: FastifyInstance): void {
   }, async (req) => {
     const q = req.query as { cursor?: string; limit?: number; from?: string; to?: string; action?: string }
     const limit = pageLimit(q.limit)
-    const page = await withTenant(req.tenant!, c => listAuditEvents(c, req.tenant!.orgId, { ...q, limit }))
+    const page = await withTenant(req.tenant!, c => listAuditEvents(c, req.tenant!.orgId, { from: q.from, to: q.to, action: q.action, cursor: q.cursor, limit }))
     return { success: true, data: page.items, pagination: { nextCursor: page.nextCursor, limit } }
   })
 

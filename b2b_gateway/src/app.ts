@@ -11,6 +11,7 @@ import { registerTenancyChecks } from './health/tenancyChecks.js'
 import { b2bConfig } from './config/b2bConfig.js'
 import { healthRoutes } from './health/routes.js'
 import { v1Routes } from './v1/index.js'
+import { consoleRoutes } from './console/index.js'
 
 export interface AppOptions {
   jwtSecret: string
@@ -54,6 +55,8 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   await app.register(healthRoutes, { isShuttingDown: opts.isShuttingDown ?? (() => false) })
   await app.register(b2bRoutes)
   await app.register(v1Routes, { prefix: '/v1' })
+  // Admin console API (member sessions, not API keys): see src/console/index.ts and ADR 0011
+  await app.register(consoleRoutes, { prefix: '/console' })
 
   return app
 }

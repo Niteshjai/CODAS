@@ -17,6 +17,15 @@ import { z } from 'zod'
 // B2B_LLM_MODEL         model id (default claude-opus-5-5); B2B_LLM_TIMEOUT_MS (default 20000)
 // B2B_JOB_CONCURRENCY   pack jobs run at once per gateway process (default 4)
 // B2B_JOB_PER_ORG_LIMIT pack jobs one organisation may have running at once, all processes (default 2)
+// CONSOLE_BASE_URL      where the admin console is served; invite links point here
+//                       (default http://localhost:5173)
+// CONSOLE_ORIGINS       comma-separated origins allowed to call /console cross-origin (CORS with
+//                       credentials). Empty (default) = same origin only, e.g. behind one proxy
+// CONSOLE_COOKIE_SECURE "true" (default in production) marks the session cookie Secure
+// MAIL_TRANSPORT        log (default outside production: invite links are logged, nothing is
+//                       sent) | smtp | none. MAIL_FROM_ADDRESS is AssetMap's verified sender
+//                       address; an org's sender name changes only the display name
+// SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_SECURE   for MAIL_TRANSPORT=smtp
 
 const hex32 = /^[0-9a-fA-F]{64}$/
 
@@ -36,12 +45,28 @@ const schema = z.object({
   B2B_LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
   B2B_JOB_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
   B2B_JOB_PER_ORG_LIMIT: z.coerce.number().int().min(1).max(64).default(2),
+  CONSOLE_BASE_URL: z.string().url().default('http://localhost:5173'),
+  CONSOLE_ORIGINS: z.string().default(''),
+  CONSOLE_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
+  MAIL_TRANSPORT: z.enum(['log', 'smtp', 'none']).optional(),
+  MAIL_FROM_ADDRESS: z.string().email().optional(),
+  SMTP_HOST: z.string().min(1).optional(),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  SMTP_SECURE: z.enum(['true', 'false']).default('false'),
 }).superRefine((env, ctx) => {
   if (env.B2B_KEY_PROVIDER === 'local' && !env.B2B_DATA_KEYS) {
     ctx.addIssue({ code: 'custom', path: ['B2B_DATA_KEYS'], message: 'required with B2B_KEY_PROVIDER=local' })
   }
   if (env.B2B_KEY_PROVIDER === 'envelope' && (!env.B2B_DATA_KEYS_WRAPPED || !env.B2B_KMS_UNWRAPPER)) {
     ctx.addIssue({ code: 'custom', path: ['B2B_DATA_KEYS_WRAPPED'], message: 'B2B_DATA_KEYS_WRAPPED and B2B_KMS_UNWRAPPER are required with B2B_KEY_PROVIDER=envelope' })
+  }
+  if (env.MAIL_TRANSPORT === 'smtp' && (!env.SMTP_HOST || !env.MAIL_FROM_ADDRESS)) {
+    ctx.addIssue({ code: 'custom', path: ['SMTP_HOST'], message: 'SMTP_HOST and MAIL_FROM_ADDRESS are required with MAIL_TRANSPORT=smtp' })
+  }
+  for (const o of env.CONSOLE_ORIGINS.split(',').map(s => s.trim()).filter(Boolean)) {
+    if (!/^https?:\/\/[^/\s]+$/.test(o)) ctx.addIssue({ code: 'custom', path: ['CONSOLE_ORIGINS'], message: `"${o}" is not an origin (scheme://host[:port])` })
   }
   if (env.NODE_ENV === 'production' && !env.B2B_APP_DATABASE_URL) {
     ctx.addIssue({ code: 'custom', path: ['B2B_APP_DATABASE_URL'], message: 'required in production (connect as b2b_app)' })
@@ -63,6 +88,8 @@ export interface B2BConfig {
   hashKey: Buffer
   llm: { enabled: boolean; apiKey: string | null; model: string; timeoutMs: number }
   jobs: { concurrency: number; perOrgLimit: number }
+  console: { baseUrl: string; origins: string[]; cookieSecure: boolean }
+  mail: { transport: 'log' | 'smtp' | 'none'; fromAddress: string; smtp: { host: string; port: number; user: string | null; pass: string | null; secure: boolean } | null }
 }
 
 let cached: B2BConfig | null = null
@@ -99,6 +126,17 @@ export function b2bConfig(): B2BConfig {
     hashKey: Buffer.from(env.B2B_HASH_KEY, 'hex'),
     llm: { enabled: env.B2B_LLM_ENABLED === 'true' && !!env.B2B_ANTHROPIC_API_KEY, apiKey: env.B2B_ANTHROPIC_API_KEY ?? null, model: env.B2B_LLM_MODEL, timeoutMs: env.B2B_LLM_TIMEOUT_MS },
     jobs: { concurrency: env.B2B_JOB_CONCURRENCY, perOrgLimit: env.B2B_JOB_PER_ORG_LIMIT },
+    console: {
+      baseUrl: env.CONSOLE_BASE_URL.replace(/\/+$/, ''),
+      origins: env.CONSOLE_ORIGINS.split(',').map(s => s.trim()).filter(Boolean),
+      cookieSecure: env.CONSOLE_COOKIE_SECURE ? env.CONSOLE_COOKIE_SECURE === 'true' : env.NODE_ENV === 'production',
+    },
+    mail: {
+      // Production never logs invite links: without an explicit transport, nothing is sent
+      transport: env.MAIL_TRANSPORT ?? (env.NODE_ENV === 'production' ? 'none' : 'log'),
+      fromAddress: env.MAIL_FROM_ADDRESS ?? 'no-reply@localhost',
+      smtp: env.SMTP_HOST ? { host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER || null, pass: env.SMTP_PASS || null, secure: env.SMTP_SECURE === 'true' } : null,
+    },
   }
   return cached
 }

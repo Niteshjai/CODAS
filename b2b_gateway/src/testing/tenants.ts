@@ -30,9 +30,14 @@ const created: string[] = []
 
 // Registered at import time so it attaches to the test FILE. (Calling after() inside a before()
 // hook attaches it to that hook, which would delete the orgs before any test runs.)
+// Close the shared connections even when cleanup fails: an open Redis or pool handle would keep the
+// test process alive forever instead of letting the failure be reported.
 after(async () => {
-  await destroyTestOrgs(created.splice(0))
-  await closeSharedConnections()
+  try {
+    await destroyTestOrgs(created.splice(0))
+  } finally {
+    await closeSharedConnections()
+  }
 })
 
 export async function createTestOrg(label: string, opts: { status?: 'pending_review' | 'active' | 'suspended'; production?: boolean; orgType?: OrgType; seedSandbox?: boolean } = {}): Promise<TestOrg> {

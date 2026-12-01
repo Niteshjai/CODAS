@@ -65,6 +65,7 @@ services:
       - ./backend/src/db/migrations/051_b2b_webhooks.sql:/docker-entrypoint-initdb.d/51-051_b2b_webhooks.sql
       - ./backend/src/db/migrations/052_b2b_retention_erasure.sql:/docker-entrypoint-initdb.d/52-052_b2b_retention_erasure.sql
       - ./backend/src/db/migrations/053_b2b_billing.sql:/docker-entrypoint-initdb.d/53-053_b2b_billing.sql
+      - ./backend/src/db/migrations/054_b2b_console.sql:/docker-entrypoint-initdb.d/54-054_b2b_console.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

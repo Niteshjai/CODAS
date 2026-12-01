@@ -108,3 +108,27 @@ export async function llmTokensAvailable(client: pg.PoolClient, ctx: TenantConte
     [ctx.orgId, ctx.environment])).rows[0].n)
   return used < plan.monthlyLlmTokens
 }
+
+/** The plan with month-to-date usage (IST calendar month) and what remains of each allowance. */
+export async function planSummary(client: pg.PoolClient, ctx: TenantContext) {
+  const { istMonth } = await import('./meter.js')
+  const month = istMonth()
+  const plan = await getEffectivePlan(client, ctx)
+  const u = Object.fromEntries((await client.query(`
+    SELECT meter, sum(quantity)::bigint AS q, sum(amount_paise)::bigint AS a FROM b2b.usage_daily
+     WHERE org_id = $1 AND environment = $2 AND day >= $3::date GROUP BY meter`, [ctx.orgId, ctx.environment, `${month}-01`])).rows
+    .map(r => [r.meter as string, { q: Number(r.q), a: Number(r.a) }]))
+  // Allowances count requests (queued work included), so use the resource tables for packs
+  const created = async (table: string) => Number((await client.query(`SELECT count(*) AS n FROM ${table} WHERE org_id = $1 AND environment = $2 AND created_at >= ($3::date AT TIME ZONE 'Asia/Kolkata')`, [ctx.orgId, ctx.environment, `${month}-01`])).rows[0].n)
+  const assessments = await created('b2b.assessments')
+  const estateReports = await created('b2b.estate_reports')
+  const left = (limit: number | null, used: number) => (limit === null ? null : Math.max(0, limit - used))
+  const monthToDate = {
+    apiCalls: u.api_calls?.q ?? 0, apiErrors: u.api_errors?.q ?? 0, assessments, estateReports,
+    llmTokens: u.llm_tokens?.q ?? 0, vendorCalls: u.vendor_calls?.q ?? 0, vendorCostPaise: u.vendor_calls?.a ?? 0,
+  }
+  return {
+    plan, month, monthToDate,
+    remaining: { apiCalls: left(plan.monthlyApiCalls, monthToDate.apiCalls), assessments: left(plan.monthlyAssessments, assessments), estateReports: left(plan.monthlyEstateReports, estateReports), llmTokens: left(plan.monthlyLlmTokens, monthToDate.llmTokens) },
+  }
+}

@@ -88,10 +88,16 @@ export async function listMembers(orgId: string) {
   const ctx = orgLevel(orgId)
   return withTenant(ctx, async client => {
     const rows = await tenantRows(client, ctx,
-      `SELECT id, org_id, email_enc, role, status, created_at, last_login_at FROM b2b.org_members WHERE org_id = $1 ORDER BY created_at`, [orgId])
+      `SELECT m.id, m.org_id, m.email_enc, m.role, m.status, m.created_at, m.last_login_at,
+              m.password_hash IS NOT NULL AS enrolled, (m.locked_until > NOW()) IS TRUE AS locked,
+              (SELECT max(i.expires_at) FROM b2b.member_invites i
+                WHERE i.member_id = m.id AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > NOW()) AS invite_expires_at
+         FROM b2b.org_members m WHERE m.org_id = $1 ORDER BY m.created_at`, [orgId])
     return rows.map(r => ({
       id: r.id as string, email: decryptField(r.email_enc as string, emailAad(orgId)),
       role: r.role as OrgRole, status: r.status as string, createdAt: r.created_at as Date,
+      lastLoginAt: (r.last_login_at as Date | null) ?? null, signInEnabled: r.enrolled as boolean, locked: r.locked as boolean,
+      pendingInviteExpiresAt: (r.invite_expires_at as Date | null) ?? null,
     }))
   })
 }
@@ -132,6 +138,11 @@ export async function changeMember(orgId: string, memberId: string, change: { ro
     } catch (err) {
       if ((err as { code?: string }).code === '23514') throw new ApiError(409, 'LAST_OWNER', 'An organisation must keep at least one active owner')
       throw err
+    }
+    if (change.status === 'disabled') {
+      // A disabled member is signed out everywhere at once, and any unused enrolment link stops working
+      await client.query(`UPDATE b2b.console_sessions SET revoked_at = NOW() WHERE member_id = $1 AND revoked_at IS NULL`, [memberId])
+      await client.query(`UPDATE b2b.member_invites SET revoked_at = NOW() WHERE member_id = $1 AND accepted_at IS NULL AND revoked_at IS NULL`, [memberId])
     }
     await appendAuditEvent(client, orgId, {
       action: 'member.updated', actorType: actor.type, actorId: actor.id ?? null, requestId: actor.requestId ?? null,
