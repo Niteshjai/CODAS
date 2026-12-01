@@ -97,6 +97,7 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
     Object.assign(responses, {
       400: errorResponse('Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)'),
       401: errorResponse('Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)'),
+      402: errorResponse('Plan limit reached (PLAN_LIMIT_REACHED): the plan\'s monthly allowance is used up'),
       403: errorResponse('Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)'),
       ...(r.url.includes(':') ? { 404: errorResponse('Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)') } : {}),
       ...(r.method === 'POST' ? { 409: errorResponse('Conflict (IDEMPOTENCY_IN_PROGRESS, ...)'), 422: errorResponse('Unprocessable (IDEMPOTENCY_KEY_REUSED, FORMAT_NOT_SUPPORTED)') } : {}),
@@ -136,7 +137,7 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
       ].join('\n'),
     },
     tags: [
-      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Privacy' }, { name: 'Audit' }, { name: 'Sandbox' }, { name: 'Account' },
+      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Privacy' }, { name: 'Audit' }, { name: 'Billing' }, { name: 'Sandbox' }, { name: 'Account' },
     ],
     paths,
     webhooks: openApiWebhooks(),

@@ -5,6 +5,7 @@ import { authenticate, type Principal } from '../auth/strategies.js'
 import { ipAllowed } from '../auth/ipAllowlist.js'
 import { verifyRequestSignature } from '../auth/requestSigning.js'
 import { checkRateLimit } from '../auth/rateLimit.js'
+import { meterApiCall } from '../billing/meter.js'
 import { touchKeyUsage, type ApiKeyRecord } from '../auth/apiKeys.js'
 import type { Scope } from '../auth/apiKeyFormat.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
@@ -113,6 +114,9 @@ export function applyV1Pipeline(app: FastifyInstance): void {
       }
       if (!rl.allowed) {
         reply.header('Retry-After', String(rl.retryAfterSeconds ?? 60))
+        if (rl.exceeded === 'month') {
+          throw new ApiError(402, 'PLAN_LIMIT_REACHED', `The plan's monthly API call allowance (${rl.monthlyCap}) is used up. Ask AssetMap to change the plan.`, { meter: 'api_calls', limit: rl.monthlyCap })
+        }
         throw rl.exceeded === 'quota'
           ? new ApiError(429, 'QUOTA_EXCEEDED', 'The daily request quota for this environment is used up', { resetsInSeconds: rl.quotaResetSeconds })
           : new ApiError(429, 'RATE_LIMIT_EXCEEDED', `Too many requests (${rl.exceeded === 'org' ? 'organisation' : 'API key'} limit). Retry after ${rl.retryAfterSeconds}s.`)
@@ -130,6 +134,13 @@ export function applyV1Pipeline(app: FastifyInstance): void {
       }
       throw err
     }
+  })
+
+  // Meter every authenticated call after the response (never delays or fails the request)
+  app.addHook('onResponse', async (req, reply) => {
+    if (!req.tenant || req.routeOptions.config?.public) return
+    const operation = (req.routeOptions.schema as { operationId?: string } | undefined)?.operationId ?? `${req.method} ${req.routeOptions.url ?? 'unknown'}`
+    await meterApiCall(req.tenant, operation, reply.statusCode).catch(err => req.log.warn({ err: (err as Error).message }, 'could not meter the API call'))
   })
 
   app.addHook('onSend', async (req, reply, payload) => {

@@ -16,6 +16,8 @@ import { computeLendingAssessment, lendingFacts, lendingTemplate, type LoanReque
 import { computeEstateReport, estateFacts, estateTemplate, ESTATE_METHODOLOGY } from './estate.js'
 import { enqueueJob, registerProcessor } from './jobs.js'
 import { emitEvent } from '../webhooks/events.js'
+import { meter } from '../billing/meter.js'
+import { assertWithinPlan } from '../billing/plans.js'
 import { tenantContext } from '../tenancy/context.js'
 
 // Assessments (lending decision support) and estate reports: requested synchronously, computed
@@ -59,6 +61,7 @@ export async function requestPack(
   client: pg.PoolClient, ctx: TenantContext, type: ResourceType, customerId: string, body: { consentId?: string; loan?: unknown }, actor: ApiActor
 ): Promise<{ id: string; status: string; consentId: string; createdAt: string }> {
   const loan = type === 'assessment' ? validLoan(body.loan) : {}
+  await assertWithinPlan(client, ctx, type === 'assessment' ? 'assessments' : 'estate_reports')
   const grant = await requireConsent(client, ctx, customerId, { purpose: PURPOSE[type], scopes: DATA_SCOPES, consentId: body.consentId, lock: true })
   const r = (await client.query(
     type === 'assessment'
@@ -129,6 +132,7 @@ registerProcessor('assessment', async (client, ctx, id, log) => {
     consentId: grant.consent.id, metadata: { model: `${result.model.id}@${result.model.version}`, scoreBand: result.scoreBand, narrative: narrative.source },
   })
   await emitFinished(client, ctx, 'assessment', id, customerId, 'completed', { scoreBand: result.scoreBand, humanReviewRequired: result.humanReview.required })
+  await meter(client, ctx, 'assessments', `${result.model.id}@${result.model.version}`)
 }, async (client, id, code) => {
   const r = (await client.query(`UPDATE b2b.assessments SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running') RETURNING org_id, environment, customer_id`, [id, code])).rows[0]
   if (r) await emitFinished(client, tenantContext(r.org_id, r.environment), 'assessment', id, r.customer_id, 'failed', { failureCode: code })
@@ -162,6 +166,7 @@ registerProcessor('estate_report', async (client, ctx, id, log) => {
     consentId: grant.consent.id, metadata: { leads: report.probableUnclaimed.length, narrative: narrative.source },
   })
   await emitFinished(client, ctx, 'estate_report', id, row.customer_id as string, 'completed', { leads: report.probableUnclaimed.length })
+  await meter(client, ctx, 'estate_reports', `${ESTATE_METHODOLOGY.id}@${ESTATE_METHODOLOGY.version}`)
 }, async (client, id, code) => {
   const r = (await client.query(`UPDATE b2b.estate_reports SET status = 'failed', failure_code = $2, completed_at = NOW() WHERE id = $1 AND status IN ('queued', 'running') RETURNING org_id, environment, customer_id`, [id, code])).rows[0]
   if (r) await emitFinished(client, tenantContext(r.org_id, r.environment), 'estate_report', id, r.customer_id, 'failed', { failureCode: code })

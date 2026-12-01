@@ -19,6 +19,11 @@
 //   npm run org -- key-usage                                       ciphertexts per field-encryption key id
 //   npm run org -- reencrypt --operator <you> [--dry-run]          move every ciphertext to the active key
 //   npm run org -- export-audit <orgId> [--from <iso>] [--to <iso>] > audit.ndjson   (verified chain export)
+//   npm run org -- list-plans
+//   npm run org -- set-plan <orgId> --env production --plan growth --operator <you> [--overrides '{"monthlyAssessments":20000}']
+//   npm run org -- set-billing-profile <orgId> --legal-name "..." --state-code 27 [--gstin 27ABCDE1234F1Z5] [--address "..."] --operator <you>
+//   npm run org -- statement <orgId> --env production [--month 2026-11] [--format json|csv]
+//   npm run org -- invoice-draft <orgId> --month 2026-11          (DRAFT for CA review; not a tax invoice)
 //
 // --operator identifies the AssetMap staff member in the audit log (a staff ID or username,
 // not a personal email address).
@@ -35,6 +40,10 @@ import { initKeyProvider } from '../crypto/keyProviders.js'
 import { keyUsage, reencryptAll } from '../crypto/reencrypt.js'
 import { setRetentionPolicy } from '../privacy/retention.js'
 import { exportAuditEvents } from '../audit/export.js'
+import { listPlans, setOrgPlan } from '../billing/plans.js'
+import { buildStatement, statementCsv } from '../billing/statement.js'
+import { getBillingProfile, invoiceGenerator, setBillingProfile, supplierFromEnv } from '../billing/invoice.js'
+import { istMonth } from '../billing/meter.js'
 
 const [command, ...rest] = process.argv.slice(2)
 const flags: Record<string, string> = {}
@@ -153,13 +162,41 @@ async function main(): Promise<void> {
       console.log('Ciphertexts per key now:', JSON.stringify(r.remaining))
       return
     }
+    case 'list-plans':
+      console.log(JSON.stringify(await withPlatformTenant(tenantContext(positional[0] ?? '00000000-0000-4000-8000-000000000000', 'sandbox'), c => listPlans(c)), null, 2))
+      return
+    case 'set-plan': {
+      const overrides = flags.overrides ? JSON.parse(flags.overrides) as Record<string, unknown> : {}
+      console.log(JSON.stringify(await setOrgPlan(positional[0], env(), need('plan'), overrides, { operator: need('operator') }), null, 2))
+      return
+    }
+    case 'set-billing-profile':
+      console.log(JSON.stringify(await setBillingProfile(positional[0], {
+        legalName: need('legal-name'), stateCode: need('state-code'), gstin: flags.gstin || null, address: flags.address || null,
+      }, { operator: need('operator') }), null, 2))
+      return
+    case 'statement': {
+      const ctx = tenantContext(positional[0], env())
+      const s = await withPlatformTenant(ctx, c => buildStatement(c, ctx, flags.month || istMonth()))
+      process.stdout.write(flags.format === 'csv' ? statementCsv(s) : `${JSON.stringify(s, null, 2)}\n`)
+      return
+    }
+    case 'invoice-draft': {
+      const orgId = positional[0]
+      const ctx = tenantContext(orgId, 'production')
+      const draft = await withPlatformTenant(ctx, async c => invoiceGenerator().generate({
+        statement: await buildStatement(c, ctx, need('month')), recipient: await getBillingProfile(c, orgId), supplier: supplierFromEnv(),
+      }))
+      console.log(JSON.stringify(draft, null, 2))
+      return
+    }
     case 'export-audit': {
       const orgId = positional[0]
       process.stdout.write(await withPlatformTenant(tenantContext(orgId, 'sandbox'), c => exportAuditEvents(c, orgId, { from: flags.from || undefined, to: flags.to || undefined })))
       return
     }
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit|list-plans|set-plan|set-billing-profile|statement|invoice-draft> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }

@@ -13,8 +13,13 @@ import { b2bConfig } from '../config/b2bConfig.js'
 
 let tenant: pg.Pool | null = null
 let platform: pg.Pool | null = null
+// Pools are closed once, at process end (server shutdown, CLI exit, end of a test file). Late work
+// must not silently open a new pool: that would keep the process from exiting.
+let closed = false
+const assertOpen = () => { if (closed) throw new Error('Database pools are closed (process is shutting down)') }
 
 export function tenantPool(): pg.Pool {
+  assertOpen()
   if (!tenant) {
     tenant = new pg.Pool({ connectionString: b2bConfig().tenantDatabaseUrl, max: Number(process.env.B2B_PG_POOL_MAX ?? 10) })
     tenant.on('error', () => { /* idle-client errors are reported by the next query */ })
@@ -23,6 +28,7 @@ export function tenantPool(): pg.Pool {
 }
 
 export function platformPool(): pg.Pool {
+  assertOpen()
   if (!platform) {
     platform = new pg.Pool({ connectionString: b2bConfig().databaseUrl, max: 3 })
     platform.on('error', () => {})
@@ -30,7 +36,18 @@ export function platformPool(): pg.Pool {
   return platform
 }
 
+// Work that runs after a response (API-call metering) must finish before the pools close;
+// otherwise it would lazily re-open a pool and keep the process alive.
+const background = new Set<Promise<unknown>>()
+export function trackBackground<T>(work: Promise<T>): Promise<T> {
+  background.add(work)
+  void work.finally(() => background.delete(work)).catch(() => {})
+  return work
+}
+
 export async function closeB2BPools(): Promise<void> {
+  await Promise.allSettled(background)
+  closed = true
   const pools = [tenant, platform].filter(Boolean) as pg.Pool[]
   tenant = null
   platform = null

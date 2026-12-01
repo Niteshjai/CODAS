@@ -1,6 +1,7 @@
 import type pg from 'pg'
 import { ApiError } from '../http/errors.js'
 import type { TenantContext } from '../tenancy/context.js'
+import { meter } from '../billing/meter.js'
 
 // Every outbound vendor call (Account Aggregator, KYC, land records, LLM, ...) goes through
 // beginVendorCall() first, in the tenant's transaction. It writes the call to b2b.vendor_calls,
@@ -27,6 +28,7 @@ export async function beginVendorCall(
       INSERT INTO b2b.vendor_calls (org_id, environment, vendor, operation, cost_paise, request_id)
       VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
       [ctx.orgId, ctx.environment, vendor, operation, opts.costPaise ?? 0, opts.requestId ?? null])
+    await meter(client, ctx, 'vendor_calls', vendor, 1, opts.costPaise ?? 0)
     await client.query('RELEASE SAVEPOINT vendor_call')
     return r.rows[0].id as string
   } catch (err) {

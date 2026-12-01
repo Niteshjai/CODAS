@@ -4,6 +4,8 @@ import { b2bConfig } from '../config/b2bConfig.js'
 import { findPii } from '../privacy/piiGuard.js'
 import type { TenantContext } from '../tenancy/context.js'
 import { beginVendorCall } from '../sandbox/vendorGuard.js'
+import { meter } from '../billing/meter.js'
+import { llmTokensAvailable } from '../billing/plans.js'
 import { breakerFor, CircuitOpenError, TimeoutError, withTimeout } from '../reliability/circuitBreaker.js'
 
 // The only way the gateway uses an LLM: to write a short plain-language narrative of a result that
@@ -110,14 +112,17 @@ export async function generateNarrative(client: pg.PoolClient, ctx: TenantContex
   log?: { warn: (o: object, m: string) => void }
 }): Promise<Narrative> {
   const template: Narrative = { text: opts.fallback, source: 'template', provider: null, model: null, promptVersion: opts.promptVersion }
-  const record = (provider: string, model: string | null, outcome: Outcome, tokens = { in: 0, out: 0 }, latencyMs: number | null = null) =>
-    client.query(`
+  const record = async (provider: string, model: string | null, outcome: Outcome, tokens = { in: 0, out: 0 }, latencyMs: number | null = null) => {
+    await client.query(`
       INSERT INTO b2b.llm_usage (org_id, environment, feature, resource_id, provider, model, prompt_version, input_tokens, output_tokens, outcome, latency_ms)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [ctx.orgId, ctx.environment, opts.feature, opts.resourceId, provider, model, opts.promptVersion, tokens.in, tokens.out, outcome, latencyMs])
+    if (tokens.in + tokens.out > 0) await meter(client, ctx, 'llm_tokens', model ?? provider, tokens.in + tokens.out)
+  }
 
   const provider = selectProvider(ctx)
-  if (!provider) { await record('none', null, 'disabled'); return template }
+  // A hard-capped plan whose monthly token allowance is used up gets template narratives
+  if (!provider || !(await llmTokensAvailable(client, ctx))) { await record(provider?.vendor ?? 'none', provider?.model ?? null, 'disabled'); return template }
 
   // Never send anything that looks like an identifier
   const pii = findPii(opts.facts)
