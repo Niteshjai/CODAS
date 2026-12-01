@@ -225,6 +225,19 @@ export const UserModel = {
       await client.query('DELETE FROM b2b_user_consents WHERE user_id = $1', [id]); // no FK at all
 
       // FAMILY VAULT — memberships carry plaintext invited_mobile / invited_name
+      // Take this user's contributions out of the goal totals before deleting them, so goals in
+      // other people's vaults don't keep showing money nobody can account for
+      await client.query(
+        `UPDATE family_goals g
+            SET current_amount_paise = GREATEST(0, g.current_amount_paise - c.total),
+                status = CASE WHEN g.status = 'completed' AND g.current_amount_paise - c.total < g.target_amount_paise
+                              THEN 'active' ELSE g.status END,
+                updated_at = NOW()
+           FROM (SELECT goal_id, SUM(amount_paise) AS total
+                   FROM family_goal_contributions WHERE user_id = $1 GROUP BY goal_id) c
+          WHERE g.id = c.goal_id`,
+        [id]
+      );
       await client.query('DELETE FROM family_goal_contributions WHERE user_id = $1', [id]);
       await client.query('DELETE FROM family_activity_feed WHERE user_id = $1', [id]);
       // Goals this user created in someone else's vault belong to that vault: hand them to its owner

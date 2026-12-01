@@ -221,7 +221,8 @@ export const familyAggregator = {
 
     const result = await pool.query(`
       SELECT
-        snapshot_month,
+        -- As text: a DATE parsed into a JS Date at local midnight shifts a day in non-UTC timezones
+        to_char(snapshot_month, 'YYYY-MM-DD') AS snapshot_month,
         total_paise,
         member_breakdown
       FROM family_networth_snapshots
@@ -250,7 +251,7 @@ export const familyAggregator = {
 
     const members = await pool.query(`
       SELECT fvm.id AS member_id, fvm.user_id, fvm.display_name, fvm.invited_name, fvm.avatar_color,
-             u.name_encrypted AS user_name_enc
+             fvm.share_total_networth, u.name_encrypted AS user_name_enc
         FROM family_vault_members fvm
         LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status = 'active' AND fvm.user_id IS NOT NULL
@@ -260,10 +261,24 @@ export const familyAggregator = {
     const results: EstateReadinessPerMember[] = []
 
     for (const m of members.rows) {
+      // A member who keeps their assets private shares no estate details either (account
+      // counts, nominee coverage, will status). They still see their own row.
+      if (m.share_total_networth === false && m.user_id !== userId) {
+        results.push({
+          memberId: m.member_id, userId: m.user_id, name: memberName(m), avatarColor: m.avatar_color,
+          nomineePct: 0, hasWill: false, willStatus: null, estateScore: 0,
+          totalAccounts: 0, accountsWithNominee: 0, accountsWithoutNominee: 0, accountsUnverified: 0,
+          isPrivate: true,
+        })
+        continue
+      }
+
+      // has_nominee is tri-state: NULL means the source didn't report it (unverified), not "missing"
       const nomineeResult = await pool.query(`
         SELECT
           COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE has_nominee = true)::int AS with_nominee
+          COUNT(*) FILTER (WHERE has_nominee = true)::int AS with_nominee,
+          COUNT(*) FILTER (WHERE has_nominee = false)::int AS without_nominee
         FROM canonical_assets
         WHERE user_id = $1
         AND asset_class IN (
@@ -301,17 +316,49 @@ export const familyAggregator = {
         hasWill,
         willStatus,
         estateScore,
-        totalAccounts:       total,
-        accountsWithNominee: withNominee,
+        totalAccounts:          total,
+        accountsWithNominee:    withNominee,
+        accountsWithoutNominee: nomineeResult.rows[0].without_nominee,
+        accountsUnverified:     total - withNominee - nomineeResult.rows[0].without_nominee,
+        isPrivate:              false,
       })
     }
 
-    const overallScore = results.length > 0
-      ? Math.round(results.reduce((s, r) => s + r.estateScore, 0) / results.length)
+    // Private members can't be assessed, so they don't pull the family score down
+    const scored = results.filter(r => !r.isPrivate)
+    const overallScore = scored.length > 0
+      ? Math.round(scored.reduce((s, r) => s + r.estateScore, 0) / scored.length)
       : 0
 
     return { overallScore, members: results }
-  }
+  },
+
+  /**
+   * Upsert this month's snapshot from a freshly computed combined net worth. Called whenever the
+   * family views the vault and by the month-end job, so the trend chart doesn't depend on the
+   * cron landing on the exact last evening of the month.
+   */
+  async recordSnapshot(
+    pool:    Pool,
+    vaultId: string,
+    data:    { totalPaise: number; members: MemberSummary[]; byAssetClass: Record<string, number>; memberCount: number },
+    month:   string = currentSnapshotMonth()
+  ): Promise<void> {
+    const memberBreakdown = Object.fromEntries(
+      data.members.map(m => [m.userId, { name: m.name, totalPaise: m.totalPaise }])
+    )
+    await pool.query(`
+      INSERT INTO family_networth_snapshots (
+        vault_id, snapshot_month, total_paise, member_breakdown, asset_breakdown, member_count
+      ) VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (vault_id, snapshot_month)
+      DO UPDATE SET
+        total_paise      = EXCLUDED.total_paise,
+        member_breakdown = EXCLUDED.member_breakdown,
+        asset_breakdown  = EXCLUDED.asset_breakdown,
+        member_count     = EXCLUDED.member_count
+    `, [vaultId, month, data.totalPaise, JSON.stringify(memberBreakdown), JSON.stringify(data.byAssetClass), data.memberCount])
+  },
 }
 
 interface MemberSummary {
@@ -336,6 +383,14 @@ interface EstateReadinessPerMember {
   estateScore:         number
   totalAccounts:       number
   accountsWithNominee: number
+  accountsWithoutNominee: number
+  accountsUnverified:  number
+  isPrivate:           boolean
+}
+
+/** First day of the current month in IST (YYYY-MM-01), independent of the server's timezone. */
+export function currentSnapshotMonth(now = Date.now()): string {
+  return new Date(now + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7) + '-01'
 }
 
 export async function verifyVaultAccess(

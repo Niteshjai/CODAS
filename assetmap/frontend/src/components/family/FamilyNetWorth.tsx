@@ -159,7 +159,7 @@ export default function FamilyNetWorth() {
 
           {!showChart && (
             <p className="mt-5 text-[11px] text-muted-foreground">
-              A monthly trend chart appears after the first month-end snapshot.
+              This month is saved as the first point of your trend; the chart appears from next month.
             </p>
           )}
         </>

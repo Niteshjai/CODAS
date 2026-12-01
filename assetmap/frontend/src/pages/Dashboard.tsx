@@ -23,13 +23,11 @@ import {
   Search, SlidersHorizontal, Plus, Archive,
   LayoutGrid, Wallet, Shield, PieChart, LineChart, Layers,
   ChevronDown, Settings, LogOut, UserRound, HelpCircle,
-  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, CornerDownRight, Landmark
+  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, Landmark
 } from 'lucide-react';
 
 import { usePlanStore } from '../store/planStore';
-import { useFamilyStore } from '../store/familyStore';
 import FamilyVaultPage from '../components/family/FamilyVaultPage';
-import InviteMember from '../components/family/InviteMember';
 import { toast } from 'sonner';
 import advisor1 from '../assets/advisor-1.jpg';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
@@ -114,10 +112,8 @@ export default function Dashboard() {
   const [showAddManualAsset, setShowAddManualAsset] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isPrivacyMode, setIsPrivacyMode] = useState(false);
-  const [isFamilyMenuOpen, setIsFamilyMenuOpen] = useState(false);
   const hasFetched = useRef(false);
   const { hasFeature, fetchPlanStatus } = usePlanStore();
-  const { vault } = useFamilyStore();
   // Core-data load failure: shown inline with a retry (not thrown to the app-wide ErrorBoundary)
   const [loadError, setLoadError] = useState<Error | null>(null);
 
@@ -366,8 +362,6 @@ export default function Dashboard() {
                 <div
                   key={t.key}
                   className="w-full flex flex-col mt-0.5 relative"
-                  onMouseEnter={t.key === 'family' && isSidebarOpen ? () => setIsFamilyMenuOpen(true) : undefined}
-                  onMouseLeave={t.key === 'family' && isSidebarOpen ? () => setIsFamilyMenuOpen(false) : undefined}
                 >
                   <div className="relative w-full flex items-center group">
                     <button
@@ -419,20 +413,6 @@ export default function Dashboard() {
                     )}
                   </div>
 
-                  {t.key === 'family' && isSidebarOpen && isFamilyMenuOpen && vault?.viewer?.isOwner && (
-                    <div className="w-full pl-1 pr-3 py-0.5 animate-in slide-in-from-top-2 fade-in duration-200">
-                      <InviteMember
-                        vault={vault}
-                        trigger={
-                          <div className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer flex items-center gap-1.5">
-                            <CornerDownRight className="size-[13px] text-muted-foreground mr-0.5" strokeWidth={2} />
-                            <Plus className="size-3.5" strokeWidth={2.5} />
-                            Add Member
-                          </div>
-                        }
-                      />
-                    </div>
-                  )}
                 </div>
               );
             })}

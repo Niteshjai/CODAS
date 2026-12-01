@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from '../testFramework';
 import { familyVault, FamilyError } from '../../src/family/familyVault';
-import { familyAggregator } from '../../src/family/familyAggregator';
+import { familyAggregator, currentSnapshotMonth } from '../../src/family/familyAggregator';
 import { familyGoals } from '../../src/family/familyGoals';
 import { pool } from '../../src/db/connection';
 import { encryptPII } from '../../src/utils/encryption';
@@ -35,7 +35,8 @@ export function registerFamilyVaultTests() {
       }
       await pool.query(
         `INSERT INTO canonical_assets (user_id, asset_class, institution_name, current_value_paise, has_nominee, is_active)
-         VALUES ($1,'BANK_ACCOUNT','HDFC Bank',5000000,true,true), ($1,'MUTUAL_FUND','Axis MF',2000000,false,true)`,
+         VALUES ($1,'BANK_ACCOUNT','HDFC Bank',5000000,true,true), ($1,'MUTUAL_FUND','Axis MF',2000000,false,true),
+                ($1,'INSURANCE_LIFE','LIC',0,NULL,true)`,
         [users.spouse.id]
       );
     });
@@ -72,6 +73,9 @@ export function registerFamilyVaultTests() {
         { mobile: users.spouse.mobile, name: 'Priya', relationship: 'spouse' });
       spouseMemberId = res.memberId;
       expect(res.mobileHint).toBe(`••••${users.spouse.mobile.slice(-4)}`);
+      // The owner gets a shareable link carrying the (mobile-bound) token
+      const tok = await pool.query('SELECT invite_token FROM family_vault_members WHERE id = $1', [res.memberId]);
+      expect(res.inviteUrl).toContain(`/family/join?token=${tok.rows[0].invite_token}`);
 
       const row = await pool.query('SELECT invited_mobile, invited_mobile_hash, invited_mobile_encrypted FROM family_vault_members WHERE id = $1', [res.memberId]);
       expect(row.rows[0].invited_mobile).toBeNull();
@@ -164,6 +168,84 @@ export function registerFamilyVaultTests() {
       await expectFamilyError(() => familyGoals.createGoal(pool, vaultId, users.owner.id, {
         name: 'X', goalType: 'vacation', targetAmountPaise: 50_000_00,
       }), 400, 'name');
+    });
+
+    it('owner renames the vault; members cannot', async () => {
+      expect(await familyVault.renameVault(pool, users.owner.id, '  Sharma   Parivar ')).toBe('Sharma Parivar');
+      const details = await familyVault.getVaultDetails(pool, users.spouse.id);
+      expect(details.vault_name).toBe('Sharma Parivar');
+      await expectFamilyError(() => familyVault.renameVault(pool, users.spouse.id, 'Mine'), 403, 'Only the vault owner');
+      await expectFamilyError(() => familyVault.renameVault(pool, users.owner.id, 'X'), 400, '2–100');
+    });
+
+    it('estate readiness: unknown nominee is unverified, and private members share nothing', async () => {
+      const est = await familyAggregator.getEstateReadiness(pool, vaultId, users.owner.id);
+      const spouse = est.members.find(m => m.userId === users.spouse.id)!;
+      expect(spouse.totalAccounts).toBe(3);
+      expect(spouse.accountsWithNominee).toBe(1);
+      expect(spouse.accountsWithoutNominee).toBe(1);
+      expect(spouse.accountsUnverified).toBe(1);
+      expect(spouse.isPrivate).toBe(false);
+
+      await familyVault.updateVisibility(pool, users.spouse.id, { shareTotalNetworth: false });
+      const hidden = await familyAggregator.getEstateReadiness(pool, vaultId, users.owner.id);
+      const spouseHidden = hidden.members.find(m => m.userId === users.spouse.id)!;
+      expect(spouseHidden.isPrivate).toBe(true);
+      expect(spouseHidden.totalAccounts).toBe(0);
+      expect(spouseHidden.willStatus).toBeNull();
+      // The private member still sees their own row
+      const own = await familyAggregator.getEstateReadiness(pool, vaultId, users.spouse.id);
+      expect(own.members.find(m => m.userId === users.spouse.id)!.totalAccounts).toBe(3);
+      await familyVault.updateVisibility(pool, users.spouse.id, { shareTotalNetworth: true });
+    });
+
+    it("viewing the vault records this month's trend point", async () => {
+      const data = await familyAggregator.getCombinedNetWorth(pool, vaultId, users.owner.id);
+      await familyAggregator.recordSnapshot(pool, vaultId, data);
+      await familyAggregator.recordSnapshot(pool, vaultId, data);   // idempotent per month
+      const hist = await familyAggregator.getCombinedHistory(pool, vaultId, users.spouse.id, 12);
+      const month = currentSnapshotMonth();
+      const point = hist.filter(h => h.month === month);
+      expect(point.length).toBe(1);
+      expect(point[0].totalPaise).toBe(data.totalPaise);
+      expect(currentSnapshotMonth(Date.UTC(2026, 0, 31, 19, 0))).toBe('2026-02-01'); // 00:30 IST on 1 Feb
+    });
+
+    it('goals: edit target reopens/completes, and members can undo only their own contribution', async () => {
+      const goalId = await familyGoals.createGoal(pool, vaultId, users.spouse.id, {
+        name: 'New sofa', goalType: 'other', targetAmountPaise: 10_000_00,
+      });
+      await familyGoals.addContribution(pool, vaultId, goalId, users.owner.id, 4_000_00);
+      const done = await familyGoals.addContribution(pool, vaultId, goalId, users.spouse.id, 6_000_00);
+      expect(done.completed).toBe(true);
+
+      // Raising the target reopens it; lowering completes it again
+      expect((await familyGoals.updateGoal(pool, vaultId, goalId, users.spouse.id, { targetAmountPaise: 15_000_00 })).status).toBe('active');
+      expect((await familyGoals.updateGoal(pool, vaultId, goalId, users.owner.id, { targetAmountPaise: 9_000_00, name: 'Living room sofa' })).status).toBe('completed');
+      await expectFamilyError(() => familyGoals.updateGoal(pool, vaultId, goalId, users.owner.id, { targetAmountPaise: 50 }), 400, 'at least ₹100');
+      await expectFamilyError(() => familyGoals.updateGoal(pool, vaultId, goalId, users.owner.id, { targetDate: '2001-01-01' }), 400, 'future');
+
+      let g = (await familyGoals.getGoals(pool, vaultId, users.owner.id)).find((x: any) => x.id === goalId);
+      expect(g.name).toBe('Living room sofa');
+      const ownerContribution = g.contributions.find((c: any) => c.isYou);
+      const spouseContribution = g.contributions.find((c: any) => !c.isYou);
+
+      // Owner can't take back the spouse's money
+      await expectFamilyError(() => familyGoals.removeContribution(pool, vaultId, goalId, spouseContribution.id, users.owner.id), 404, 'your own');
+
+      const undo = await familyGoals.removeContribution(pool, vaultId, goalId, ownerContribution.id, users.owner.id);
+      expect(undo.reopened).toBe(true);
+      g = (await familyGoals.getGoals(pool, vaultId, users.owner.id)).find((x: any) => x.id === goalId);
+      expect(g.currentAmountPaise).toBe(6_000_00);
+      expect(g.status).toBe('active');
+      expect(g.contributionCount).toBe(1);
+      const feed = await pool.query(
+        `SELECT 1 FROM family_activity_feed WHERE vault_id = $1 AND metadata->>'contributionId' = $2`, [vaultId, ownerContribution.id]);
+      expect(feed.rows.length).toBe(0);
+
+      await expectFamilyError(() => familyGoals.createGoal(pool, vaultId, users.owner.id, {
+        name: 'Too big', goalType: 'other', targetAmountPaise: 2_000 * 1_00_00_000 * 100,
+      }), 400, 'too large');
     });
 
     it('a member already in a vault cannot join another; leaving works', async () => {

@@ -50,6 +50,8 @@ services:
       - ./backend/src/db/migrations/036_document_vault.sql:/docker-entrypoint-initdb.d/36-036_document_vault.sql
       - ./backend/src/db/migrations/037_consent_renewal.sql:/docker-entrypoint-initdb.d/37-037_consent_renewal.sql
       - ./backend/src/db/migrations/038_spend_alerts.sql:/docker-entrypoint-initdb.d/38-038_spend_alerts.sql
+      - ./backend/src/db/migrations/039_land_source_zoop.sql:/docker-entrypoint-initdb.d/39-039_land_source_zoop.sql
+      - ./backend/src/db/migrations/040_land_registry_changed_at.sql:/docker-entrypoint-initdb.d/40-040_land_registry_changed_at.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

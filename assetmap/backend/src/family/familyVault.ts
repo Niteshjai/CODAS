@@ -42,6 +42,11 @@ export function safeDecrypt(value: string | null | undefined): string | null {
 
 const last10 = (mobile: string) => mobile.replace(/[^0-9]/g, '').slice(-10)
 
+// The joining link. The token only works for an account signed in with the invited number,
+// so the owner can also share it themselves (WhatsApp, copy) when SMS is not configured.
+const inviteLink = (token: string) =>
+  `${(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '')}/family/join?token=${token}`
+
 // Invites are matched to the invitee's account by a salted hash of the 10-digit number
 export const inviteMobileHash = (mobile: string) => hashMobile(`invite:${last10(mobile)}`)
 
@@ -167,7 +172,7 @@ export const familyVault = {
     pool: Pool,
     ownerId: string,
     params: { mobile: string; name: string; relationship: string }
-  ): Promise<{ memberId: string; smsSent: boolean; mobileHint: string }> {
+  ): Promise<{ memberId: string; smsSent: boolean; mobileHint: string; inviteUrl: string }> {
     const mobile = last10(params.mobile)
     const name = params.name.trim().replace(/\s+/g, ' ')
     if (!/^[6-9][0-9]{9}$/.test(mobile)) throw new FamilyError('Enter a valid 10-digit Indian mobile number')
@@ -252,11 +257,11 @@ export const familyVault = {
     await auditLogger.log(ownerId, 'FAMILY_MEMBER_INVITED', 'family_vault_member', memberId,
       undefined, undefined, { relationship: params.relationship, resent: !!reuseId })
 
-    return { memberId, smsSent, mobileHint: `••••${mobile.slice(-4)}` }
+    return { memberId, smsSent, mobileHint: `••••${mobile.slice(-4)}`, inviteUrl: inviteLink(token) }
   },
 
   /** Owner re-sends an invite: new link, fresh 7-day expiry. */
-  async resendInvite(pool: Pool, ownerId: string, memberId: string): Promise<{ smsSent: boolean }> {
+  async resendInvite(pool: Pool, ownerId: string, memberId: string): Promise<{ smsSent: boolean; inviteUrl: string }> {
     const r = await pool.query(`
       SELECT fvm.id, fvm.invited_mobile_encrypted, fvm.invited_mobile
         FROM family_vault_members fvm
@@ -274,12 +279,28 @@ export const familyVault = {
        WHERE id = $1
     `, [memberId, token, new Date(Date.now() + INVITE_TTL_MS)])
 
-    return { smsSent: mobile ? await this.sendInviteSms(pool, ownerId, mobile, token) : false }
+    return {
+      smsSent: mobile ? await this.sendInviteSms(pool, ownerId, mobile, token) : false,
+      inviteUrl: inviteLink(token),
+    }
+  },
+
+  /** Owner renames the vault. */
+  async renameVault(pool: Pool, ownerId: string, vaultName: string): Promise<string> {
+    const name = (vaultName ?? '').trim().replace(/\s+/g, ' ')
+    if (name.length < 2 || name.length > 100) throw new FamilyError('Vault name must be 2–100 characters')
+    const r = await pool.query(`
+      UPDATE family_vaults SET vault_name = $2, updated_at = NOW()
+       WHERE primary_user_id = $1 AND is_active = true
+       RETURNING id
+    `, [ownerId, name])
+    if (!r.rows[0]) throw new FamilyError('Only the vault owner can rename the vault', 403, 'NOT_OWNER')
+    return name
   },
 
   async sendInviteSms(pool: Pool, ownerId: string, mobile: string, token: string): Promise<boolean> {
     const ownerName = await userName(pool, ownerId)
-    const url = `${process.env.FRONTEND_URL}/family/join?token=${token}`
+    const url = inviteLink(token)
     try {
       return await alertService.sendSMS(ownerId, mobile,
         `${ownerName} has invited you to their AssetMap Family Vault. ` +
@@ -435,6 +456,8 @@ export const familyVault = {
       body: null,
       meta: {},
     })
+    await notify(() => alertService.sendPushNotification(pool, invite.owner_id,
+      'Invitation declined', `${invite.invited_name || 'Your family member'} declined your family vault invitation`), 'push')
   },
 
   async updateVisibility(pool: Pool, userId: string, prefs: SharingPrefs): Promise<void> {

@@ -2,7 +2,8 @@ import 'dotenv/config'
 import Fastify from 'fastify'
 import { b2bRoutes } from './routes/b2b.js'
 import { pool } from './db/connection.js'
-import './b2b/webhooks/webhookWorker.js'
+import { webhookWorker } from './b2b/webhooks/webhookWorker.js'
+import { webhookQueue } from './b2b/webhooks/webhookManager.js'
 import fastifyJwt from '@fastify/jwt'
 import fastifyCookie from '@fastify/cookie'
 
@@ -56,3 +57,21 @@ app.listen({ port: 3001, host: '0.0.0.0' }, (err, address) => {
   }
   console.log(`B2B Gateway listening at ${address}`)
 })
+
+// Graceful shutdown: stop taking requests, let in-flight webhook deliveries finish (otherwise
+// they stall and are re-sent to the partner), then close connections
+let shuttingDown = false
+for (const signal of ['SIGTERM', 'SIGINT'] as const) {
+  process.on(signal, async () => {
+    if (shuttingDown) return
+    shuttingDown = true
+    console.log(`${signal} received, shutting down`)
+    const force = setTimeout(() => process.exit(1), 25000)
+    force.unref()
+    await app.close().catch(() => {})
+    await webhookWorker.close().catch(() => {})
+    await webhookQueue.close().catch(() => {})
+    await pool.end().catch(() => {})
+    process.exit(0)
+  })
+}

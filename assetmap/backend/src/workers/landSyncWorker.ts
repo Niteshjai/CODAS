@@ -48,6 +48,16 @@ export function startLandSyncWorker(pool: Pool) {
           },
           'scheduled'
         )
+        // Records the registry no longer returned for this owner (or stored under an older
+        // source) were not touched by the upsert, so they would stay due and trigger a paid
+        // lookup every night. Push them to the next cycle and flag them as stale.
+        await pool.query(`
+          UPDATE land_records
+             SET next_sync_at = NOW() + make_interval(days => COALESCE(sync_frequency_days, 30)),
+                 is_stale     = true
+           WHERE user_id = $1 AND state_code = $2 AND is_active = true
+             AND source != 'manual' AND next_sync_at <= NOW()
+        `, [row.user_id, row.state_code])
         synced++
         // Rate limit Surepass calls — max 1 per second
         await new Promise(r => setTimeout(r, 1000))

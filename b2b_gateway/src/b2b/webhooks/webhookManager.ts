@@ -8,8 +8,15 @@ export const webhookQueue = new Queue('b2b-webhooks', {
     attempts: 5,
     backoff: {
       type: 'custom',
-    }
+    },
+    // Job data carries the partner payload; b2b_webhook_deliveries is the record, so don't
+    // keep every delivery in Redis forever
+    removeOnComplete: { age: 24 * 60 * 60, count: 1000 },
+    removeOnFail: { age: 7 * 24 * 60 * 60 },
   }
+})
+webhookQueue.on('error', (err) => {
+  console.error(`[webhooks] queue error: ${err.message}`)
 })
 
 export async function fireWebhooks(

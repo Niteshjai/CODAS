@@ -8,8 +8,8 @@ import { nomineeVerifier } from '../nominee/verification/nomineeVerifier';
  * confirmed via Account Aggregator data re-fetch.
  */
 export function startNomineeVerificationWorker(): void {
-  // Run daily at 7:00 AM IST (1:30 UTC)
-  cron.schedule('30 1 * * *', async () => {
+  // Run daily at 7:00 AM IST
+  cron.schedule('0 7 * * *', async () => {
     logger.info('[NomineeVerifier] Starting daily verification job');
     try {
       const result = await nomineeVerifier.verifyPendingTasks();

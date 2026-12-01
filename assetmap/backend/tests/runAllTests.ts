@@ -37,6 +37,7 @@ import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
+import { registerBackgroundWorkerTests } from './services/backgroundWorkers.test';
 async function main() {
   const startTime = Date.now();
 
@@ -82,6 +83,7 @@ async function main() {
   registerConsentRenewalTests();
   registerInsuranceCoverTests();
   registerSpendAlertTests();
+  registerBackgroundWorkerTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

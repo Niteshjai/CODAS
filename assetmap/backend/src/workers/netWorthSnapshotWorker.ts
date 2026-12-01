@@ -4,6 +4,65 @@ import { netWorthTracker } from '../services/netWorthTracker'
 import { decryptPII as decrypt } from '../utils/encryption'
 import { logger } from '../utils/logger'
 
+/** Today's net worth snapshot for one user, from the same accounts the dashboard shows. */
+export async function snapshotUserNetWorth(pool: Pool, userId: string): Promise<void> {
+  // Same scope as the dashboard (AssetSnapshotModel.findByUserId): the newest ACTIVE
+  // consent. Rows from an older consent still awaiting retirement, or from revoked
+  // consents, would otherwise be counted twice / forever.
+  const rows = await pool.query(`
+    SELECT fi_type, balance_encrypted
+    FROM asset_snapshots_aa
+    WHERE user_id = $1
+      AND consent_id = (
+        SELECT id FROM consents
+         WHERE user_id = $1 AND status = 'ACTIVE'
+         ORDER BY created_at DESC LIMIT 1
+      )
+  `, [userId])
+
+  let bankBalancePaise = 0;
+  let mfValuePaise = 0;
+  let equityValuePaise = 0;
+  let npsValuePaise = 0;
+  let insuranceValuePaise = 0;
+  let bankAccounts = 0;
+  let investmentAccounts = 0;
+
+  for (const row of rows.rows) {
+    const balanceDecrypted = decrypt(row.balance_encrypted);
+    // balance_encrypted holds rupees (e.g. "450000.50"); snapshots are stored in paise
+    const balance = Math.round(parseFloat(balanceDecrypted || '0') * 100) || 0;
+    
+    if (row.fi_type === 'DEPOSIT') {
+      bankBalancePaise += balance;
+      bankAccounts += 1;
+    } else {
+      investmentAccounts += 1;
+      if (row.fi_type === 'MUTUAL_FUND') mfValuePaise += balance;
+      else if (row.fi_type === 'EQUITY') equityValuePaise += balance;
+      else if (row.fi_type === 'NPS') npsValuePaise += balance;
+      else if (row.fi_type === 'INSURANCE_POLICIES') insuranceValuePaise += balance;
+    }
+  }
+
+  const landTotal = await pool.query(`
+    SELECT COALESCE(SUM(estimated_value_paise), 0) AS land_value_paise
+    FROM land_records
+    WHERE user_id = $1 AND is_active = true
+  `, [userId])
+
+  await netWorthTracker.saveSnapshot(pool, userId, {
+    bankBalancePaise,
+    mfValuePaise,
+    equityValuePaise,
+    npsValuePaise,
+    insuranceValuePaise,
+    landValuePaise:      parseInt(landTotal.rows[0].land_value_paise) || 0,
+    bankAccounts,
+    investmentAccounts,
+  })
+}
+
 export function startNetWorthSnapshotWorker(pool: Pool) {
   const runJob = async () => {
     logger.info('[NetWorthSnapshot] Starting daily snapshot job')
@@ -16,54 +75,7 @@ export function startNetWorthSnapshotWorker(pool: Pool) {
 
     for (const user of users.rows) {
       try {
-        const rows = await pool.query(`
-          SELECT fi_type, balance_encrypted
-          FROM asset_snapshots_aa
-          WHERE user_id = $1
-        `, [user.user_id])
-
-        let bankBalancePaise = 0;
-        let mfValuePaise = 0;
-        let equityValuePaise = 0;
-        let npsValuePaise = 0;
-        let insuranceValuePaise = 0;
-        let bankAccounts = 0;
-        let investmentAccounts = 0;
-
-        for (const row of rows.rows) {
-          const balanceDecrypted = decrypt(row.balance_encrypted);
-          // balance_encrypted holds rupees (e.g. "450000.50"); snapshots are stored in paise
-          const balance = Math.round(parseFloat(balanceDecrypted || '0') * 100) || 0;
-          
-          if (row.fi_type === 'DEPOSIT') {
-            bankBalancePaise += balance;
-            bankAccounts += 1;
-          } else {
-            investmentAccounts += 1;
-            if (row.fi_type === 'MUTUAL_FUND') mfValuePaise += balance;
-            else if (row.fi_type === 'EQUITY') equityValuePaise += balance;
-            else if (row.fi_type === 'NPS') npsValuePaise += balance;
-            else if (row.fi_type === 'INSURANCE_POLICIES') insuranceValuePaise += balance;
-          }
-        }
-
-        const landTotal = await pool.query(`
-          SELECT COALESCE(SUM(estimated_value_paise), 0) AS land_value_paise
-          FROM land_records
-          WHERE user_id = $1 AND is_active = true
-        `, [user.user_id])
-
-        await netWorthTracker.saveSnapshot(pool, user.user_id, {
-          bankBalancePaise,
-          mfValuePaise,
-          equityValuePaise,
-          npsValuePaise,
-          insuranceValuePaise,
-          landValuePaise:      parseInt(landTotal.rows[0].land_value_paise) || 0,
-          bankAccounts,
-          investmentAccounts,
-        })
-
+        await snapshotUserNetWorth(pool, user.user_id)
         await new Promise(r => setTimeout(r, 100))
       } catch (err) {
         logger.error('[NetWorthSnapshot] Snapshot failed', { userId: user.user_id, error: (err as Error).message })
