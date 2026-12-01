@@ -293,7 +293,7 @@ test('the secret scanner finds planted secrets, allows clean files, and never pr
   const dir = mkdtempSync(join(tmpdir(), 'scan-'))
   const leaky = join(dir, 'leak.ts')
   const secret = `am_live_${'A'.repeat(12)}_${'b'.repeat(40)}`
-  writeFileSync(leaky, `const key = "${secret}"\nconst pem = "-----BEGIN PRIVATE KEY-----"\n`)
+  writeFileSync(leaky, `const key = "${secret}"\nconst pem = "-----BEGIN PRIVATE KEY-----"\n`)   // secret-scan: allow (planted fixture)
   const clean = join(dir, 'clean.ts')
   writeFileSync(clean, `const n = 1\nconst url = process.env.DATABASE_URL\n`)
   const run = (f: string) => {
