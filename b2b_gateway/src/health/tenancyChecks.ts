@@ -7,7 +7,7 @@ import { registerHealthCheck, type HealthCheck } from './checks.js'
 
 // Org registry tables: RLS enabled but not forced, so platform operations can list them as the
 // owner role (see migration 041). Every other b2b table must also FORCE row-level security.
-export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads'])
+export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads', 'api_key_index'])
 
 export function tenantDbRoleCheck(): HealthCheck {
   const production = b2bConfig().production
@@ -82,8 +82,22 @@ export function auditChainCheck(lastN = 200): HealthCheck {
   }
 }
 
+export function apiKeyStoreCheck(): HealthCheck {
+  return {
+    name: 'api_key_store',
+    critical: true,
+    description: 'The tenant role can resolve API keys (b2b.resolve_api_key)',
+    run: async () => {
+      // A syntactically valid id that cannot exist: exercises the grant and the function
+      await tenantPool().query(`SELECT * FROM b2b.resolve_api_key('healthcheck00')`)
+      return { status: 'pass' }
+    },
+  }
+}
+
 export function registerTenancyChecks(opts: { includePlatformChecks: boolean }): void {
   registerHealthCheck(tenantDbRoleCheck())
   registerHealthCheck(rlsCoverageCheck())
+  registerHealthCheck(apiKeyStoreCheck())
   if (opts.includePlatformChecks) registerHealthCheck(auditChainCheck())
 }

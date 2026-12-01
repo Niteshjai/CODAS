@@ -25,6 +25,8 @@ export const TEST_JWT_SECRET = 'test-only-jwt-secret-not-for-production'
 
 /** Builds the real app (no listener, no queue workers) and closes everything after the file's tests. */
 export async function testApp(): Promise<FastifyInstance> {
+  // Call at module level (top-level await), never inside before()/test(): its after() cleanup
+  // attaches to the enclosing hook and would close the app before the tests run
   const { buildApp } = await import('../app.js')
   const app = await buildApp({ jwtSecret: TEST_JWT_SECRET, logger: false })
   after(async () => {

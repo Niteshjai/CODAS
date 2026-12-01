@@ -59,11 +59,13 @@ export async function destroyTestOrgs(orgIds: string[]): Promise<void> {
   const client = await platformPool().connect()
   try {
     await client.query('BEGIN')
+    // Replica mode disables the audit log's immutability trigger, but ALSO the triggers that
+    // implement ON DELETE CASCADE: use it only for the audit rows, then switch back so deleting
+    // the organisations cascades to every tenant table (keys, members, idempotency, ...)
     await client.query(`SET LOCAL session_replication_role = replica`)
     await client.query(`DELETE FROM b2b.audit_events WHERE org_id = ANY($1::uuid[])`, [orgIds])
     await client.query(`DELETE FROM b2b.audit_chain_heads WHERE org_id = ANY($1::uuid[])`, [orgIds])
-    await client.query(`DELETE FROM b2b.org_members WHERE org_id = ANY($1::uuid[])`, [orgIds])
-    await client.query(`DELETE FROM b2b.org_environments WHERE org_id = ANY($1::uuid[])`, [orgIds])
+    await client.query(`SET LOCAL session_replication_role = origin`)
     await client.query(`DELETE FROM b2b.organizations WHERE id = ANY($1::uuid[])`, [orgIds])
     await client.query('COMMIT')
   } catch (err) {

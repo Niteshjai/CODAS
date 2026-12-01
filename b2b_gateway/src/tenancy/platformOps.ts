@@ -79,3 +79,29 @@ export async function listAuditedOrgIds(): Promise<string[]> {
   const r = await platformPool().query(`SELECT org_id FROM b2b.audit_chain_heads ORDER BY org_id`)
   return r.rows.map(x => x.org_id as string)
 }
+
+/** AssetMap sets per-org rate limits / quota (null = gateway default). Takes effect within the request after the cache entry is dropped. */
+export async function setRateLimitPolicy(
+  orgId: string, environment: 'sandbox' | 'production',
+  policy: { perKeyPerMinute?: number | null; perOrgPerMinute?: number | null; dailyQuota?: number | null },
+  opts: { operator: string }
+): Promise<void> {
+  if (!opts.operator?.trim()) throw new ApiError(400, 'VALIDATION_ERROR', 'Operator is required')
+  const ctx = tenantContext(orgId, environment)
+  await withPlatformTenant(ctx, async client => {
+    await client.query(`
+      INSERT INTO b2b.rate_limit_policies (org_id, environment, per_key_per_minute, per_org_per_minute, daily_quota, updated_by, updated_at)
+      VALUES ($1, $2, $3, $4, $5, $6, NOW())
+      ON CONFLICT (org_id, environment) DO UPDATE SET
+        per_key_per_minute = EXCLUDED.per_key_per_minute, per_org_per_minute = EXCLUDED.per_org_per_minute,
+        daily_quota = EXCLUDED.daily_quota, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+    `, [orgId, environment, policy.perKeyPerMinute ?? null, policy.perOrgPerMinute ?? null, policy.dailyQuota ?? null, opts.operator])
+    await appendAuditEvent(client, orgId, {
+      action: 'limits.updated', actorType: 'platform_operator', actorId: opts.operator, environment,
+      resourceType: 'rate_limit_policy', resourceId: orgId,
+      metadata: { perKeyPerMinute: policy.perKeyPerMinute ?? null, perOrgPerMinute: policy.perOrgPerMinute ?? null, dailyQuota: policy.dailyQuota ?? null },
+    })
+  })
+  const { tenantCache } = await import('./tenantCache.js')
+  await tenantCache.del(ctx, 'rate_limit_policy')
+}

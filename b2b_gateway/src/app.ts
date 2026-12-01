@@ -10,6 +10,7 @@ import { registerBuiltinChecks } from './health/builtinChecks.js'
 import { registerTenancyChecks } from './health/tenancyChecks.js'
 import { b2bConfig } from './config/b2bConfig.js'
 import { healthRoutes } from './health/routes.js'
+import { v1Routes } from './v1/index.js'
 
 export interface AppOptions {
   jwtSecret: string
@@ -52,6 +53,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   registerTenancyChecks({ includePlatformChecks: false })
   await app.register(healthRoutes, { isShuttingDown: opts.isShuttingDown ?? (() => false) })
   await app.register(b2bRoutes)
+  await app.register(v1Routes, { prefix: '/v1' })
 
   return app
 }

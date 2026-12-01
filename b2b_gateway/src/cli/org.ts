@@ -7,12 +7,20 @@
 //   npm run org -- reinstate <orgId> --operator <you>
 //   npm run org -- enable-production <orgId> --operator <you>
 //   npm run org -- verify-audit <orgId>
+//   npm run org -- create-key <orgId> --env sandbox|production --name "CI" --scopes assets:read,estate:read
+//                  --operator <you> [--signing] [--ip 203.0.113.0/24,198.51.100.7] [--days 365]
+//   npm run org -- list-keys <orgId> --env sandbox|production
+//   npm run org -- revoke-key <orgId> <keyId> --env ... --operator <you> [--reason "..."]
+//   npm run org -- rotate-key <orgId> <keyId> --env ... --operator <you> [--overlap-hours 24]
+//   npm run org -- set-limits <orgId> --env ... --operator <you> [--per-key 600] [--per-org 1200] [--daily 100000]
 //
 // --operator identifies the AssetMap staff member in the audit log (a staff ID or username,
 // not a personal email address).
 import 'dotenv/config'
 import { createOrganization, getOrganization, listMembers, ORG_TYPES, type OrgType } from '../tenancy/organizations.js'
-import { setOrgStatus, enableProduction } from '../tenancy/platformOps.js'
+import { setOrgStatus, enableProduction, setRateLimitPolicy } from '../tenancy/platformOps.js'
+import { createApiKey, listApiKeys, revokeApiKey, rotateApiKey } from '../auth/apiKeys.js'
+import type { Environment } from '../tenancy/context.js'
 import { withPlatformTenant, tenantContext } from '../tenancy/context.js'
 import { verifyAuditChain } from '../audit/auditLog.js'
 import { closeB2BPools } from '../db/tenantPool.js'
@@ -21,9 +29,20 @@ import { redis } from '../db/redis.js'
 const [command, ...rest] = process.argv.slice(2)
 const flags: Record<string, string> = {}
 const positional: string[] = []
+const BOOLEAN_FLAGS = new Set(['signing'])
 for (let i = 0; i < rest.length; i++) {
-  if (rest[i].startsWith('--')) { flags[rest[i].slice(2)] = rest[i + 1] ?? ''; i++ } else positional.push(rest[i])
+  if (rest[i].startsWith('--')) {
+    const name = rest[i].slice(2)
+    if (BOOLEAN_FLAGS.has(name)) flags[name] = 'true'
+    else { flags[name] = rest[i + 1] ?? ''; i++ }
+  } else positional.push(rest[i])
 }
+const env = (): Environment => {
+  const e = need('env')
+  if (e !== 'sandbox' && e !== 'production') throw new Error('--env must be sandbox or production')
+  return e
+}
+const num = (name: string): number | null => (flags[name] ? Number(flags[name]) : null)
 const need = (name: string): string => {
   const v = flags[name]
   if (!v) throw new Error(`--${name} is required`)
@@ -69,8 +88,37 @@ async function main(): Promise<void> {
       if (!v.ok) process.exitCode = 1
       return
     }
+    case 'create-key': {
+      const k = await createApiKey(tenantContext(positional[0], env()), {
+        name: need('name'), scopes: need('scopes').split(','), signingRequired: flags.signing === 'true',
+        ipAllowlist: flags.ip ? flags.ip.split(',') : [], expiresInDays: num('days') ?? undefined,
+      }, { type: 'platform_operator', id: need('operator') })
+      console.log(`API key ${k.id} (${k.prefix}), scopes ${k.scopes.join(', ')}, expires ${k.expiresAt}.`)
+      console.log('Hand this to the institution over a secure channel. It is shown ONCE and cannot be recovered:')
+      console.log(`  API key:        ${k.apiKey}`)
+      if (k.signingSecret) console.log(`  Signing secret: ${k.signingSecret}`)
+      return
+    }
+    case 'list-keys':
+      console.log(JSON.stringify(await listApiKeys(tenantContext(positional[0], env())), null, 2))
+      return
+    case 'revoke-key':
+      await revokeApiKey(tenantContext(positional[0], env()), positional[1], flags.reason, { type: 'platform_operator', id: need('operator') })
+      console.log(`Key ${positional[1]} revoked. It stops working on the next request.`)
+      return
+    case 'rotate-key': {
+      const k = await rotateApiKey(tenantContext(positional[0], env()), positional[1], { overlapHours: num('overlap-hours') ?? undefined }, { type: 'platform_operator', id: need('operator') })
+      console.log(`New key ${k.id} (${k.prefix}). The old key works until ${k.oldKeyExpiresAt}. Shown ONCE:`)
+      console.log(`  API key:        ${k.apiKey}`)
+      if (k.signingSecret) console.log(`  Signing secret: ${k.signingSecret}`)
+      return
+    }
+    case 'set-limits':
+      await setRateLimitPolicy(positional[0], env(), { perKeyPerMinute: num('per-key'), perOrgPerMinute: num('per-org'), dailyQuota: num('daily') }, { operator: need('operator') })
+      console.log('Limits updated.')
+      return
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }
