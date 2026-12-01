@@ -101,7 +101,7 @@ export async function getCustomer(client: pg.PoolClient, ctx: TenantContext, cus
   const rows = await tenantRows(client, ctx,
     `SELECT * FROM b2b.end_customers WHERE id = $1 AND org_id = $2 AND environment = $3${opts.lock ? ' FOR SHARE' : ''}`,
     [customerId, ctx.orgId, ctx.environment])
-  if (!rows[0] || rows[0].status === 'erased') throw new ApiError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found')
+  if (!rows[0] || rows[0].status !== 'active') throw new ApiError(404, 'CUSTOMER_NOT_FOUND', 'Customer not found')
   return toCustomer(rows[0])
 }
 

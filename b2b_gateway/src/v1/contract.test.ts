@@ -79,7 +79,7 @@ test('the OpenAPI document is complete and well-formed', () => {
   assert.equal(spec.openapi, '3.1.0')
   assert.match(spec.info.version, /^1\.\d+\.\d+$/)
   const ops = Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods as object).map(([m, op]) => ({ path, method: m, op: op as any })))
-  assert.equal(ops.length, 35, `${ops.length} operations`)
+  assert.equal(ops.length, 40, `${ops.length} operations`)
   const opIds = ops.map(o => o.op.operationId)
   assert.equal(new Set(opIds).size, opIds.length, 'operationIds are unique')
   for (const { path, method, op } of ops) {
@@ -290,6 +290,17 @@ test('contract: webhooks, and delivered events match the webhooks section of the
   } finally {
     setWebhookTransportForTests(null)
   }
+})
+
+test('contract: erasure, certificates, audit log and retention policy', async () => {
+  conforms(await call('GET', '/retention-policy'), 'GET', '/v1/retention-policy')
+  const cid = (await call('POST', '/customers', {})).json().data.id
+  const cert = conforms(await call('POST', `/customers/${cid}/erasure`, { reason: 'institution_request' }), 'POST', '/v1/customers/{customerId}/erasure').data
+  conforms(await call('POST', `/customers/${cid}/erasure`, { reason: 'institution_request' }), 'POST', '/v1/customers/{customerId}/erasure')
+  conforms(await call('GET', `/erasure-certificates/${cert.certificateId}`), 'GET', '/v1/erasure-certificates/{certificateId}')
+  conforms(await call('GET', `/erasure-certificates/${cert.certificateId}?format=pdf`), 'GET', '/v1/erasure-certificates/{certificateId}')
+  conforms(await call('GET', '/audit-events?limit=3'), 'GET', '/v1/audit-events')
+  conforms(await call('GET', '/audit-events/export'), 'GET', '/v1/audit-events/export')
 })
 
 test('every documented operation was exercised by these contract tests', () => {

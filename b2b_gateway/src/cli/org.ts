@@ -14,6 +14,11 @@
 //   npm run org -- rotate-key <orgId> <keyId> --env ... --operator <you> [--overlap-hours 24]
 //   npm run org -- set-limits <orgId> --env ... --operator <you> [--per-key 600] [--per-org 1200] [--daily 100000]
 //   npm run org -- seed-sandbox <orgId> [--as-of 2026-11-30]     (re)generate the synthetic sandbox personas
+//   npm run org -- set-retention <orgId> --env ... --operator <you> [--grace-days 0] [--on-consent-end delete|anonymise]
+//                  [--result-days 365] [--webhook-log-days 90]
+//   npm run org -- key-usage                                       ciphertexts per field-encryption key id
+//   npm run org -- reencrypt --operator <you> [--dry-run]          move every ciphertext to the active key
+//   npm run org -- export-audit <orgId> [--from <iso>] [--to <iso>] > audit.ndjson   (verified chain export)
 //
 // --operator identifies the AssetMap staff member in the audit log (a staff ID or username,
 // not a personal email address).
@@ -26,11 +31,15 @@ import { withPlatformTenant, tenantContext } from '../tenancy/context.js'
 import { verifyAuditChain } from '../audit/auditLog.js'
 import { closeB2BPools } from '../db/tenantPool.js'
 import { redis } from '../db/redis.js'
+import { initKeyProvider } from '../crypto/keyProviders.js'
+import { keyUsage, reencryptAll } from '../crypto/reencrypt.js'
+import { setRetentionPolicy } from '../privacy/retention.js'
+import { exportAuditEvents } from '../audit/export.js'
 
 const [command, ...rest] = process.argv.slice(2)
 const flags: Record<string, string> = {}
 const positional: string[] = []
-const BOOLEAN_FLAGS = new Set(['signing'])
+const BOOLEAN_FLAGS = new Set(['signing', 'dry-run'])
 for (let i = 0; i < rest.length; i++) {
   if (rest[i].startsWith('--')) {
     const name = rest[i].slice(2)
@@ -51,6 +60,7 @@ const need = (name: string): string => {
 }
 
 async function main(): Promise<void> {
+  await initKeyProvider()
   switch (command) {
     case 'create': {
       const type = need('type') as OrgType
@@ -126,8 +136,30 @@ async function main(): Promise<void> {
       for (const c of r.customers) console.log(`  ${c.personaId.padEnd(30)} ${c.customerId}${c.ingested ? `  ${c.ingested.accounts} accounts, ${c.ingested.transactions} transactions` : ''}`)
       return
     }
+    case 'set-retention': {
+      const p = await setRetentionPolicy(positional[0], env(), {
+        postConsentGraceDays: num('grace-days') ?? undefined, onConsentEnd: (flags['on-consent-end'] as 'delete' | 'anonymise' | undefined) || undefined,
+        resultRetentionDays: num('result-days') ?? undefined, webhookLogRetentionDays: num('webhook-log-days') ?? undefined,
+      }, { operator: need('operator') })
+      console.log(JSON.stringify(p, null, 2))
+      return
+    }
+    case 'key-usage':
+      console.log(JSON.stringify(await keyUsage(), null, 2))
+      return
+    case 'reencrypt': {
+      const r = await reencryptAll({ operator: need('operator'), dryRun: flags['dry-run'] === 'true' })
+      console.log(`${flags['dry-run'] === 'true' ? 'Would re-encrypt' : 'Re-encrypted'} to key ${r.target}:`, JSON.stringify(r.reencrypted))
+      console.log('Ciphertexts per key now:', JSON.stringify(r.remaining))
+      return
+    }
+    case 'export-audit': {
+      const orgId = positional[0]
+      process.stdout.write(await withPlatformTenant(tenantContext(orgId, 'sandbox'), c => exportAuditEvents(c, orgId, { from: flags.from || undefined, to: flags.to || undefined })))
+      return
+    }
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }

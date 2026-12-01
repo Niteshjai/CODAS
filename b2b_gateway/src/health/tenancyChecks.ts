@@ -7,7 +7,7 @@ import { registerHealthCheck, type HealthCheck } from './checks.js'
 
 // Org registry tables: RLS enabled but not forced, so platform operations can list them as the
 // owner role (see migration 041). Every other b2b table must also FORCE row-level security.
-export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads', 'api_key_index', 'job_queue', 'job_org_cursor', 'vendors'])
+export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads', 'api_key_index', 'job_queue', 'job_org_cursor', 'vendors', 'key_rotation_runs'])
 
 export function tenantDbRoleCheck(): HealthCheck {
   const production = b2bConfig().production
@@ -132,10 +132,39 @@ export function tenantRoleConfinedCheck(): HealthCheck {
   }
 }
 
+/**
+ * Field-encryption keys: every ciphertext's key id must be in the keyring (critical: otherwise
+ * that data cannot be read); ciphertexts not on the active key mean a rotation is unfinished
+ * (warn: run `npm run org -- reencrypt`). Walks every tenant, so it is a platform (CLI) check.
+ */
+export function encryptionKeysCheck(): HealthCheck {
+  return {
+    name: 'encryption_keys',
+    critical: true,
+    description: 'Every encrypted field uses a key in the keyring; reports fields not yet on the active key',
+    run: async () => {
+      const { keyUsage } = await import('../crypto/reencrypt.js')
+      const { activeKeyProvider } = await import('../crypto/keyProviders.js')
+      const provider = activeKeyProvider()
+      const active = provider.activeKeyId()
+      const totals = new Map<string, number>()
+      for (const perKey of Object.values(await keyUsage())) for (const [kid, n] of Object.entries(perKey)) totals.set(kid, (totals.get(kid) ?? 0) + n)
+      const unknown = [...totals.keys()].filter(kid => { try { provider.getKey(kid); return false } catch { return true } })
+      if (unknown.length) return { status: 'fail', detail: `ciphertexts use keys missing from the keyring: ${unknown.join(', ')}` }
+      const stale = [...totals].filter(([kid]) => kid !== active)
+      const summary = [...totals].map(([k, n]) => `${k}:${n}`).join(' ') || 'no ciphertexts'
+      return stale.length ? { status: 'warn', detail: `rotation unfinished (${summary}; active ${active})` } : { status: 'pass', detail: `${summary} (active ${active})` }
+    },
+  }
+}
+
 export function registerTenancyChecks(opts: { includePlatformChecks: boolean }): void {
   registerHealthCheck(tenantDbRoleCheck())
   registerHealthCheck(tenantRoleConfinedCheck())
   registerHealthCheck(rlsCoverageCheck())
   registerHealthCheck(apiKeyStoreCheck())
-  if (opts.includePlatformChecks) registerHealthCheck(auditChainCheck())
+  if (opts.includePlatformChecks) {
+    registerHealthCheck(auditChainCheck())
+    registerHealthCheck(encryptionKeysCheck())
+  }
 }

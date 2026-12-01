@@ -136,7 +136,7 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
       ].join('\n'),
     },
     tags: [
-      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Sandbox' }, { name: 'Account' },
+      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Privacy' }, { name: 'Audit' }, { name: 'Sandbox' }, { name: 'Account' },
     ],
     paths,
     webhooks: openApiWebhooks(),

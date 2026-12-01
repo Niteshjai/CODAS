@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blocks commits that contain secrets. Enable once per clone:  git config core.hooksPath .githooks
+# (or: cd b2b_gateway && npm run hooks:install)
+exec node scripts/secret-scan.mjs --staged

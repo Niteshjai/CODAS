@@ -131,7 +131,7 @@ export interface ChainVerification {
   reason?: string
 }
 
-function rowFields(r: Record<string, any>): EventFields {
+export function rowFields(r: Record<string, any>): EventFields {
   return {
     orgId: r.org_id,
     seq: Number(r.seq),

@@ -178,7 +178,8 @@ export function registerCustomerRoutes(app: FastifyInstance): void {
     const ctx = req.tenant!
     const r = await withTenant(ctx, c => revokeConsent(c, ctx, consentId, (req.body as { reason?: string } | undefined)?.reason, actorOf(req)))
     // After the commit: access already stopped; the deletion follows asynchronously
-    if (r.deletionRequestId) await dispatchDeletion(ctx, r.deletionRequestId, req.log)
+    // With a grace period the deletion is not due yet: the periodic sweep dispatches it when it is
+    if (r.deletionRequestId && r.deletionDue) await dispatchDeletion(ctx, r.deletionRequestId, req.log)
     return {
       success: true,
       data: {

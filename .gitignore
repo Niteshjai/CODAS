@@ -17,3 +17,6 @@ dump.sql
 *.dump
 *.pgdump
 .uploads/
+
+# Kilo Code task history can contain the account token (see SECURITY.md)
+.kilocode/task_history.json

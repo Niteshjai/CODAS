@@ -43,6 +43,10 @@ First version of the institution API.
   `GET /v1/webhook-deliveries/{id}`, `POST /v1/webhook-deliveries/{id}/replay`. Events:
   `assessment.completed`, `estate_report.completed`, `consent.revoked`, `data.refreshed`,
   `key.expiring`, `webhook.test` (schemas in the OpenAPI `webhooks` section).
+- Privacy and audit: `POST /v1/customers/{id}/erasure` (verified erasure, certificate),
+  `GET /v1/erasure-certificates/{id}` (JSON or PDF), `GET /v1/retention-policy`,
+  `GET /v1/audit-events`, `GET /v1/audit-events/export` (NDJSON with chain verification; new key
+  scope `audit:read`).
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

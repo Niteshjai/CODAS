@@ -11,10 +11,12 @@ import { registerHealthCheck, runHealthChecks, type CheckResult } from '../healt
 import { registerBuiltinChecks } from '../health/builtinChecks.js'
 import { registerTenancyChecks } from '../health/tenancyChecks.js'
 import { closeB2BPools } from '../db/tenantPool.js'
+import { initKeyProvider } from '../crypto/keyProviders.js'
 
 const gatewayUrl = (process.env.GATEWAY_URL ?? 'http://localhost:3001').replace(/\/+$/, '')
 const asJson = process.argv.includes('--json')
 
+await initKeyProvider()
 registerBuiltinChecks({ pool, redis })
 registerTenancyChecks({ includePlatformChecks: true })
 

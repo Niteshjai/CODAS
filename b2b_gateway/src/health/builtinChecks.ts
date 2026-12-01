@@ -5,7 +5,7 @@ import { registerHealthCheck, type HealthCheck } from './checks.js'
 // The newest backend migration this gateway build depends on. Bump it whenever a phase adds a
 // migration the gateway code reads or writes, so a deploy against an un-migrated database
 // reports unhealthy instead of failing request by request.
-export const REQUIRED_MIGRATION = '051'
+export const REQUIRED_MIGRATION = '052'
 
 export function databaseCheck(pool: Pool): HealthCheck {
   return {

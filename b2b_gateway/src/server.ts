@@ -2,6 +2,7 @@ import 'dotenv/config'
 import { buildApp } from './app.js'
 import { pool } from './db/connection.js'
 import { startDeletionWorker } from './consent/deletion.js'
+import { initKeyProvider } from './crypto/keyProviders.js'
 import { startPackWorker } from './packs/jobs.js'
 import './packs/results.js'
 import './webhooks/webhooks.js'
@@ -17,6 +18,9 @@ if (process.env.NODE_ENV === 'production' && process.env.MOCK_MODE === 'true') {
 }
 
 let shuttingDown = false
+
+// Field-encryption keys (local keyring or KMS-unwrapped) before anything encrypts
+await initKeyProvider()
 
 const app = await buildApp({
   jwtSecret,

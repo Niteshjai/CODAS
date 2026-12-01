@@ -5,6 +5,7 @@ import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
 import { decodeCursor, toPage, type Page } from '../http/pagination.js'
 import { emitEvent } from '../webhooks/events.js'
+import { DELETION_REQUEST_SQL } from '../privacy/retention.js'
 import { getCustomer, isUuid, auditActor, type ApiActor } from '../customers/customers.js'
 import {
   PURPOSES, DATA_SCOPES, COLLECTED_BY, REVOCATION_REASONS,
@@ -187,21 +188,19 @@ export async function listConsents(client: pg.PoolClient, ctx: TenantContext, cu
  */
 export async function revokeConsent(
   client: pg.PoolClient, ctx: TenantContext, consentId: string, reason: string | undefined, actor: ApiActor
-): Promise<{ consent: Consent; deletionRequestId: string | null; alreadyRevoked: boolean }> {
+): Promise<{ consent: Consent; deletionRequestId: string | null; deletionDue: boolean; alreadyRevoked: boolean }> {
   const r = reason ?? 'institution_request'
   if (!(REVOCATION_REASONS as readonly string[]).includes(r)) throw invalid('reason', 'enum', `reason must be one of ${REVOCATION_REASONS.join(', ')}`)
   const current = await getConsent(client, ctx, consentId, { lock: 'update' })
-  if (current.status === 'revoked') return { consent: current, deletionRequestId: null, alreadyRevoked: true }
+  if (current.status === 'revoked') return { consent: current, deletionRequestId: null, deletionDue: false, alreadyRevoked: true }
 
   const rows = await tenantRows(client, ctx, `
     UPDATE b2b.consent_records SET revoked_at = NOW(), revocation_reason = $2, revoked_by_key = $3
      WHERE id = $1 AND org_id = $4 AND environment = $5
     RETURNING ${CONSENT_COLUMNS}`, [consentId, r, actor.apiKeyId, ctx.orgId, ctx.environment])
   const consent = toConsent(rows[0])
-  const del = await tenantRows(client, ctx, `
-    INSERT INTO b2b.data_deletion_requests (org_id, environment, customer_id, trigger, consent_id)
-    VALUES ($1, $2, $3, 'consent_revoked', $4) RETURNING id, org_id, environment`,
-    [ctx.orgId, ctx.environment, consent.customerId, consent.id])
+  // Follows the org's retention policy: deletion (or anonymisation) after its grace period
+  const del = await tenantRows(client, ctx, DELETION_REQUEST_SQL('consent_revoked'), [ctx.orgId, ctx.environment, consent.customerId, consent.id])
   await appendAuditEvent(client, ctx.orgId, {
     action: 'consent.revoked', ...auditActor(actor),
     environment: ctx.environment, resourceType: 'end_customer', resourceId: consent.customerId, consentId: consent.id,
@@ -209,5 +208,5 @@ export async function revokeConsent(
     metadata: { reason: r, deletionRequestId: del[0].id },
   })
   await emitEvent(client, ctx, 'consent.revoked', { consentId: consent.id, customerId: consent.customerId, reason: r, revokedAt: consent.revokedAt })
-  return { consent, deletionRequestId: del[0].id as string, alreadyRevoked: false }
+  return { consent, deletionRequestId: del[0].id as string, deletionDue: new Date(del[0].not_before as string) <= new Date(), alreadyRevoked: false }
 }

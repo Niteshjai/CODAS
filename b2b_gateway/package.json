@@ -11,7 +11,10 @@
     "lint": "oxlint src",
     "test": "tsx --test --test-concurrency=1 \"src/**/*.test.ts\"",
     "health-check": "tsx src/cli/healthCheck.ts",
-    "org": "tsx src/cli/org.ts"
+    "org": "tsx src/cli/org.ts",
+    "secret-scan": "cd .. && node scripts/secret-scan.mjs --tracked",
+    "hooks:install": "git config core.hooksPath .githooks",
+    "audit:deps": "npm audit --omit=dev --audit-level=high"
   },
   "keywords": [],
   "author": "",
