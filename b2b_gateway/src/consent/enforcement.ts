@@ -2,7 +2,7 @@ import type pg from 'pg'
 import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
-import { getCustomer, isUuid, type ApiActor } from '../customers/customers.js'
+import { getCustomer, isUuid, auditActor, type ApiActor } from '../customers/customers.js'
 import { CONSENT_COLUMNS, toConsent, type Consent } from './consents.js'
 import { PURPOSES, type DataScope, type Purpose } from './vocabulary.js'
 
@@ -97,7 +97,7 @@ export async function auditDataAccess(
   client: pg.PoolClient, ctx: TenantContext, grant: ConsentGrant, actor: ApiActor, what: { endpoint: string }
 ): Promise<void> {
   await appendAuditEvent(client, ctx.orgId, {
-    action: 'data.accessed', actorType: 'api_key', actorId: actor.apiKeyId, apiKeyId: actor.apiKeyId,
+    action: 'data.accessed', ...auditActor(actor),
     environment: ctx.environment, resourceType: 'end_customer', resourceId: grant.consent.customerId,
     consentId: grant.consent.id, requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
     metadata: { endpoint: what.endpoint, purpose: grant.consent.purpose, scopes: grant.allowedScopes },

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { applyV1Pipeline } from './pipeline.js'
 import { envPrefix } from '../auth/apiKeyFormat.js'
 import { registerCustomerRoutes } from './customers.js'
+import { registerSandboxRoutes } from './sandbox.js'
 
 // The versioned institution API. Every route registered inside this plugin runs the full
 // pipeline (authentication, allowlist, org status, signing, scope, rate limit, idempotency).
@@ -28,4 +29,5 @@ export async function v1Routes(app: FastifyInstance): Promise<void> {
   })
 
   registerCustomerRoutes(app)
+  registerSandboxRoutes(app)
 }

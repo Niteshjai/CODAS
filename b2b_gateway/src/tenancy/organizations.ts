@@ -25,8 +25,9 @@ function orgLevel(orgId: string): TenantContext {
 
 export async function createOrganization(
   input: { legalName: string; displayName?: string; orgType: OrgType; ownerEmail: string },
-  actor: Actor
-): Promise<{ orgId: string; ownerMemberId: string }> {
+  actor: Actor,
+  opts: { seedSandbox?: boolean; log?: { warn: (o: object, m: string) => void } } = {}
+): Promise<{ orgId: string; ownerMemberId: string; sandboxSeeded: boolean }> {
   const legalName = input.legalName.trim().replace(/\s+/g, ' ')
   if (legalName.length < 2 || legalName.length > 200) throw new ApiError(400, 'VALIDATION_ERROR', 'Legal name must be 2–200 characters')
   if (!ORG_TYPES.includes(input.orgType)) throw new ApiError(400, 'VALIDATION_ERROR', 'Unknown organisation type')
@@ -35,7 +36,7 @@ export async function createOrganization(
 
   // The new org's id is set as the tenant before the insert, so sign-up itself runs under RLS
   const orgId = randomUUID()
-  return withTenant(orgLevel(orgId), async client => {
+  const created = await withTenant(orgLevel(orgId), async client => {
     await client.query(
       `INSERT INTO b2b.organizations (id, legal_name, display_name, org_type) VALUES ($1, $2, $3, $4)`,
       [orgId, legalName, input.displayName?.trim() || null, input.orgType]
@@ -50,6 +51,20 @@ export async function createOrganization(
     await appendAuditEvent(client, orgId, { ...base, action: 'member.invited', resourceType: 'org_member', resourceId: ownerMemberId, metadata: { role: 'owner' } })
     return { orgId, ownerMemberId }
   })
+
+  // Every new organisation gets a ready-to-use sandbox (synthetic personas). A failure here does
+  // not undo the signup: `npm run org -- seed-sandbox <orgId>` or POST /v1/sandbox/reset retries.
+  let sandboxSeeded = false
+  if (opts.seedSandbox !== false) {
+    try {
+      const { seedSandbox } = await import('../sandbox/seed.js')
+      await seedSandbox(orgId)
+      sandboxSeeded = true
+    } catch (err) {
+      opts.log?.warn({ err: (err as Error).message }, 'sandbox seeding failed')
+    }
+  }
+  return { ...created, sandboxSeeded }
 }
 
 export async function getOrganization(orgId: string) {

@@ -12,7 +12,14 @@ import { tenantRows, type TenantContext } from '../tenancy/context.js'
 // to the org and environment, and anything that looks like a personal identifier (Aadhaar, PAN,
 // mobile, email, account number) is refused, so no raw identifier is ever stored.
 
-export interface ApiActor { apiKeyId: string; requestId?: string; sourceIp?: string | null }
+/** Who acts: an institution's API key, or (apiKeyId null) an AssetMap system job such as sandbox seeding. */
+export interface ApiActor { apiKeyId: string | null; systemId?: string; requestId?: string; sourceIp?: string | null }
+
+export function auditActor(a: ApiActor): { actorType: 'api_key' | 'system'; actorId: string; apiKeyId: string | null } {
+  return a.apiKeyId
+    ? { actorType: 'api_key', actorId: a.apiKeyId, apiKeyId: a.apiKeyId }
+    : { actorType: 'system', actorId: a.systemId ?? 'system', apiKeyId: null }
+}
 
 export interface Customer {
   id: string
@@ -66,7 +73,7 @@ export async function createCustomer(
 
   if (inserted[0]) {
     await appendAuditEvent(client, ctx.orgId, {
-      action: 'customer.created', actorType: 'api_key', actorId: actor.apiKeyId, apiKeyId: actor.apiKeyId,
+      action: 'customer.created', ...auditActor(actor),
       environment: ctx.environment, resourceType: 'end_customer', resourceId: inserted[0].id as string,
       requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
       metadata: { externalRef: refHash !== null },
@@ -77,6 +84,14 @@ export async function createCustomer(
     `SELECT * FROM b2b.end_customers WHERE org_id = $1 AND environment = $2 AND external_ref_hash = $3`,
     [ctx.orgId, ctx.environment, refHash])
   return { customer: toCustomer(existing[0]), created: false }
+}
+
+/** The customer an institution reference points to, if any (no audit: nothing is created). */
+export async function findCustomerByExternalRef(client: pg.PoolClient, ctx: TenantContext, ref: string): Promise<Customer | null> {
+  const rows = await tenantRows(client, ctx,
+    `SELECT * FROM b2b.end_customers WHERE org_id = $1 AND environment = $2 AND external_ref_hash = $3 AND status = 'active'`,
+    [ctx.orgId, ctx.environment, externalRefHash(ctx, ref)])
+  return rows[0] ? toCustomer(rows[0]) : null
 }
 
 /** The customer, or 404 (also for another org's customer: RLS hides it). */

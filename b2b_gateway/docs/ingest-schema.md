@@ -51,7 +51,7 @@ request (split larger pushes).
 | `accounts[].transactions.items[]` | no | Needs the `transactions` scope. |
 | `…items[].txnId` | no | The bank's transaction id; makes de-duplication exact. |
 | `…items[].date` | yes | |
-| `…items[].amount` | yes | Positive with `type`, or signed (negative = debit) without it. |
+| `…items[].amount` | yes | Positive with `type`; without `type`, signed: negative is a debit, positive a credit. |
 | `…items[].type` | no | `credit`/`debit`, `CR`/`DR`, `C`/`D`, `deposit`/`withdrawal`. |
 | `…items[].mode` | no | UPI, NEFT, RTGS, IMPS, NACH, ACH, ECS, ATM, POS, cheque, cash, card, internal. Inferred from the narration if absent. |
 | `…items[].narration` | no | **Not stored.** Used once to categorise the transaction and to recognise recurring payments to the same party (digits are removed first; only a keyed hash is kept). |

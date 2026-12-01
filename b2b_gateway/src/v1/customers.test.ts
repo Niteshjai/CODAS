@@ -411,7 +411,7 @@ test('the mock Account Aggregator source feeds the same pipeline, and only in sa
   const pc = await consent('Pprod', pid)
   await assert.rejects(withTenant(P.ctx('production'), async cl => fetchAndIngest(cl, mockAccountAggregatorSource,
     { ctx: P.ctx('production'), customerId: pid, consent: await getConsent(cl, P.ctx('production'), pc.id) }, apiActor)),
-  (e: unknown) => e instanceof ApiError && e.code === 'SOURCE_NOT_AVAILABLE')
+  (e: unknown) => e instanceof ApiError && e.code === 'MOCK_VENDOR_IN_PRODUCTION')
 })
 
 // Owner-role access for simulating time; RLS is forced, so set the tenant like any other query

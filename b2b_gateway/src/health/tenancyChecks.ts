@@ -95,8 +95,46 @@ export function apiKeyStoreCheck(): HealthCheck {
   }
 }
 
+/**
+ * The tenant role reaches nothing outside schema b2b: no consumer-app table (users, AA data,
+ * canonical_assets, land records, ...) and no role it could switch to. This is what guarantees
+ * that institution keys, sandbox ones above all, never touch AssetMap's own customers' data.
+ */
+export function tenantRoleConfinedCheck(): HealthCheck {
+  return {
+    name: 'tenant_role_confined',
+    critical: true,
+    description: 'The tenant role has no privileges outside schema b2b (except reading the migration tracker) and no role memberships',
+    run: async () => {
+      const who = await tenantPool().query(`SELECT current_user AS role, rolsuper FROM pg_roles WHERE rolname = current_user`)
+      if (who.rows[0].rolsuper) return { status: 'warn', detail: `tenant connection is the superuser "${who.rows[0].role}": confinement cannot apply` }
+      const r = await tenantPool().query(`
+        SELECT n.nspname || '.' || c.relname AS t
+          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE c.relkind IN ('r', 'v', 'm', 'p', 'f')
+           AND n.nspname NOT IN ('b2b', 'pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'
+           AND (has_any_column_privilege(current_user, c.oid, 'INSERT') OR has_any_column_privilege(current_user, c.oid, 'UPDATE')
+             OR has_table_privilege(current_user, c.oid, 'DELETE') OR has_table_privilege(current_user, c.oid, 'TRUNCATE')
+             -- Read access is allowed only to the migration tracker (file names; db/roles/001 grants it)
+             OR (has_any_column_privilege(current_user, c.oid, 'SELECT') AND (n.nspname, c.relname) <> ('public', '_migrations_tracker')))
+         ORDER BY 1 LIMIT 10`)
+      const m = await tenantPool().query(`
+        SELECT r.rolname FROM pg_auth_members am JOIN pg_roles r ON r.oid = am.roleid
+         WHERE am.member = (SELECT oid FROM pg_roles WHERE rolname = current_user)`)
+      const problems = [
+        ...r.rows.map(x => `can access ${x.t}`),
+        ...m.rows.map(x => `member of role ${x.rolname}`),
+      ]
+      return problems.length
+        ? { status: 'fail', detail: problems.join('; ') }
+        : { status: 'pass', detail: `role "${who.rows[0].role}" confined to schema b2b` }
+    },
+  }
+}
+
 export function registerTenancyChecks(opts: { includePlatformChecks: boolean }): void {
   registerHealthCheck(tenantDbRoleCheck())
+  registerHealthCheck(tenantRoleConfinedCheck())
   registerHealthCheck(rlsCoverageCheck())
   registerHealthCheck(apiKeyStoreCheck())
   if (opts.includePlatformChecks) registerHealthCheck(auditChainCheck())

@@ -37,12 +37,13 @@ test('dates: ISO, day-first numeric, month names, two-digit years; impossible da
   assert.equal(code(() => assertDateInRange('1989-12-31', { notBefore: '1990-01-01' })), 'DATE_OUT_OF_RANGE')
 })
 
-test('direction from type codes, or from a signed amount only', () => {
+test('direction from type codes, or from the sign when there is no type', () => {
   assert.equal(parseDirection('CR', false), 'credit')
   assert.equal(parseDirection('Dr.', false), 'debit')
   assert.equal(parseDirection('withdrawal', false), 'debit')
   assert.equal(parseDirection(undefined, true), 'debit')
-  assert.equal(code(() => parseDirection(undefined, false)), 'INVALID_DIRECTION')
+  assert.equal(parseDirection(undefined, false), 'credit')
+  assert.equal(parseDirection('  ', true), 'debit')
   assert.equal(code(() => parseDirection('X', false)), 'INVALID_DIRECTION')
 })
 
@@ -57,6 +58,13 @@ test('classification from narration and mode', () => {
   assert.equal(c('debit', 'LIC PREMIUM 998877'), 'insurance_premium')
   assert.equal(c('debit', 'IMPS/P2A/ramesh kumar'), 'transfer_out')
   assert.equal(c('credit', 'SOMETHING ODD'), 'other_income')
+  assert.equal(c('credit', 'BY TRANSFER-NEFT*PENSION NOV CPAO--'), 'pension')
+  assert.equal(c('credit', 'SWIFT/INWARD REMITTANCE DESERTLINK/123'), 'remittance')
+  assert.equal(c('credit', 'BY CLG PM KISAN DBT'), 'government_benefit')
+  assert.equal(c('credit', 'RTGS/APMC LASALGAON/99'), 'agri_produce_sale')
+  assert.equal(c('debit', 'ACH RTN CHRGS ZENITH PERSONAL LOAN'), 'fees_charges')
+  assert.equal(c('debit', 'SIP BLUEHILL AMC MUTUAL FUND'), 'investment')
+  assert.equal(c('debit', 'MMT/IMPS/412345678901/RAVI SHARMA/KONK'), 'transfer_out')
   assert.equal(parseMode('Cheque', ''), 'cheque')
   assert.equal(parseMode(undefined, 'NEFT CR XYZ'), 'neft')
 })

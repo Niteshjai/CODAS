@@ -80,10 +80,9 @@ export function assertDateInRange(date: string, opts: { notBefore?: string; maxF
 export type Direction = 'credit' | 'debit'
 
 export function parseDirection(type: unknown, amountNegative: boolean): Direction {
-  if (type === undefined || type === null || type === '') {
-    // No explicit type: a signed amount is the only safe signal
-    if (amountNegative) return 'debit'
-    throw new ItemRejected('INVALID_DIRECTION')
+  if (type === undefined || type === null || String(type).trim() === '') {
+    // No type column: the amount is signed (statements with one signed amount column)
+    return amountNegative ? 'debit' : 'credit'
   }
   const t = String(type).trim().toLowerCase().replace(/\.$/, '')
   if (['credit', 'cr', 'c', 'deposit', 'in'].includes(t)) return 'credit'
@@ -116,6 +115,10 @@ export function parseMode(mode: unknown, narration: string): Mode | null {
 // First matching rule wins. Patterns run on the upper-cased narration.
 const CREDIT_RULES: [string, RegExp][] = [
   ['salary', /\b(SALARY|SAL|PAYROLL|SALARY CREDIT|SAL CR)\b/],
+  ['pension', /\b(PENSION|PENSN|PENS)\b/],
+  ['remittance', /\b(INWARD REMITTANCE|INWARD REMIT|SWIFT|IRM|FOREIGN INWARD)\b/],
+  ['government_benefit', /\b(PM KISAN|PMKISAN|DBT|SUBSIDY)\b/],
+  ['agri_produce_sale', /\b(APMC|MANDI|CROP SALE)\b/],
   ['interest', /\b(INT\.?\s?PD|INTEREST|INT CR|SB INT|INT\.CREDIT|FD INT)\b/],
   ['dividend', /\b(DIV|DIVIDEND|ACH C-? ?DIV)\b/],
   ['rental_income', /\bRENT(AL)?\b/],
@@ -126,6 +129,8 @@ const CREDIT_RULES: [string, RegExp][] = [
   ['business_income', /\b(SETTLEMENT|SETTL|PAYOUT|MERCHANT|RAZORPAY|PAYU|CCAVENUE)\b/],
 ]
 const DEBIT_RULES: [string, RegExp][] = [
+  // Before EMI: a bounced-mandate charge mentions the loan but is a fee
+  ['fees_charges', /\b(CHARGES|CHGS|CHRG|CHRGS|FEE|FEES|PENALTY|SMS ALERT|MIN BAL|RTN|BOUNCE)\b/],
   ['emi', /\b(EMI|LOAN|HOME LOAN|HL EMI|PL EMI|LN REPAY|REPAYMENT)\b/],
   ['rent', /\bRENT\b/],
   ['insurance_premium', /\b(LIC|PREMIUM|INSURANCE|POLICY|PRUDENTIAL|HDFC LIFE|SBI LIFE|BAJAJ ALLIANZ|STAR HEALTH)\b/],
@@ -133,11 +138,10 @@ const DEBIT_RULES: [string, RegExp][] = [
   ['credit_card_payment', /\b(CREDIT CARD|CC PAYMENT|CC PAY|CARD PAYMENT|CARDS PAYMENT|AUTOPAY CC)\b/],
   ['cash_withdrawal', /\b(ATM|NWD|ATW|CASH WDL|CASH WITHDRAWAL|SELF)\b/],
   ['tax', /\b(GST|TDS|INCOME TAX|ADVANCE TAX|CBDT|OLTAS|CHALLAN)\b/],
-  ['fees_charges', /\b(CHARGES|CHGS|CHRG|FEE|FEES|PENALTY|SMS ALERT|AMC|MIN BAL)\b/],
   ['utilities', /\b(ELECTRICITY|BESCOM|MSEDCL|TATA POWER|ADANI ELEC|TNEB|BSES|WATER|GAS|BROADBAND|AIRTEL|JIO|VODAFONE|BSNL|DTH|TATA PLAY|BILLDESK|BBPS)\b/],
   ['food', /\b(SWIGGY|ZOMATO|RESTAURANT|CAFE|DOMINOS|MCDONALDS)\b/],
   ['shopping', /\b(AMAZON|FLIPKART|MYNTRA|AJIO|NYKAA|BIGBASKET|BLINKIT|ZEPTO|DMART)\b/],
-  ['travel', /\b(IRCTC|UBER|OLA|RAPIDO|MAKEMYTRIP|MMT|INDIGO|AIR INDIA|FUEL|PETROL|HPCL|BPCL|IOCL|FASTAG)\b/],
+  ['travel', /\b(IRCTC|UBER|OLA|RAPIDO|MAKEMYTRIP|INDIGO|AIR INDIA|FUEL|PETROL|HPCL|BPCL|IOCL|FASTAG)\b/],
 ]
 
 export function classify(direction: Direction, mode: Mode | null, narration: string): string {

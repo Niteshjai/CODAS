@@ -35,10 +35,11 @@ after(async () => {
   await closeSharedConnections()
 })
 
-export async function createTestOrg(label: string, opts: { status?: 'pending_review' | 'active' | 'suspended'; production?: boolean; orgType?: OrgType } = {}): Promise<TestOrg> {
+export async function createTestOrg(label: string, opts: { status?: 'pending_review' | 'active' | 'suspended'; production?: boolean; orgType?: OrgType; seedSandbox?: boolean } = {}): Promise<TestOrg> {
   const { orgId, ownerMemberId } = await createOrganization(
     { legalName: `${label} Test Org ${randomBytes(3).toString('hex')}`, orgType: opts.orgType ?? 'nbfc', ownerEmail: `owner-${randomBytes(4).toString('hex')}@example.test` },
-    { type: 'system', id: 'test-suite' }
+    { type: 'system', id: 'test-suite' },
+    { seedSandbox: opts.seedSandbox ?? false }
   )
   created.push(orgId)
   if (opts.status && opts.status !== 'pending_review') {

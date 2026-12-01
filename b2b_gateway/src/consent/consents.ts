@@ -3,7 +3,7 @@ import { ApiError } from '../http/errors.js'
 import { findPii } from '../privacy/piiGuard.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
-import { getCustomer, isUuid, type ApiActor } from '../customers/customers.js'
+import { getCustomer, isUuid, auditActor, type ApiActor } from '../customers/customers.js'
 import {
   PURPOSES, DATA_SCOPES, COLLECTED_BY, REVOCATION_REASONS,
   type Purpose, type DataScope, type CollectedBy, type RevocationReason,
@@ -146,7 +146,7 @@ export async function recordConsent(
     [ctx.orgId, ctx.environment, customerId, v.purpose, v.dataScopes, v.grantedAt, v.expiresAt, v.collectedBy, v.evidenceRef, v.artifactId, actor.apiKeyId])
   const consent = toConsent(rows[0])
   await appendAuditEvent(client, ctx.orgId, {
-    action: 'consent.recorded', actorType: 'api_key', actorId: actor.apiKeyId, apiKeyId: actor.apiKeyId,
+    action: 'consent.recorded', ...auditActor(actor),
     environment: ctx.environment, resourceType: 'end_customer', resourceId: customerId, consentId: consent.id,
     requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
     metadata: { purpose: v.purpose, dataScopes: v.dataScopes, collectedBy: v.collectedBy, expiresAt: consent.expiresAt, artifactId: v.artifactId !== null },
@@ -196,7 +196,7 @@ export async function revokeConsent(
     VALUES ($1, $2, $3, 'consent_revoked', $4) RETURNING id, org_id, environment`,
     [ctx.orgId, ctx.environment, consent.customerId, consent.id])
   await appendAuditEvent(client, ctx.orgId, {
-    action: 'consent.revoked', actorType: 'api_key', actorId: actor.apiKeyId, apiKeyId: actor.apiKeyId,
+    action: 'consent.revoked', ...auditActor(actor),
     environment: ctx.environment, resourceType: 'end_customer', resourceId: consent.customerId, consentId: consent.id,
     requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
     metadata: { reason: r, deletionRequestId: del[0].id },

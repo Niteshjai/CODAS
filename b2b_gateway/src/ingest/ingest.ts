@@ -3,7 +3,7 @@ import type pg from 'pg'
 import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
-import { getCustomer, type ApiActor } from '../customers/customers.js'
+import { getCustomer, auditActor, type ApiActor } from '../customers/customers.js'
 import { getConsent } from '../consent/consents.js'
 import { requireConsent } from '../consent/enforcement.js'
 import { ALL_ASSET_TYPES, DATA_SCOPES, scopeOfAssetType, type DataScope } from '../consent/vocabulary.js'
@@ -292,7 +292,7 @@ export async function ingestCustomerData(
      WHERE id = $1`, [batchId, counts.accReceived, counts.accStored, counts.txReceived, counts.txStored, counts.txDup, counts.accRejected + counts.txRejected])
 
   await appendAuditEvent(client, ctx.orgId, {
-    action: 'data.ingested', actorType: 'api_key', actorId: actor.apiKeyId, apiKeyId: actor.apiKeyId,
+    action: 'data.ingested', ...auditActor(actor),
     environment: ctx.environment, resourceType: 'end_customer', resourceId: customerId, consentId: grant.consent.id,
     requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
     metadata: {

@@ -4,6 +4,7 @@ import { ApiError } from '../http/errors.js'
 import type { TenantContext } from '../tenancy/context.js'
 import type { ApiActor } from '../customers/customers.js'
 import type { Consent } from '../consent/consents.js'
+import { beginVendorCall } from '../sandbox/vendorGuard.js'
 import { ingestCustomerData, INGEST_FORMAT, type IngestPayload, type IngestSummary } from './ingest.js'
 
 // Where customer data comes from.
@@ -25,9 +26,8 @@ export interface FetchRequest {
 }
 
 export interface FinancialDataSource {
+  /** Must be registered in b2b.vendors; the registry says whether it is a mock. */
   readonly name: string
-  /** Mocks are sandbox-only (refused in production). Real sources must in turn be refused in sandbox (Phase 4). */
-  readonly sandboxOnly: boolean
   fetch(req: FetchRequest): Promise<IngestPayload>
 }
 
@@ -44,8 +44,7 @@ export function fromReBitFi(_document: unknown): IngestPayload {
  * tests and the sandbox; it makes no network calls.
  */
 export const mockAccountAggregatorSource: FinancialDataSource = {
-  name: 'mock_account_aggregator',
-  sandboxOnly: true,
+  name: 'mock_account_aggregator',          // registered as a mock in b2b.vendors (migration 048)
   async fetch({ customerId, consent }) {
     const seed = createHash('sha256').update(customerId).digest()
     const n = (i: number, mod: number) => seed[i % seed.length] % mod
@@ -76,9 +75,8 @@ export const mockAccountAggregatorSource: FinancialDataSource = {
 export async function fetchAndIngest(
   client: pg.PoolClient, source: FinancialDataSource, req: FetchRequest, actor: ApiActor
 ): Promise<IngestSummary> {
-  if (req.ctx.environment === 'production' && source.sandboxOnly) {
-    throw new ApiError(409, 'SOURCE_NOT_AVAILABLE', `${source.name} is a sandbox-only source`)
-  }
+  // Write-ahead vendor ledger: refuses a real vendor in sandbox and a mock in production
+  await beginVendorCall(client, req.ctx, source.name, 'fi.fetch', { requestId: actor.requestId })
   const payload = await source.fetch(req)
   return ingestCustomerData(client, req.ctx, req.customerId, payload, actor, undefined)
 }

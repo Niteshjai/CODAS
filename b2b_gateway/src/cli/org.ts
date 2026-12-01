@@ -13,6 +13,7 @@
 //   npm run org -- revoke-key <orgId> <keyId> --env ... --operator <you> [--reason "..."]
 //   npm run org -- rotate-key <orgId> <keyId> --env ... --operator <you> [--overlap-hours 24]
 //   npm run org -- set-limits <orgId> --env ... --operator <you> [--per-key 600] [--per-org 1200] [--daily 100000]
+//   npm run org -- seed-sandbox <orgId> [--as-of 2026-11-30]     (re)generate the synthetic sandbox personas
 //
 // --operator identifies the AssetMap staff member in the audit log (a staff ID or username,
 // not a personal email address).
@@ -59,6 +60,7 @@ async function main(): Promise<void> {
         { type: 'platform_operator', id: need('operator') }
       )
       console.log(`Created organisation ${r.orgId} (pending review, sandbox enabled). Owner member ${r.ownerMemberId} invited.`)
+      console.log(r.sandboxSeeded ? 'Sandbox seeded with synthetic personas.' : 'Sandbox NOT seeded: run seed-sandbox for this org.')
       return
     }
     case 'show': {
@@ -117,8 +119,15 @@ async function main(): Promise<void> {
       await setRateLimitPolicy(positional[0], env(), { perKeyPerMinute: num('per-key'), perOrgPerMinute: num('per-org'), dailyQuota: num('daily') }, { operator: need('operator') })
       console.log('Limits updated.')
       return
+    case 'seed-sandbox': {
+      const { seedSandbox } = await import('../sandbox/seed.js')
+      const r = await seedSandbox(positional[0], { asOf: flags['as-of'] || undefined })
+      console.log(`Sandbox of ${positional[0]} seeded as of ${r.asOf} (${r.seedVersion}):`)
+      for (const c of r.customers) console.log(`  ${c.personaId.padEnd(30)} ${c.customerId}${c.ingested ? `  ${c.ingested.accounts} accounts, ${c.ingested.transactions} transactions` : ''}`)
+      return
+    }
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }
