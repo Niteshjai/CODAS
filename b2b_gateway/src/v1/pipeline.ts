@@ -32,6 +32,12 @@ declare module 'fastify' {
   }
   interface FastifyContextConfig {
     scopes?: Scope[]
+    /** Serve without authentication. Only for the OpenAPI document. */
+    public?: boolean
+    /** Marks a /v1 route deprecated: Deprecation, Sunset and Link headers on every response. */
+    deprecated?: { since: string; sunset: string; link: string }
+    /** OpenAPI overrides for responses that are not JSON (e.g. a PDF). */
+    openapiResponses?: Record<string, unknown>
   }
 }
 
@@ -75,6 +81,7 @@ export function applyV1Pipeline(app: FastifyInstance): void {
   })
 
   app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {
+    if (req.routeOptions.config?.public) return
     let record: ApiKeyRecord | undefined
     try {
       const principal = await authenticate(req)
@@ -126,6 +133,13 @@ export function applyV1Pipeline(app: FastifyInstance): void {
   })
 
   app.addHook('onSend', async (req, reply, payload) => {
+    const dep = req.routeOptions.config?.deprecated
+    if (dep) {
+      // RFC 9745 (Deprecation: @<unix seconds>), RFC 8594 (Sunset: HTTP-date), and a link to the migration notes
+      reply.header('Deprecation', `@${Math.floor(Date.parse(dep.since) / 1000)}`)
+        .header('Sunset', new Date(dep.sunset).toUTCString())
+        .header('Link', `<${dep.link}>; rel="deprecation"`)
+    }
     if (req.idempotency) await finishIdempotent(req, reply, payload)
     return payload
   })

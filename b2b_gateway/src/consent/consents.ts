@@ -3,6 +3,7 @@ import { ApiError } from '../http/errors.js'
 import { findPii } from '../privacy/piiGuard.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
+import { decodeCursor, toPage, type Page } from '../http/pagination.js'
 import { getCustomer, isUuid, auditActor, type ApiActor } from '../customers/customers.js'
 import {
   PURPOSES, DATA_SCOPES, COLLECTED_BY, REVOCATION_REASONS,
@@ -164,12 +165,17 @@ export async function getConsent(client: pg.PoolClient, ctx: TenantContext, cons
   return toConsent(rows[0])
 }
 
-export async function listConsents(client: pg.PoolClient, ctx: TenantContext, customerId: string): Promise<Consent[]> {
+/** A customer's consents, newest first, keyset-paginated. */
+export async function listConsents(client: pg.PoolClient, ctx: TenantContext, customerId: string, opts: { limit: number; cursor?: string }): Promise<Page<Consent>> {
   await getCustomer(client, ctx, customerId)
-  const rows = await tenantRows(client, ctx,
-    `SELECT ${CONSENT_COLUMNS} FROM b2b.consent_records WHERE customer_id = $1 AND org_id = $2 AND environment = $3 ORDER BY recorded_at DESC LIMIT 500`,
-    [customerId, ctx.orgId, ctx.environment])
-  return rows.map(toConsent)
+  const after = decodeCursor('consents', opts.cursor, 2)
+  const rows = await tenantRows(client, ctx, `
+    SELECT ${CONSENT_COLUMNS}, recorded_at::text AS recorded_key FROM b2b.consent_records
+     WHERE customer_id = $1 AND org_id = $2 AND environment = $3
+       AND ($4::timestamptz IS NULL OR (recorded_at, id) < ($4::timestamptz, $5::uuid))
+     ORDER BY recorded_at DESC, id DESC
+     LIMIT $6`, [customerId, ctx.orgId, ctx.environment, after?.[0] ?? null, after?.[1] ?? null, opts.limit + 1])
+  return toPage('consents', rows, opts.limit, r => [r.recorded_key as string, r.id as string], toConsent)
 }
 
 /**

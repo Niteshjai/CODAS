@@ -32,6 +32,8 @@ export interface ConsentRequirement {
   /** The data scopes this endpoint serves; at least one must be consented. */
   scopes: readonly DataScope[]
   consentId?: string
+  /** Scopes the consent must cover, all of them (e.g. transactions for cashflow). */
+  mustCover?: readonly DataScope[]
   /** Lock the consent row against a concurrent revocation (writes). */
   lock?: boolean
 }
@@ -77,6 +79,14 @@ export async function requireConsent(
 
   // The consent covering the most of what this endpoint serves; then the one lasting longest
   const cover = (r: Record<string, unknown>) => req.scopes.filter(s => (r.data_scopes as string[]).includes(s))
+  if (req.mustCover?.length) {
+    const covering = usable.filter(r => req.mustCover!.every(s => (r.data_scopes as string[]).includes(s)))
+    if (!covering.length) {
+      throw new ApiError(403, 'CONSENT_REQUIRED', `The customer's consent for ${purpose} does not cover ${req.mustCover.join(', ')}, which this endpoint needs`,
+        { ...required, requiredScopes: [...req.mustCover], reason: 'scope_not_covered', consentedScopes: usable[0].data_scopes })
+    }
+    usable.splice(0, usable.length, ...covering)
+  }
   usable.sort((a, b) => cover(b).length - cover(a).length ||
     new Date(b.expires_at as string).getTime() - new Date(a.expires_at as string).getTime())
   const best = usable[0]

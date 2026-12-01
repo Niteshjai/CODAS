@@ -93,3 +93,22 @@ export async function checkRateLimit(ctx: TenantContext, keyId: string, now = Da
   if (orgCount > policy.perOrgPerMinute) return { ...decision, allowed: false, exceeded: 'org', retryAfterSeconds: resetSeconds }
   return decision
 }
+
+/** Current counters without counting a request (for GET /v1/usage). Null if Redis is unavailable. */
+export async function peekUsage(ctx: TenantContext, keyId: string, now = Date.now()): Promise<{
+  policy: RateLimitPolicy; keyThisMinute: number; orgThisMinute: number; orgToday: number; minuteResetSeconds: number; dayResetSeconds: number; day: string
+} | null> {
+  const policy = await rateLimitPolicy(ctx)
+  const minute = Math.floor(now / 60_000)
+  const istNow = now + IST_OFFSET_MS
+  const day = new Date(istNow).toISOString().slice(0, 10)
+  const counts = await withRedisDeadline(() => redis.mget(
+    `b2b:rl:k:${keyId}:${minute}`, `b2b:rl:o:${ctx.orgId}:${ctx.environment}:${minute}`, `b2b:q:o:${ctx.orgId}:${ctx.environment}:${day}`))
+  if (!counts) return null
+  const [k, o, d] = counts.map(c => Number(c ?? 0))
+  return {
+    policy, keyThisMinute: k, orgThisMinute: o, orgToday: d, day,
+    minuteResetSeconds: 60 - Math.floor((now % 60_000) / 1000),
+    dayResetSeconds: Math.ceil((86_400_000 - (istNow % 86_400_000)) / 1000),
+  }
+}
