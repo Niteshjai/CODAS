@@ -4,6 +4,8 @@ import { pool } from './db/connection.js'
 import { webhookWorker } from './b2b/webhooks/webhookWorker.js'
 import { webhookQueue } from './b2b/webhooks/webhookManager.js'
 import { startDeletionWorker } from './consent/deletion.js'
+import { startPackWorker } from './packs/jobs.js'
+import './packs/results.js'
 
 const jwtSecret = process.env.JWT_SECRET
 if (!jwtSecret) {
@@ -39,6 +41,12 @@ const deletionWorker = await startDeletionWorker({
   info: (m) => app.log.info(m),
   error: (o, m) => app.log.error(o, m),
 })
+// Lending assessments and estate reports, claimed fairly across organisations
+const packWorker = startPackWorker({
+  info: (m) => app.log.info(m),
+  warn: (o, m) => app.log.warn(o, m),
+  error: (o, m) => app.log.error(o, m),
+})
 
 // Graceful shutdown: /health turns 503 first, then stop taking requests, let in-flight webhook
 // deliveries finish (otherwise they stall and are re-sent to the partner), then close connections
@@ -52,6 +60,7 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     await app.close().catch(() => {})
     await webhookWorker.close().catch(() => {})
     await deletionWorker.close().catch(() => {})
+    await packWorker.close().catch(() => {})
     await webhookQueue.close().catch(() => {})
     await pool.end().catch(() => {})
     process.exit(0)

@@ -31,6 +31,12 @@ First version of the institution API.
 - Data in: `POST /v1/customers/{id}/data` (`assetmap.ingest.v1`).
 - Customer data (consent-gated, purpose required): `GET /v1/customers/{id}/assets`,
   `/networth`, `/cashflow`, `/insurance-gaps` (methodology `insurance-gaps` 1.0.0).
+- Lending decision support (model `lending-support` 1.0.0): `POST /v1/customers/{id}/assessments`
+  (async), `GET /v1/assessments/{id}`, `GET /v1/customers/{id}/assessments`,
+  `POST /v1/assessments/{id}/feedback`.
+- Estate reports (methodology `estate-report` 1.0.0): `POST /v1/customers/{id}/estate-reports`
+  (async), `GET /v1/estate-reports/{id}` (JSON or PDF), `POST /v1/estate-reports/{id}/feedback`.
+- Wealth summary (methodology `wealth-summary` 1.0.0): `GET /v1/customers/{id}/wealth`.
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

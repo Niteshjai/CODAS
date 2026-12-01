@@ -5,6 +5,7 @@ import { registerCustomerRoutes } from './customers.js'
 import { registerSandboxRoutes } from './sandbox.js'
 import { registerDataRoutes } from './data.js'
 import { registerUsageRoutes } from './usage.js'
+import { registerPackRoutes } from './packs.js'
 import { captureRoutes, registerOpenApiRoute } from './openapi.js'
 import { successOf } from './schemas.js'
 import { SCOPES } from '../auth/apiKeyFormat.js'
@@ -51,6 +52,7 @@ export async function v1Routes(app: FastifyInstance): Promise<void> {
 
   registerCustomerRoutes(app)
   registerDataRoutes(app)
+  registerPackRoutes(app)
   registerUsageRoutes(app)
   registerSandboxRoutes(app)
   registerOpenApiRoute(app, routes)

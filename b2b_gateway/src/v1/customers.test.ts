@@ -294,7 +294,7 @@ test('revocation stops access on the next request and deletes data no other cons
 
   const result = await withTenant(A.ctx(), cl => processDeletionRequest(cl, A.ctx(), rv.json().data.deletion.requestId))
   assert.deepEqual(result!.deletedScopes, ['accounts', 'insurance', 'liabilities', 'property', 'transactions'])
-  assert.deepEqual(result!.counts, { accounts: 1, transactions: 3 })
+  assert.deepEqual(result!.counts, { accounts: 1, transactions: 3, assessments: 0, estateReports: 0 })
   assert.equal(await withTenant(A.ctx(), cl => processDeletionRequest(cl, A.ctx(), rv.json().data.deletion.requestId)), null, 'idempotent')
 
   // Investments are still covered by the wealth consent and remain

@@ -13,6 +13,7 @@ import { setRateLimitPolicy } from '../tenancy/platformOps.js'
 import { SCOPES } from '../auth/apiKeyFormat.js'
 import { applyV1Pipeline } from './pipeline.js'
 import { buildOpenApi } from './openapi.js'
+import { runNextJob } from '../packs/jobs.js'
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => void
 const app: FastifyInstance = await testApp()
@@ -77,7 +78,7 @@ test('the OpenAPI document is complete and well-formed', () => {
   assert.equal(spec.openapi, '3.1.0')
   assert.match(spec.info.version, /^1\.\d+\.\d+$/)
   const ops = Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods as object).map(([m, op]) => ({ path, method: m, op: op as any })))
-  assert.equal(ops.length, 17, `${ops.length} operations`)
+  assert.equal(ops.length, 25, `${ops.length} operations`)
   const opIds = ops.map(o => o.op.operationId)
   assert.equal(new Set(opIds).size, opIds.length, 'operationIds are unique')
   for (const { path, method, op } of ops) {
@@ -232,6 +233,27 @@ test('responses never carry internal hashes or raw identifiers', async () => {
     }
     assert.ok(!/\d{9,}/.test(body.replace(/[0-9a-f]{8}-[0-9a-f-]{27}|"ref":"[0-9a-f]{16}"/g, '')), `${url} contains a long digit run`)
   }
+})
+
+test('contract: lending, estate and wealth packs', async () => {
+  const drain = async () => { while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* run every ready job */ } }
+  const salaried = ids.salaried_it_bengaluru
+  const req = conforms(await call('POST', `/customers/${salaried}/assessments`, { loan: { amount: 800000, tenureMonths: 48 } }), 'POST', '/v1/customers/{customerId}/assessments')
+  conforms(await call('GET', `/assessments/${req.data.id}`), 'GET', '/v1/assessments/{assessmentId}')
+  await drain()
+  const done = conforms(await call('GET', `/assessments/${req.data.id}`), 'GET', '/v1/assessments/{assessmentId}')
+  assert.equal(done.data.status, 'completed')
+  conforms(await call('GET', `/customers/${salaried}/assessments`), 'GET', '/v1/customers/{customerId}/assessments')
+  conforms(await call('POST', `/assessments/${req.data.id}/feedback`, { kind: 'dispute', reasonCode: 'data_outdated' }), 'POST', '/v1/assessments/{assessmentId}/feedback')
+  conforms(await call('POST', `/customers/${ids.demo_no_consent}/assessments`, {}), 'POST', '/v1/customers/{customerId}/assessments')
+
+  const er = conforms(await call('POST', `/customers/${ids.unclaimed_assets_kolkata}/estate-reports`, {}), 'POST', '/v1/customers/{customerId}/estate-reports')
+  conforms(await call('GET', `/estate-reports/${er.data.id}?format=pdf`), 'GET', '/v1/estate-reports/{reportId}')
+  await drain()
+  conforms(await call('GET', `/estate-reports/${er.data.id}`), 'GET', '/v1/estate-reports/{reportId}')
+  conforms(await call('GET', `/estate-reports/${er.data.id}?format=pdf`), 'GET', '/v1/estate-reports/{reportId}')
+  conforms(await call('POST', `/estate-reports/${er.data.id}/feedback`, { kind: 'feedback', reasonCode: 'helpful' }), 'POST', '/v1/estate-reports/{reportId}/feedback')
+  conforms(await call('GET', `/customers/${ids.hni_gurugram}/wealth?purpose=wealth_advisory`), 'GET', '/v1/customers/{customerId}/wealth')
 })
 
 test('every documented operation was exercised by these contract tests', () => {

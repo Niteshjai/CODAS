@@ -6,8 +6,9 @@ import { ASSET_TYPES, type DataScope, type HoldingScope } from '../consent/vocab
 import { decodeCursor, pageLimit, paginationQuery, toPage } from '../http/pagination.js'
 import { todayIst } from '../ingest/normalise.js'
 import { computeNetWorth, type HoldingRow } from '../insights/networth.js'
-import { computeCashflow, type TxnRow } from '../insights/cashflow.js'
+import { computeCashflow } from '../insights/cashflow.js'
 import { computeInsuranceGaps, type GapHolding } from '../insights/insuranceGaps.js'
+import { loadHoldings, loadTransactions } from '../insights/load.js'
 import { actorOf } from './customers.js'
 import { ConsentUsed, DataFreshness, Holding, Pagination, ScopeCoverage, component, customerParams, purposeQuery, successOf } from './schemas.js'
 
@@ -16,7 +17,6 @@ import { ConsentUsed, DataFreshness, Holding, Pagination, ScopeCoverage, compone
 // audited with key and consent in the same transaction; responses carry data-freshness metadata.
 
 const HOLDING_SCOPES = Object.keys(ASSET_TYPES) as HoldingScope[]
-const MAX_ANALYSED_HOLDINGS = 5000
 
 interface Gate { scopes: readonly DataScope[]; mustCover?: readonly DataScope[]; endpoint: string }
 
@@ -40,15 +40,6 @@ async function lastUpdated(c: pg.PoolClient, ctx: TenantContext, customerId: str
   const r = await c.query(`SELECT max(received_at) AS at FROM b2b.ingest_batches WHERE customer_id = $1 AND org_id = $2 AND environment = $3`,
     [customerId, ctx.orgId, ctx.environment])
   return r.rows[0]?.at ? new Date(r.rows[0].at as string).toISOString() : null
-}
-
-async function loadHoldings(c: pg.PoolClient, ctx: TenantContext, customerId: string, scopes: string[]) {
-  return tenantRows(c, ctx, `
-    SELECT id, org_id, environment, data_scope, asset_type, institution_name, masked_ref, nominee_status, current_value,
-           value_source, valued_at::text AS valued_at, attributes
-      FROM b2b.customer_accounts
-     WHERE customer_id = $1 AND org_id = $2 AND environment = $3 AND data_scope = ANY($4::text[])
-     ORDER BY data_scope, asset_type, id LIMIT ${MAX_ANALYSED_HOLDINGS}`, [customerId, ctx.orgId, ctx.environment, scopes])
 }
 
 const purposeQs = (extra: Record<string, unknown> = {}) => ({ type: 'object', required: ['purpose'], properties: { ...purposeQuery, ...extra } })
@@ -296,14 +287,3 @@ export function registerDataRoutes(app: FastifyInstance): void {
     }
   }))
 }
-
-async function loadTransactions(c: pg.PoolClient, ctx: TenantContext, customerId: string, months: number): Promise<TxnRow[]> {
-  // Window: `months` months back from the latest transaction (computeCashflow trims precisely)
-  return (await tenantRows(c, ctx, `
-    SELECT booked_on::text AS booked_on, direction, amount, category, counterparty_hash, org_id, environment
-      FROM b2b.customer_transactions
-     WHERE customer_id = $1 AND org_id = $2 AND environment = $3
-       AND booked_on > (SELECT max(booked_on) FROM b2b.customer_transactions WHERE customer_id = $1) - make_interval(months => $4)
-     ORDER BY booked_on`, [customerId, ctx.orgId, ctx.environment, months + 1])) as unknown as TxnRow[]
-}
-

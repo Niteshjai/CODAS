@@ -9,6 +9,12 @@ import { z } from 'zod'
 // B2B_DATA_KEYS         field-encryption keyring: "k1:<64 hex>,k2:<64 hex>" (32-byte AES keys)
 // B2B_DATA_ACTIVE_KEY   key ID used for new ciphertexts (others are kept for decryption)
 // B2B_HASH_KEY          64 hex: HMAC key for lookup hashes and pseudonymous identifiers
+// B2B_LLM_ENABLED       "true" to write pack narratives with the LLM in production (default false:
+//                       deterministic text). Sandbox always uses the mock LLM.
+// B2B_ANTHROPIC_API_KEY Claude API key for those narratives (separate from the consumer app's key)
+// B2B_LLM_MODEL         model id (default claude-opus-5-5); B2B_LLM_TIMEOUT_MS (default 20000)
+// B2B_JOB_CONCURRENCY   pack jobs run at once per gateway process (default 4)
+// B2B_JOB_PER_ORG_LIMIT pack jobs one organisation may have running at once, all processes (default 2)
 
 const hex32 = /^[0-9a-fA-F]{64}$/
 
@@ -19,6 +25,12 @@ const schema = z.object({
   B2B_DATA_KEYS: z.string().min(1),
   B2B_DATA_ACTIVE_KEY: z.string().regex(/^[a-z0-9]{1,16}$/),
   B2B_HASH_KEY: z.string().regex(hex32, 'B2B_HASH_KEY must be 64 hex characters'),
+  B2B_LLM_ENABLED: z.enum(['true', 'false']).default('false'),
+  B2B_ANTHROPIC_API_KEY: z.string().min(1).optional(),
+  B2B_LLM_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/).default('claude-opus-5-5'),
+  B2B_LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120_000).default(20_000),
+  B2B_JOB_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+  B2B_JOB_PER_ORG_LIMIT: z.coerce.number().int().min(1).max(64).default(2),
 }).superRefine((env, ctx) => {
   if (env.NODE_ENV === 'production' && !env.B2B_APP_DATABASE_URL) {
     ctx.addIssue({ code: 'custom', path: ['B2B_APP_DATABASE_URL'], message: 'required in production (connect as b2b_app)' })
@@ -34,6 +46,8 @@ export interface B2BConfig {
   dataKeys: Map<string, Buffer>
   activeKeyId: string
   hashKey: Buffer
+  llm: { enabled: boolean; apiKey: string | null; model: string; timeoutMs: number }
+  jobs: { concurrency: number; perOrgLimit: number }
 }
 
 let cached: B2BConfig | null = null
@@ -65,6 +79,8 @@ export function b2bConfig(): B2BConfig {
     dataKeys,
     activeKeyId: env.B2B_DATA_ACTIVE_KEY,
     hashKey: Buffer.from(env.B2B_HASH_KEY, 'hex'),
+    llm: { enabled: env.B2B_LLM_ENABLED === 'true' && !!env.B2B_ANTHROPIC_API_KEY, apiKey: env.B2B_ANTHROPIC_API_KEY ?? null, model: env.B2B_LLM_MODEL, timeoutMs: env.B2B_LLM_TIMEOUT_MS },
+    jobs: { concurrency: env.B2B_JOB_CONCURRENCY, perOrgLimit: env.B2B_JOB_PER_ORG_LIMIT },
   }
   return cached
 }

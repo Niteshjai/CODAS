@@ -30,7 +30,7 @@ const HOLDING_SCOPES = Object.keys(ASSET_TYPES) as HoldingScope[]
 export interface DeletionResult {
   requestId: string
   deletedScopes: DataScope[]
-  counts: { accounts: number; transactions: number }
+  counts: { accounts: number; transactions: number; assessments: number; estateReports: number }
 }
 
 /** Process one deletion request inside its tenant. Returns null if it was already completed or does not exist. */
@@ -67,7 +67,15 @@ export async function processDeletionRequest(client: pg.PoolClient, ctx: TenantC
     ? (await client.query(`DELETE FROM b2b.customer_accounts WHERE customer_id = $1 AND data_scope = ANY($2::text[])`, [customerId, holdingScopes])).rowCount ?? 0
     : 0
 
-  const counts = { accounts, transactions }
+  // Results computed under a consent that is no longer valid are withdrawn with the data
+  const withdrawSql = (table: string) => `
+    UPDATE ${table} SET status = 'withdrawn', result_enc = NULL
+     WHERE customer_id = $1 AND status IN ('queued', 'running', 'completed')
+       AND consent_id NOT IN (SELECT id FROM b2b.consent_records WHERE customer_id = $1 AND revoked_at IS NULL AND expires_at > NOW())`
+  const assessments = (await client.query(withdrawSql('b2b.assessments'), [customerId])).rowCount ?? 0
+  const estateReports = (await client.query(withdrawSql('b2b.estate_reports'), [customerId])).rowCount ?? 0
+
+  const counts = { accounts, transactions, assessments, estateReports }
   await client.query(`
     UPDATE b2b.data_deletion_requests
        SET status = 'completed', completed_at = NOW(), attempts = attempts + 1, deleted_scopes = $2, deleted_counts = $3
@@ -75,7 +83,7 @@ export async function processDeletionRequest(client: pg.PoolClient, ctx: TenantC
   await appendAuditEvent(client, ctx.orgId, {
     action: 'data.deleted', actorType: 'system', actorId: 'consent-deletion', environment: ctx.environment,
     resourceType: 'end_customer', resourceId: customerId, consentId: (req.consent_id as string | null) ?? null,
-    metadata: { deletionRequestId: requestId, trigger: req.trigger, scopes: toDelete, accounts, transactions },
+    metadata: { deletionRequestId: requestId, trigger: req.trigger, scopes: toDelete, accounts, transactions, assessments, estateReports },
   })
   return { requestId, deletedScopes: toDelete, counts }
 }

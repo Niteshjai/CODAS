@@ -7,7 +7,7 @@ import { registerHealthCheck, type HealthCheck } from './checks.js'
 
 // Org registry tables: RLS enabled but not forced, so platform operations can list them as the
 // owner role (see migration 041). Every other b2b table must also FORCE row-level security.
-export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads', 'api_key_index'])
+export const RLS_UNFORCED_REGISTRY = new Set(['organizations', 'org_environments', 'audit_chain_heads', 'api_key_index', 'job_queue', 'job_org_cursor', 'vendors'])
 
 export function tenantDbRoleCheck(): HealthCheck {
   const production = b2bConfig().production
