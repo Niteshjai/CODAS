@@ -93,8 +93,8 @@ export const ancestralSearch = {
     `, [userId])
 
     // Queue async search worker
-    const { ancestralSearchQueue } = await import('../workers/ancestralSearchWorker')
-    await ancestralSearchQueue.add('search', {
+    const { addAncestralSearchJob } = await import('../workers/queues')
+    await addAncestralSearchJob({
       searchId, userId,
       input, variants
     })

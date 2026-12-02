@@ -152,6 +152,13 @@ function deletionQueue(): Queue {
   return queue
 }
 
+/** Closes the lazily created deletion queue if this process created one (the worker also closes it). */
+export async function closeDeletionQueue(): Promise<void> {
+  const q = queue
+  queue = null
+  await q?.close()
+}
+
 export type DeletionDispatcher = (ctx: TenantContext, requestId: string) => Promise<void>
 
 const queueDispatcher: DeletionDispatcher = async (ctx, requestId) => {

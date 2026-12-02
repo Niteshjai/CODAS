@@ -13,7 +13,10 @@
     "tunnel": "npx smee-client --url https://smee.io/assetmap-webhook --path /api/consent/callback --port 3000",
     "seed:dev": "npx tsx seed_dev_env.ts",
     "migrate": "node migrate_azure.js",
-    "ai:check": "tsx --env-file=.env scripts/check-ai-key.ts"
+    "ai:check": "tsx --env-file=.env scripts/check-ai-key.ts",
+    "dev:split": "tsx --env-file=.env src/runtime/supervisor.ts",
+    "start:split": "node dist/runtime/supervisor.js",
+    "verify:split": "tsx --env-file=.env src/runtime/verifySplit.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.117.1",
@@ -27,6 +30,7 @@
     "@fastify/jwt": "^10.1.0",
     "@fastify/multipart": "^10.0.0",
     "@fastify/rate-limit": "^11.0.0",
+    "@fastify/reply-from": "^12.9.2",
     "@xmldom/xmldom": "^0.9.10",
     "argon2": "^0.44.0",
     "axios": "^1.18.1",

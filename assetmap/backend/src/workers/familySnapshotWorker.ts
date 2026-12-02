@@ -2,10 +2,11 @@ import cron    from 'node-cron'
 import { Pool } from 'pg'
 import { familyAggregator, currentSnapshotMonth } from '../family/familyAggregator'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 export function startFamilySnapshotWorker(pool: Pool): void {
   // Runs at 11:30PM IST on the last day of each month (fires 28th-31st, skips non-last days)
-  cron.schedule('30 23 28-31 * *', async () => {
+  cron.schedule('30 23 28-31 * *', cronExclusive('family-snapshot', async () => {
     // Only run on the actual last day of the month (in IST, whatever the server timezone)
     const tomorrowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000)
     if (tomorrowIST.getUTCDate() !== 1) return
@@ -41,7 +42,7 @@ export function startFamilySnapshotWorker(pool: Pool): void {
     }
 
     logger.info(`[FamilySnapshot] Done — ${vaults.rows.length} vaults`)
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[FamilySnapshot] Worker registered — runs monthly')
 }

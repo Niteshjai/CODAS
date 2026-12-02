@@ -8,7 +8,7 @@ import { insuranceGapFinder } from './insuranceGapFinder';
 import { FIType, FI_TYPE_LABELS } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { auditLogger } from './auditLogger';
-import { enqueueSpendAnalysis } from '../workers/classifierWorker';
+import { enqueueSpendAnalysis } from '../workers/queues';
 import { accountKeyOf, accountObject, flattenFiResponse, nomineeFlagOf, parseTransactions, pendingAccountCount, relinkAccountTransactions, saveAccountTransactions, withoutTransactions } from './aaTransactions';
 import { UserModel } from '../models/user';
 import { CONSENT_DURATION_MONTHS } from '../models/consent';

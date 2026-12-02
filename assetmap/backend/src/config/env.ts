@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import dotenv from 'dotenv';
 import path from 'path';
+import { validServiceValues } from '../runtime/role';
 
 // Load .env explicitly if needed
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -23,6 +24,12 @@ const envSchema = z.object({
   // App Service setting: false on the staging slot, true (or unset) on production.
   RUN_BACKGROUND_JOBS: z.preprocess(v => (v === '' ? undefined : v), z.enum(['true', 'false']).default('true')),
   
+  // Process role (src/index.ts): all (default, everything in one process), edge, api:<service> or
+  // jobs:<group>; see src/runtime/serviceMap.ts. `--service=<x>` on the command line overrides it.
+  SERVICE: z.preprocess(v => (v === '' ? undefined : v), z.string().refine(v => validServiceValues().includes(v), {
+    message: `SERVICE must be one of: ${validServiceValues().join(', ')}`,
+  }).optional()),
+
   // Secrets
   COOKIE_SECRET: z.string().min(16, 'COOKIE_SECRET must be at least 16 characters long'),
   JWT_PRIVATE_KEY: z.string().min(100, 'JWT_PRIVATE_KEY must be provided').transform(val => val.replace(/\\n/g, '\n')),

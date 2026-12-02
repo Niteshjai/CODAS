@@ -1,5 +1,6 @@
 import cron from 'node-cron';
 import { logger } from '../utils/logger';
+import { cronExclusive } from '../runtime/jobLock'
 import { nomineeVerifier } from '../nominee/verification/nomineeVerifier';
 
 /**
@@ -9,7 +10,7 @@ import { nomineeVerifier } from '../nominee/verification/nomineeVerifier';
  */
 export function startNomineeVerificationWorker(): void {
   // Run daily at 7:00 AM IST
-  cron.schedule('0 7 * * *', async () => {
+  cron.schedule('0 7 * * *', cronExclusive('nominee-verification', async () => {
     logger.info('[NomineeVerifier] Starting daily verification job');
     try {
       const result = await nomineeVerifier.verifyPendingTasks();
@@ -19,7 +20,7 @@ export function startNomineeVerificationWorker(): void {
         error: (err as Error).message,
       });
     }
-  }, { timezone: 'Asia/Kolkata' });
+  }), { timezone: 'Asia/Kolkata' });
 
   logger.info('[NomineeVerifier] Worker registered — runs daily at 7AM IST');
 }

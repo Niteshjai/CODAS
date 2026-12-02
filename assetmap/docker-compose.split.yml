@@ -1,0 +1,109 @@
+# Split topology for local development: the backend as separate processes (see
+# assetmap/docs/service-architecture.md). Layer it on the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.split.yml up -d
+#
+# The existing `backend` service becomes the edge router on port 3000 (the address the frontend
+# already uses), and every API service and job group runs in its own container from the same
+# image. One failing container only takes down its own routes or jobs. All of them still share
+# Postgres and Redis. Ports and pool sizes match backend/src/runtime/serviceMap.ts.
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+    target: builder
+  restart: unless-stopped
+  env_file:
+    - ./backend/.env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  volumes:
+    - ./backend/src:/app/src
+    - ./backend/.env:/app/.env
+  command: npm run dev
+  networks:
+    - assetmap-internal
+
+x-backend-env: &backend-env
+  NODE_ENV: development
+  DATABASE_URL: postgresql://assetmap:assetmap_dev_password@postgres:5432/assetmap
+  REDIS_URL: redis://redis:6379
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  FRONTEND_URL: http://localhost:5173
+  # API services sit behind the edge: one more proxy hop than the edge itself
+  TRUST_PROXY_HOPS: '1'
+
+services:
+  # The public entry point: routes /api/* to the owning service
+  backend:
+    environment:
+      SERVICE: edge
+      PORT: '3000'
+      TRUST_PROXY_HOPS: '0'
+      SERVICE_URL_IDENTITY: http://backend-identity:3101
+      SERVICE_URL_ACCOUNTS: http://backend-accounts:3102
+      SERVICE_URL_SPEND: http://backend-spend:3103
+      SERVICE_URL_LEGACY: http://backend-legacy:3104
+      SERVICE_URL_FAMILY: http://backend-family:3105
+      SERVICE_URL_COMMERCE: http://backend-commerce:3106
+
+  # ── API services ────────────────────────────────────────────────────────────────────────
+  backend-identity:
+    <<: *backend
+    container_name: assetmap-backend-identity
+    environment: { <<: *backend-env, SERVICE: 'api:identity', PORT: '3101', PG_POOL_MAX: '6' }
+  backend-accounts:
+    <<: *backend
+    container_name: assetmap-backend-accounts
+    environment: { <<: *backend-env, SERVICE: 'api:accounts', PORT: '3102', PG_POOL_MAX: '8' }
+  backend-spend:
+    <<: *backend
+    container_name: assetmap-backend-spend
+    environment: { <<: *backend-env, SERVICE: 'api:spend', PORT: '3103', PG_POOL_MAX: '6' }
+  backend-legacy:
+    <<: *backend
+    container_name: assetmap-backend-legacy
+    environment: { <<: *backend-env, SERVICE: 'api:legacy', PORT: '3104', PG_POOL_MAX: '6' }
+  backend-family:
+    <<: *backend
+    container_name: assetmap-backend-family
+    environment: { <<: *backend-env, SERVICE: 'api:family', PORT: '3105', PG_POOL_MAX: '4' }
+  backend-commerce:
+    <<: *backend
+    container_name: assetmap-backend-commerce
+    environment: { <<: *backend-env, SERVICE: 'api:commerce', PORT: '3106', PG_POOL_MAX: '4' }
+
+  # ── Background job groups (run one replica each; cron ticks are also locked in Redis) ──────
+  jobs-housekeeping:
+    <<: *backend
+    container_name: assetmap-jobs-housekeeping
+    environment: { <<: *backend-env, SERVICE: 'jobs:housekeeping', PORT: '3201', PG_POOL_MAX: '2' }
+  jobs-land-sync:
+    <<: *backend
+    container_name: assetmap-jobs-land-sync
+    environment: { <<: *backend-env, SERVICE: 'jobs:land-sync', PORT: '3202', PG_POOL_MAX: '3' }
+  jobs-alerts:
+    <<: *backend
+    container_name: assetmap-jobs-alerts
+    environment: { <<: *backend-env, SERVICE: 'jobs:alerts', PORT: '3203', PG_POOL_MAX: '3' }
+  jobs-net-worth:
+    <<: *backend
+    container_name: assetmap-jobs-net-worth
+    environment: { <<: *backend-env, SERVICE: 'jobs:net-worth', PORT: '3204', PG_POOL_MAX: '3' }
+  jobs-unclaimed:
+    <<: *backend
+    container_name: assetmap-jobs-unclaimed
+    environment: { <<: *backend-env, SERVICE: 'jobs:unclaimed', PORT: '3205', PG_POOL_MAX: '3' }
+  jobs-classifier:
+    <<: *backend
+    container_name: assetmap-jobs-classifier
+    environment: { <<: *backend-env, SERVICE: 'jobs:classifier', PORT: '3206', PG_POOL_MAX: '3' }
+  jobs-ancestral:
+    <<: *backend
+    container_name: assetmap-jobs-ancestral
+    environment: { <<: *backend-env, SERVICE: 'jobs:ancestral', PORT: '3207', PG_POOL_MAX: '3' }

@@ -8,7 +8,7 @@ flowchart LR
   end
   subgraph AssetMap [AssetMap: processor]
     GW[b2b_gateway API\n/v1, auth pipeline]
-    W[Workers in the gateway process:\npack jobs, webhook delivery,\nconsent deletion and retention sweep]
+    W[Workers (own `worker` process, or in the all-in-one process):\npack jobs, webhook delivery,\nconsent deletion and retention sweep]
     PG[(PostgreSQL\nschema b2b, RLS per org+env)]
     RD[(Redis\nrate limits, caches,\ndeletion queue)]
   end

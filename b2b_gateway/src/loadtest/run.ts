@@ -1,7 +1,8 @@
 // Load test for the gateway (`npm run loadtest`), using autocannon. Results feed docs/slo.md and
 // docs/load-test-results.md. Local or CI databases only (the harness refuses anything else).
 //
-// It needs a RUNNING gateway with its workers (`npm start`), at GATEWAY_URL (default
+// It needs a RUNNING gateway with its workers: `npm start` (all-in-one), or `npm run start:api`
+// plus a `npm run start:worker` (without a worker the async scenarios never finish), at GATEWAY_URL (default
 // http://127.0.0.1:3001), connected to the same database as this script. It then:
 //   1. creates a throwaway organisation with a seeded sandbox, lifts its rate limits and creates a
 //      sandbox key with every scope;

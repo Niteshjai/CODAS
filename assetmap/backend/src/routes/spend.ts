@@ -8,6 +8,7 @@ import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { CATEGORIES, CATEGORY_BY_ID } from '../classifier/categoryConfig'
 import { applyCorrection }      from '../classifier/merchantLearning'
 import { aiHealth }             from '../ai/aiHealth'
+import { addClassifierJob }      from '../workers/queues'
 import { SpendError, MONTH_PATTERN, currentMonthKey } from '../spend/spendError'
 import {
   getNeedsProfile, updateNeedsProfile, profileOptions, computeBreakdown, DEFAULT_BUCKETS,
@@ -102,7 +103,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
       latestMonth: months.rows[0]?.month ?? null,
       months: months.rows.map((r: any) => ({ month: r.month, txCount: r.tx_count })),
       lastAnalyzedAt: lastInsight.rows[0]?.at ? new Date(lastInsight.rows[0].at).toISOString() : null,
-      ai: { availability: aiHealth.status().availability },
+      ai: { availability: (await aiHealth.status()).availability },
       emptyState: classified > 0 ? null : {
         title: 'No spending to analyse yet',
         body: pending > 0
@@ -393,9 +394,9 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
     const month = (req.body as { month?: string } | null)?.month ?? null
     const pending = await countPendingTransactions(pool, userId)
     if (pending > INLINE_CLASSIFY_LIMIT) {
-      const { classifierWorkerQueue } = await import('../workers/classifierWorker')
-      // One queued analyse per user at a time (runs are also serialised per user in the orchestrator)
-      await classifierWorkerQueue.add('analyze', { userId, month }, { deduplication: { id: `spend-analyze:${userId}` } })
+      // One queued analyse per user at a time (runs are also serialised per user in the orchestrator).
+      // The producer works in this API process; the classifier job group consumes the queue.
+      await addClassifierJob('analyze', { userId, month }, `spend-analyze:${userId}`)
       await audit(req, 'SPEND_ANALYSIS_RUN', 'spend_insights', undefined, { mode: 'queued', pending })
       return reply.status(202).send(successResponse({
         queued: true, pendingCount: pending,
@@ -427,9 +428,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
     preHandler: [...gated, userRateLimit('spend_reclassify', 2, 60 * 60)],
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } },
   }, async (req, reply) => {
-    const { classifierWorkerQueue } = await import('../workers/classifierWorker')
-    await classifierWorkerQueue.add('reclassify', { userId: req.user!.id, reclassify: true },
-      { deduplication: { id: `spend-reclassify:${req.user!.id}` } })
+    await addClassifierJob('reclassify', { userId: req.user!.id, reclassify: true }, `spend-reclassify:${req.user!.id}`)
     await audit(req, 'SPEND_ANALYSIS_RUN', 'classified_transactions', undefined, { mode: 'reclassify' })
     return reply.send(successResponse({ queued: true, message: 'Re-categorisation queued — results in 1–2 minutes' }))
   })
@@ -493,7 +492,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
   }, async (req, reply) => {
     const { question, month } = req.body as { question: string; month?: string }
     const out = await askAboutSpending(pool, req.user!.id, question.trim(), undefined, undefined, month ?? null)
-    return reply.send(successResponse({ ...out, aiAvailability: aiHealth.status().availability }))
+    return reply.send(successResponse({ ...out, aiAvailability: (await aiHealth.status()).availability }))
   })
 
   // ── Budgets ─────────────────────────────────────────────────────────────

@@ -3,7 +3,8 @@
 // Exit code 1 when any critical check fails, so CI and deploy scripts can gate on it.
 //
 //   GATEWAY_URL=http://localhost:3001 npm run health-check      (default URL shown)
-//   npm run health-check -- --json                               (machine-readable output)
+//   CONSOLE_URL / WORKER_HEALTH_URL also probe the console and worker roles when run separately
+//   npm run health-check -- --json                              (machine-readable output)
 import 'dotenv/config'
 import { pool } from '../db/connection.js'
 import { redis } from '../db/redis.js'
@@ -36,6 +37,27 @@ registerHealthCheck({
     }
   },
 })
+
+// Separately started roles (ADR 0013) are optional too: probed only when their URL is set
+for (const [name, envName, label] of [['console_http', 'CONSOLE_URL', 'console'], ['worker_http', 'WORKER_HEALTH_URL', 'worker']] as const) {
+  const url = process.env[envName]?.replace(/\/+$/, '')
+  if (!url) continue
+  registerHealthCheck({
+    name,
+    critical: false,
+    description: `${url}/health responds healthy (${label} role)`,
+    run: async () => {
+      try {
+        const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500) })
+        const body = await res.json().catch(() => null) as { data?: { status?: string } } | null
+        if (res.ok && body?.data?.status === 'healthy') return { status: 'pass', detail: url }
+        return { status: 'warn', detail: `HTTP ${res.status} ${body?.data?.status ?? ''}`.trim() }
+      } catch {
+        return { status: 'warn', detail: `not reachable at ${url} (not running?)` }
+      }
+    },
+  })
+}
 
 const report = await runHealthChecks({ timeoutMs: 5000 })
 

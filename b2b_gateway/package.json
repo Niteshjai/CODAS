@@ -6,6 +6,9 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "start": "tsx src/server.ts",
+    "start:api": "tsx src/server.ts --role=api",
+    "start:console": "tsx src/server.ts --role=console",
+    "start:worker": "tsx src/server.ts --role=worker",
     "build": "tsc",
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json",
     "lint": "oxlint src",

@@ -28,7 +28,9 @@ docker compose up -d --build agent-worker    # after worker changes (image is bu
 
 # Backend (port 3000)
 cd assetmap/backend
-npm run dev          # tsx watch --env-file=.env src/index.ts
+npm run dev          # tsx watch --env-file=.env src/index.ts  (all-in-one, SERVICE=all)
+npm run dev:split    # the split topology: edge :3000 + 6 API services + 7 job groups as child processes
+npm run verify:split # starts the split topology, kills a service/job group, checks the rest keep working
 npm run typecheck
 npm run build        # tsc -> dist/
 npm test             # tsx tests/runAllTests.ts (needs DB + Redis reachable via .env)
@@ -58,6 +60,7 @@ npm test             # node:test over src/**/*.test.ts against a REAL local Post
 npm run health-check # critical + advisory checks; exit 1 if a critical one fails
 npm run dx:generate  # regenerate docs/site, postman/, sdk/ from GET /v1/openapi.json; `npm run dx:check` fails if they drifted (ADR 0012)
 npm run loadtest     # autocannon load test against a running gateway (local DB only); results in docs/load-test-results.md, targets in docs/slo.md
+npm run start:api / start:console / start:worker  # gateway process roles (--role=); `npm start`/`dev` stay all-in-one (ADR 0013)
 npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox> ...  # AssetMap operator CLI
 ```
 
@@ -73,7 +76,7 @@ Frontend has no unit test runner. `npm run test:e2e` (Playwright, `e2e/`) runs t
 
 ## Backend architecture
 
-- **Entry point** `src/index.ts`: registers plugins (helmet, CORS, rate-limit, cookie, JWT, multipart), a global error handler, then every route module in `registerRoutes()` with an explicit `/api/*` prefix. Exceptions: `plansRoutes`, `ancestralRoutes`, and `twoFactorRoutes` declare their own prefixes internally. After startup it launches all background workers (`src/workers/*`) and cron sweepers (`src/cron/*`) in-process — there is no separate worker process for these (the Claude orchestration agent in `assetmap/agent-worker/` is the one exception and runs as its own process).
+- **Process roles** (`assetmap/docs/service-architecture.md`): `src/index.ts` is a thin dispatcher on `SERVICE` (or `--service=`). `all` (default; what CI deploys) runs every route plus, when `RUN_BACKGROUND_JOBS=true`, every background job in one process. `api:<name>` runs one of six API services, `jobs:<group>` one of seven job groups (plus a health server), `edge` the public router (`src/edge/edgeServer.ts`, `@fastify/reply-from`) that sends `/api/*` to the owning service with per-service timeouts and circuit breakers, so a down service only fails its own routes (503 envelope). The topology (services, URL prefixes, ports, pool sizes, job groups) lives in `src/runtime/serviceMap.ts`; route modules and job starters are lazy-loaded per role from `src/runtime/catalog.ts`, so a new route module or job must be added there (a test checks every module and job is owned exactly once). Shared plugins, error handler and health routes are in `src/runtime/httpApp.ts`: plugins are registered before routes (or per-route `config.rateLimit` is lost). BullMQ producers live in `src/workers/queues.ts` (never only inside a worker's start function), cron handlers are wrapped in `cronExclusive()` and cross-process serialisation uses `runSerialised()` (`src/runtime/jobLock.ts`, Redis). `docker-compose.split.yml` layers the split topology onto `docker-compose.yml`. Route modules register with an explicit `/api/*` prefix, except `plansRoutes`, `ancestralRoutes` and `twoFactorRoutes`, which declare theirs internally. The Claude orchestration agent (`assetmap/agent-worker/`) is a separate package and process.
 - **Env** is validated with Zod in `src/config/env.ts`; missing/invalid critical config calls `process.exit(1)`. New config must be added to the schema and `.env.example` together.
 - **Response envelope**: every response is `{ success, data?, error?: { code, message } }` — use `successResponse` / `errorResponse` and `ERROR_CODES` from `src/utils/constants.ts`.
 - **Auth**: RS256 JWT in an httpOnly `access_token` cookie, validated against Redis-backed sessions (`src/services/sessionStore.ts`, `src/middleware/auth.ts` exports `verifyAccessToken` / `requireRole`). 2FA (TOTP, OTP, backup codes, trusted devices) lives in `src/auth/`. Plan-gated features are enforced by `src/plans/planEnforcer.ts` (returns 402).

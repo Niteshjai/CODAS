@@ -3,12 +3,13 @@ import { Pool } from 'pg'
 import { landRegistryService } from '../services/landRegistry'
 import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 // Runs every night at 2AM IST (cron, not setInterval: an interval restarts its 24h
 // countdown on every deploy, so the job could never fire on a frequently restarted server)
 // Re-fetches records whose sync_frequency_days has passed
 export function startLandSyncWorker(pool: Pool) {
-  cron.schedule('0 2 * * *', async () => {
+  cron.schedule('0 2 * * *', cronExclusive('land-sync', async () => {
     logger.info('[LandSync] Starting nightly sync job')
 
     // Find all records due for sync
@@ -67,7 +68,7 @@ export function startLandSyncWorker(pool: Pool) {
     }
 
     logger.info(`[LandSync] Completed. Synced ${synced} owners.`)
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[LandSync] Worker registered — runs nightly at 2AM IST')
 }

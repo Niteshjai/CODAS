@@ -26,6 +26,8 @@ First version of the institution API.
   status, cached 30 s); `job_queue` and `webhook_queue` backlog health checks; `LOG_LEVEL` setting.
   Usage counters for API calls (`GET /v1/usage`, `GET /v1/billing/plan`) are written once a second,
   so they can lag the latest calls by up to a second.
+  The gateway can run as separate processes (`GATEWAY_ROLE` = `all` | `api` | `console` | `worker`,
+  ADR 0013); the default is unchanged. Shutdown now flushes the usage counters.
 
 - Authentication: API keys (`am_live_` / `am_test_`) with scopes, expiry, rotation, IP allowlists,
   optional HMAC request signing; rate limits and daily quotas with `X-RateLimit-*` / `X-Quota-*`

@@ -1,24 +1,16 @@
-import { Queue, Worker } from 'bullmq'
+import { Worker } from 'bullmq'
 import { Pool }          from 'pg'
 import { ancestralSearch } from '../ancestral/ancestralSearch'
 import { onShutdown } from '../utils/lifecycle'
 import { logger }          from '../utils/logger'
 import { getRedisConnection } from './redisConnection'
-
-let ancestralSearchQueue: Queue
+import { ANCESTRAL_QUEUE_NAME } from './queues'
 
 export function startAncestralSearchWorker(pool: Pool): void {
   const connection = getRedisConnection();
 
-  ancestralSearchQueue = new Queue('ancestral-search', {
-    connection,
-    // Job data carries ancestor names: never keep it in Redis after the job ends
-    defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
-    skipVersionCheck: true
-  } as any)
-
   const worker = new Worker(
-    'ancestral-search',
+    ANCESTRAL_QUEUE_NAME,
     async (job) => {
       const { searchId, userId, input, variants } = job.data
       logger.info('[AncestralSearch] Processing search', { searchId })
@@ -40,15 +32,9 @@ export function startAncestralSearchWorker(pool: Pool): void {
   worker.on('error', (err) => {
     logger.error('[AncestralSearch] Worker error', { error: err.message })
   })
-  // An EventEmitter 'error' with no listener crashes the process (e.g. on a Redis blip)
-  ancestralSearchQueue.on('error', (err) => {
-    logger.error('[AncestralSearch] Queue error', { error: err.message })
-  })
   // Let in-flight jobs finish on deploy instead of dropping them mid-way
   onShutdown('AncestralSearch worker', () => worker.close())
-  onShutdown('AncestralSearch queue', () => ancestralSearchQueue.close())
 
   logger.info('[AncestralSearch] Worker started')
 }
 
-export { ancestralSearchQueue }

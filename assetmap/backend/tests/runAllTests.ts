@@ -38,6 +38,12 @@ import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
 import { registerBackgroundWorkerTests } from './services/backgroundWorkers.test';
+import { registerRuntimeCatalogTests } from './runtime/catalog.test';
+import { registerJobLockTests } from './runtime/jobLock.test';
+import { registerQueueProducerTests } from './runtime/queues.test';
+import { registerAiHealthSharedTests } from './runtime/aiHealthShared.test';
+import { registerHttpAppTests } from './runtime/httpApp.test';
+import { registerEdgeRouterTests } from './runtime/edgeRouter.test';
 async function main() {
   const startTime = Date.now();
 
@@ -84,6 +90,12 @@ async function main() {
   registerInsuranceCoverTests();
   registerSpendAlertTests();
   registerBackgroundWorkerTests();
+  registerRuntimeCatalogTests();
+  registerJobLockTests();
+  registerQueueProducerTests();
+  registerAiHealthSharedTests();
+  registerHttpAppTests();
+  registerEdgeRouterTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

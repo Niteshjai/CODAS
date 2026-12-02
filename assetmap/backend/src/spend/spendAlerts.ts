@@ -4,6 +4,7 @@ import { alertService } from '../services/alertService'
 import { planEnforcer } from '../plans/planEnforcer'
 import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 import {
   AnalysisTx, BudgetBurn, RecurringSeries, budgetBurn, computeMonthTotals, dayDiff, detectRecurring,
   loadAnalysisTxs, loadBudgets,
@@ -319,7 +320,7 @@ export async function runSpendAlertJob(pool: Pool, opts: SpendAlertRunOptions = 
 
 export function startSpendAlertWorker(pool: Pool) {
   let running = false
-  cron.schedule('0 9 * * *', async () => {
+  cron.schedule('0 9 * * *', cronExclusive('spend-alerts', async () => {
     if (running) return
     running = true
     try {
@@ -330,6 +331,6 @@ export function startSpendAlertWorker(pool: Pool) {
     } finally {
       running = false
     }
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
   logger.info('[SpendAlerts] Worker registered — runs daily at 9AM IST')
 }

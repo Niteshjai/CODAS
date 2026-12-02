@@ -3,11 +3,12 @@ import { Pool } from 'pg'
 import { alertService } from '../services/alertService'
 import { decryptPII as decrypt } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 export function startAssetChangeWorker(pool: Pool) {
 
   // Runs every day at 8AM IST, after the 6AM net worth snapshot it compares against
-  cron.schedule('0 8 * * *', async () => {
+  cron.schedule('0 8 * * *', cronExclusive('asset-change', async () => {
     logger.info('[AssetChange] Starting daily asset comparison job')
 
     let users
@@ -43,7 +44,7 @@ export function startAssetChangeWorker(pool: Pool) {
       }
     }
     logger.info('[AssetChange] Done', { users: users.rows.length })
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[AssetChange] Worker registered — runs daily at 8AM IST')
 }

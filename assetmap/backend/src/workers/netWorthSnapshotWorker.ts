@@ -3,6 +3,7 @@ import { Pool } from 'pg'
 import { netWorthTracker } from '../services/netWorthTracker'
 import { decryptPII as decrypt } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 /** Today's net worth snapshot for one user, from the same accounts the dashboard shows. */
 export async function snapshotUserNetWorth(pool: Pool, userId: string): Promise<void> {
@@ -86,8 +87,10 @@ export function startNetWorthSnapshotWorker(pool: Pool) {
   };
 
   // A DB blip must not become an unhandled rejection that kills the API process
-  const safeRun = () => runJob().catch(err =>
-    logger.error('[NetWorthSnapshot] Job failed', { error: (err as Error).message }))
+  // and runs once per tick across replicas of the job group (the run-on-start catch-up too)
+  const safeRun = cronExclusive('net-worth-snapshot', () => runJob().catch((err) => {
+    logger.error('[NetWorthSnapshot] Job failed', { error: (err as Error).message })
+  }))
 
   // Startup run catches up after downtime; snapshots upsert per (user, date) so reruns are safe
   safeRun();

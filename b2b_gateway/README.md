@@ -10,7 +10,7 @@ security and compliance plumbing around them. The consumer app (`assetmap/`) is 
 - **SDKs and Postman:** `sdk/typescript`, `sdk/python`, `postman/` (generated; not published to
   npm or PyPI yet).
 - **Status:** `GET /status` (public, cached) for a status page; `GET /health` for load balancers.
-- **Design decisions:** `docs/adr/0001`–`0012`. **Security:** `SECURITY.md`, `docs/compliance/`.
+- **Design decisions:** `docs/adr/0001`–`0013`. **Security:** `SECURITY.md`, `docs/compliance/`.
 - **Reliability targets and measurements:** `docs/slo.md`, `docs/load-test-results.md`.
 
 ## Running it
@@ -19,12 +19,24 @@ Needs the backend's Postgres (migrations 041+ applied) and Redis. Copy `.env.exa
 
 ```bash
 npm install
-npm run dev            # http://localhost:3001 (GATEWAY_PORT)
+npm run dev            # all roles in one process, http://localhost:3001 (GATEWAY_PORT)
 npm test               # node:test against a local Postgres + Redis
 npm run health-check   # critical + advisory checks; exit 1 if a critical one fails
 npm run org -- <cmd>   # operator CLI (organisations, keys, limits, plans, console invites); no args lists commands
 npm run loadtest       # autocannon load test against a running gateway (local DB only)
 ```
+
+Separate processes (ADR 0013), so a console or worker problem cannot take down the partner API.
+Each role is chosen with `GATEWAY_ROLE` or `--role=<name>` and shares the same `.env`:
+
+```bash
+npm run start:api       # /v1, legacy routes, /docs, /status       GATEWAY_PORT (3001)
+npm run start:console   # /console                                 CONSOLE_PORT (3002)
+npm run start:worker    # job queue, webhooks, deletions; health   WORKER_HEALTH_PORT (3003)
+```
+
+Only `api` needs `JWT_SECRET` (legacy routes). Without a `worker` (or the all-in-one process),
+assessments, estate reports, webhook deliveries and deletions are not processed.
 
 The admin console pages live in `assetmap/frontend` under `/console` (`npm run test:e2e` there runs
 the browser smoke test).
