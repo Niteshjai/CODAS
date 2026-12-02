@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "assetmap-gateway"
+version = "1.0.0"
+description = "Standard-library Python client for the AssetMap institution API (not published to PyPI yet)"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = []
+classifiers = ["Private :: Do Not Upload"]
+
+[tool.setuptools]
+packages = ["assetmap_gateway"]

@@ -249,6 +249,25 @@ All responses use envelope: `{ success: boolean, data?: any, error?: { code, mes
 
 ---
 
+## Institution platform (B2B gateway)
+
+Regulated institutions use AssetMap through a separate API service, [`b2b_gateway/`](b2b_gateway/README.md), and an admin console at `/console` in the frontend. Its README covers the API docs, SDKs, status endpoint and reliability targets.
+
+### What is implemented vs what still needs legal, licensing, or vendor verification
+
+See the [full table in the gateway README](b2b_gateway/README.md#what-is-implemented-vs-what-still-needs-legal-licensing-or-vendor-verification). In short:
+- **Implemented and tested:** tenancy with forced row-level security, consent enforcement, ingestion, sandbox, `/v1` read API, use-case packs, webhooks, encryption, erasure, metering, and the admin console.
+- **Open before production:** AssetMap's role in the Account Aggregator ecosystem, the ReBIT FI format, and the DPDP Act review. Also open:
+  - a legal review of credit-related outputs;
+  - the GST invoice format;
+  - LLM provider terms;
+  - KMS integration;
+  - data-residency verification;
+  - deploying the gateway.
+- **Not claimed:** AssetMap holds no ISO 27001 certification, no SOC 2 report and no regulatory licence.
+
+---
+
 ## License
 
 Proprietary. All rights reserved.

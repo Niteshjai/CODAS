@@ -26,6 +26,7 @@ import { z } from 'zod'
 //                       sent) | smtp | none. MAIL_FROM_ADDRESS is AssetMap's verified sender
 //                       address; an org's sender name changes only the display name
 // SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_SECURE   for MAIL_TRANSPORT=smtp
+// LOG_LEVEL             info (default: two lines per request), or warn/error to log problems only
 
 const hex32 = /^[0-9a-fA-F]{64}$/
 
@@ -49,6 +50,7 @@ const schema = z.object({
   CONSOLE_ORIGINS: z.string().default(''),
   CONSOLE_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   MAIL_TRANSPORT: z.enum(['log', 'smtp', 'none']).optional(),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   MAIL_FROM_ADDRESS: z.string().email().optional(),
   SMTP_HOST: z.string().min(1).optional(),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
@@ -75,6 +77,7 @@ const schema = z.object({
 
 export interface B2BConfig {
   production: boolean
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent'
   databaseUrl: string
   tenantDatabaseUrl: string
   /** true when the tenant pool reuses DATABASE_URL (development only) */
@@ -115,6 +118,7 @@ export function b2bConfig(): B2BConfig {
   }
   cached = {
     production: env.NODE_ENV === 'production',
+    logLevel: env.LOG_LEVEL ?? 'info',
     databaseUrl: env.DATABASE_URL,
     tenantDatabaseUrl: env.B2B_APP_DATABASE_URL ?? env.DATABASE_URL,
     tenantPoolIsFallback: !env.B2B_APP_DATABASE_URL,

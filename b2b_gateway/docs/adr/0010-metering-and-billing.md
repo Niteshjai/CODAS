@@ -8,15 +8,22 @@ One counter per org, environment, IST day, meter and dimension:
 
 | Meter | Dimension | Recorded |
 |---|---|---|
-| `api_calls` / `api_errors` | operationId | after every authenticated response (status < 400 / >= 400), in its own transaction; never delays or fails the request |
+| `api_calls` / `api_errors` | operationId | after every authenticated response (status < 400 / >= 400), counted in memory and written once a second (and on shutdown) as one upsert per org and environment; never delays or fails the request |
 | `assessments` | model id@version | in the transaction that completes the assessment |
 | `estate_reports` | methodology | in the transaction that completes the report |
 | `llm_tokens` | model | with the LLM usage record (input + output) |
 | `vendor_calls` | vendor | with the vendor-call ledger entry; `amount_paise` = the vendor's cost |
 
 After-response work is tracked and finished before the database pools close
-(`trackBackground`), and the pools refuse to re-open once closed, so late metering cannot keep a
-process alive.
+(`trackBackground`), the API-call buffer is flushed first (`flushBeforeClose`), and the pools refuse
+to re-open once closed, so late metering cannot keep a process alive.
+
+API calls were first metered in one transaction per call. The Phase 11 load test showed that under a
+burst those writes queued on the same `usage_daily` row lock and starved requests of pool
+connections for seconds (`docs/load-test-results.md`). They are now batched. As a result, usage
+figures (`GET /v1/usage`, `/v1/billing/plan`, the console) lag by up to a second, and a crash (not a
+graceful stop) can lose at most the last second of API-call counts, which only ever under-counts.
+Billable pack, token and vendor usage is still metered in the transaction where it happens.
 
 ## Plans (`src/billing/plans.ts`, `b2b.plans`, `b2b.org_plans`)
 Four plans: `sandbox` (always used in sandbox; free, hard limits), `pilot` (default in production;

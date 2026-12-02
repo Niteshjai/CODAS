@@ -45,7 +45,14 @@ export function trackBackground<T>(work: Promise<T>): Promise<T> {
   return work
 }
 
+// Buffers that must be written before the pools close (the batched API-call meter)
+const flushers = new Set<() => Promise<void>>()
+export function flushBeforeClose(fn: () => Promise<void>): void {
+  flushers.add(fn)
+}
+
 export async function closeB2BPools(): Promise<void> {
+  await Promise.allSettled([...flushers].map(f => f()))
   await Promise.allSettled(background)
   closed = true
   const pools = [tenant, platform].filter(Boolean) as pg.Pool[]

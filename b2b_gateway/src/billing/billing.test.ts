@@ -10,7 +10,7 @@ import { withTenant } from '../tenancy/context.js'
 import { setRateLimitPolicy } from '../tenancy/platformOps.js'
 import { runNextJob } from '../packs/jobs.js'
 import '../packs/results.js'
-import { meter, istMonth } from './meter.js'
+import { meter, istMonth, flushApiCallMeter } from './meter.js'
 import { getEffectivePlan, setOrgPlan } from './plans.js'
 import { buildStatement, statementCsv, statementPdf } from './statement.js'
 import { draftGstInvoice, setBillingProfile, supplierFromEnv } from './invoice.js'
@@ -35,7 +35,7 @@ before(async () => {
 const call = (k: string, method: 'GET' | 'POST', url: string, body?: unknown) =>
   app.inject({ method, url: `/v1${url}`, headers: { authorization: `Bearer ${keys[k]}`, ...(body ? { 'content-type': 'application/json' } : {}) }, payload: body ? JSON.stringify(body) : undefined })
 const iso = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString()
-const settle = () => new Promise(r => setTimeout(r, 50))       // let after-response metering finish
+const settle = () => flushApiCallMeter()       // API calls are counted in memory and flushed every second
 async function drain() { while (await runNextJob('t', log)) { /* run every ready job */ } }
 async function customer(k: string) {
   const cid = (await call(k, 'POST', '/customers', {})).json().data.id
@@ -54,6 +54,22 @@ test('every authenticated API call is metered by operation; errors separately; t
   assert.deepEqual(rows, [{ meter: 'api_calls', dimension: 'checkAuth', q: 2 }, { meter: 'api_errors', dimension: 'getCustomer', q: 1 }])
 })
 
+// A burst must not queue one database write per call (the load test showed that starving requests
+// of connections): calls are summed in memory and written as one upsert per flush
+test('API-call metering is batched: a burst becomes one summed counter, written only on flush', async () => {
+  const count = async () => Number((await withTenant(S.ctx(), c => c.query(
+    `SELECT COALESCE(sum(quantity), 0) AS q FROM b2b.usage_daily WHERE meter = 'api_calls' AND dimension = 'checkAuth'`))).rows[0].q)
+  await settle()
+  const before = await count()
+  await Promise.all(Array.from({ length: 25 }, () => call('S', 'GET', '/auth/check')))
+  await settle()
+  assert.equal(await count(), before + 25, 'the flush adds the whole burst (the 1 s timer may have written part of it)')
+  await settle()
+  assert.equal(await count(), before + 25, 'a second flush adds nothing')
+  const rows = await withTenant(S.ctx(), c => c.query(`SELECT 1 FROM b2b.usage_daily WHERE meter = 'api_calls' AND dimension = 'checkAuth'`))
+  assert.equal(rows.rowCount, 1, 'one counter row per org, environment, day and operation')
+})
+
 test('plans: sandbox and pilot by default; the plan sets the rate limits unless an override exists', async () => {
   assert.equal((await withTenant(S.ctx(), c => getEffectivePlan(c, S.ctx()))).code, 'sandbox')
   assert.equal((await withTenant(P.ctx('production'), c => getEffectivePlan(c, P.ctx('production')))).code, 'pilot')
@@ -68,6 +84,7 @@ test('plans: sandbox and pilot by default; the plan sets the rate limits unless 
   await setRateLimitPolicy(P.orgId, 'production', {}, { operator: 'test-suite' })
   await assert.rejects(setOrgPlan(S.orgId, 'sandbox', 'growth', {}, { operator: 'test-suite' }), /always on the sandbox plan/)
   await assert.rejects(setOrgPlan(P.orgId, 'production', 'growth', { price: 1 }, { operator: 'test-suite' }), /Unknown override/)
+  await settle()
   const plan = (await call('P', 'GET', '/billing/plan')).json().data
   assert.equal(plan.plan.code, 'growth')
   assert.equal(plan.monthToDate.apiCalls >= 3, true)

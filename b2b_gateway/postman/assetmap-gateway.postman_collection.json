@@ -1,0 +1,1623 @@
+{
+  "info": {
+    "name": "AssetMap Institution API",
+    "description": "Generated from GET /v1/openapi.json (API version 1.0.0). Set {{baseUrl}} and {{apiKey}} (use a sandbox am_test_ key first), and fill the id variables as you go.\n\nKeys that require HMAC request signing need the signing headers described in the docs; use the TypeScript or Python SDK, which sign for you.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{apiKey}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3001"
+    },
+    {
+      "key": "apiKey",
+      "value": ""
+    },
+    {
+      "key": "customerId",
+      "value": ""
+    },
+    {
+      "key": "consentId",
+      "value": ""
+    },
+    {
+      "key": "assessmentId",
+      "value": ""
+    },
+    {
+      "key": "reportId",
+      "value": ""
+    },
+    {
+      "key": "webhookId",
+      "value": ""
+    },
+    {
+      "key": "deliveryId",
+      "value": ""
+    },
+    {
+      "key": "certificateId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Customers",
+      "item": [
+        {
+          "name": "List customers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                }
+              ]
+            },
+            "description": "operationId: listCustomers\n\nRequired scopes: consent:write\n\nNewest first."
+          },
+          "response": []
+        },
+        {
+          "name": "Create a pseudonymous customer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"externalRef\": \"crm-1042\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers"
+              ]
+            },
+            "description": "operationId: createCustomer\n\nRequired scopes: consent:write\n\nReturns an org-scoped customer id. With externalRef (your own customer reference, never a personal identifier) the call is idempotent: the same reference returns the same customer with 200."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a customer",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}"
+              ]
+            },
+            "description": "operationId: getCustomer\n\nRequired scopes: consent:write"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Consents",
+      "item": [
+        {
+          "name": "List a customer's consents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "consents"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                }
+              ]
+            },
+            "description": "operationId: listConsents\n\nRequired scopes: consent:write\n\nNewest first, all statuses."
+          },
+          "response": []
+        },
+        {
+          "name": "Record a consent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"purpose\": \"credit_assessment\",\n  \"dataScopes\": [\n    \"accounts\",\n    \"investments\",\n    \"liabilities\",\n    \"transactions\"\n  ],\n  \"grantedAt\": \"2026-11-29T10:00:00+05:30\",\n  \"expiresAt\": \"2027-11-29T10:00:00+05:30\",\n  \"collectedBy\": \"institution_digital\",\n  \"evidenceRef\": \"consent-evidence-2026-11-29-0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/consents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "consents"
+              ]
+            },
+            "description": "operationId: recordConsent\n\nRequired scopes: consent:write\n\nRecord the consent your customer gave you (you hold the evidence). Data endpoints then serve only the purposes and data scopes it covers, until it expires or is revoked."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a consent",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/consents/{{consentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "consents",
+                "{{consentId}}"
+              ]
+            },
+            "description": "operationId: getConsent\n\nRequired scopes: consent:write"
+          },
+          "response": []
+        },
+        {
+          "name": "Revoke a consent",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"customer_request\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/consents/{{consentId}}/revoke",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "consents",
+                "{{consentId}}",
+                "revoke"
+              ]
+            },
+            "description": "operationId: revokeConsent\n\nRequired scopes: consent:write\n\nAccess under the consent stops immediately. Data no other valid consent covers is then deleted asynchronously. Revoking twice is harmless."
+          },
+          "response": []
+        },
+        {
+          "name": "Download a consent receipt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/consents/{{consentId}}/receipt",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "consents",
+                "{{consentId}}",
+                "receipt"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "pdf",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: getConsentReceipt\n\nRequired scopes: consent:write"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Data in",
+      "item": [
+        {
+          "name": "Push a customer's financial data",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"format\": \"assetmap.ingest.v1\",\n  \"consentId\": \"1fbdf851-192a-4765-ad85-27de70e804c1\",\n  \"source\": \"account_aggregator\",\n  \"asOf\": \"2026-11-30\",\n  \"accounts\": [\n    {\n      \"type\": \"savings\",\n      \"institution\": \"Example Bank\",\n      \"accountRef\": \"001234567890\",\n      \"holding\": \"single\",\n      \"nominee\": \"registered\",\n      \"currentValue\": \"45,000.00\",\n      \"valuedAt\": \"30/11/2026\",\n      \"details\": {\n        \"interestRate\": 3.5\n      },\n      \"transactions\": {\n        \"items\": [\n          {\n            \"txnId\": \"S81234\",\n            \"date\": \"01-Nov-2026\",\n            \"amount\": \"60,000.00\",\n            \"type\": \"Cr\",\n            \"narration\": \"SAL CR NOV 2026\"\n          },\n          {\n            \"date\": \"2026-11-03\",\n            \"amount\": -15000,\n            \"mode\": \"NACH\",\n            \"narration\": \"NACH DR EXAMPLE FIN EMI\"\n          }\n        ]\n      }\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/data",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "data"
+              ]
+            },
+            "description": "operationId: pushCustomerData\n\nRequired scopes: data:write\n\nassetmap.ingest.v1 format (see the ingest schema guide). Only data inside the named consent is stored; unreadable or out-of-scope items are rejected individually. Account numbers and narrations are never stored."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Customer data",
+      "item": [
+        {
+          "name": "Unified holdings view",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/assets?purpose=credit_assessment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "assets"
+              ],
+              "query": [
+                {
+                  "key": "purpose",
+                  "value": "credit_assessment",
+                  "description": "Why the data is needed; a consent for this purpose must cover the data"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent for the purpose that covers the most)"
+                },
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                }
+              ]
+            },
+            "description": "operationId: listHoldings\n\nRequired scopes: assets:read\n\nAccounts, investments, insurance, liabilities and property the consent covers. 403 CONSENT_REQUIRED (no valid consent for the purpose, revoked, or not covering the data) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        },
+        {
+          "name": "Net worth with breakdown",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/networth?purpose=credit_assessment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "networth"
+              ],
+              "query": [
+                {
+                  "key": "purpose",
+                  "value": "credit_assessment",
+                  "description": "Why the data is needed; a consent for this purpose must cover the data"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent for the purpose that covers the most)"
+                }
+              ]
+            },
+            "description": "operationId: getNetWorth\n\nRequired scopes: assets:read\n\nAssets minus liabilities over the consented scopes. completeness.partial is true when the consent leaves out liabilities or some assets, or values are missing. 403 CONSENT_REQUIRED (no valid consent for the purpose, revoked, or not covering the data) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        },
+        {
+          "name": "Income, spending and recurring obligations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/cashflow?purpose=credit_assessment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "cashflow"
+              ],
+              "query": [
+                {
+                  "key": "purpose",
+                  "value": "credit_assessment",
+                  "description": "Why the data is needed; a consent for this purpose must cover the data"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent for the purpose that covers the most)"
+                },
+                {
+                  "key": "months",
+                  "value": "12",
+                  "disabled": true,
+                  "description": "Months of history, ending with the latest transaction month"
+                }
+              ]
+            },
+            "description": "operationId: getCashflow\n\nRequired scopes: cashflow:read\n\nMonthly totals by group, category totals, and recurring payments and income detected from categorised transactions. No narrations or counterparties are returned. Needs a consent covering transactions. 403 CONSENT_REQUIRED (no valid consent for the purpose, revoked, or not covering the data) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        },
+        {
+          "name": "Insurance coverage and nominee gaps",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/insurance-gaps?purpose=credit_assessment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "insurance-gaps"
+              ],
+              "query": [
+                {
+                  "key": "purpose",
+                  "value": "credit_assessment",
+                  "description": "Why the data is needed; a consent for this purpose must cover the data"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent for the purpose that covers the most)"
+                }
+              ]
+            },
+            "description": "operationId: getInsuranceGaps\n\nRequired scopes: assets:read\n\nRule-of-thumb coverage gaps (versioned methodology returned with the result) and holdings without a registered nominee. Needs a consent covering insurance; income (transactions) and liabilities sharpen the life-cover estimate. Decision support, not advice. 403 CONSENT_REQUIRED (no valid consent for the purpose, revoked, or not covering the data) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Lending",
+      "item": [
+        {
+          "name": "List a customer's assessments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/assessments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "assessments"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                }
+              ]
+            },
+            "description": "operationId: listAssessments\n\nRequired scopes: score:read\n\nNewest first."
+          },
+          "response": []
+        },
+        {
+          "name": "Request a credit-support assessment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"loan\": {\n    \"amount\": 500000,\n    \"tenureMonths\": 36,\n    \"annualRatePct\": 11\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/assessments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "assessments"
+              ]
+            },
+            "description": "operationId: requestAssessment\n\nRequired scopes: score:read\n\nAsynchronous. Uses the customer's credit_assessment consent. The result (GET /v1/assessments/{id}) is decision support: a score band, reason codes, FOIR, obligations, collateral after haircuts and data-quality flags. It never approves or rejects. Needs a valid consent for the purpose (403 CONSENT_REQUIRED / CONSENT_EXPIRED). The result is withdrawn if that consent later ends."
+          },
+          "response": []
+        },
+        {
+          "name": "Get an assessment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/assessments/{{assessmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "assessments",
+                "{{assessmentId}}"
+              ]
+            },
+            "description": "operationId: getAssessment\n\nRequired scopes: score:read"
+          },
+          "response": []
+        },
+        {
+          "name": "Send feedback or open a dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"feedback\",\n  \"reasonCode\": \"helpful\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/assessments/{{assessmentId}}/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "assessments",
+                "{{assessmentId}}",
+                "feedback"
+              ]
+            },
+            "description": "operationId: submitAssessmentFeedback\n\nRequired scopes: score:read\n\nA dispute flags the result for human review (humanReview.disputed) and is recorded in the audit log."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Estate",
+      "item": [
+        {
+          "name": "Request an estate and asset-discovery report",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/estate-reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "estate-reports"
+              ]
+            },
+            "description": "operationId: requestEstateReport\n\nRequired scopes: estate:read\n\nAsynchronous. Uses the customer's estate_planning consent. The report (GET /v1/estate-reports/{id}, JSON or PDF) lists assets, nominee status and possible unclaimed assets; every lead carries a confidence label and is a lead, not proof. Needs a valid consent for the purpose (403 CONSENT_REQUIRED / CONSENT_EXPIRED). The result is withdrawn if that consent later ends."
+          },
+          "response": []
+        },
+        {
+          "name": "Get an estate report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/estate-reports/{{reportId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "estate-reports",
+                "{{reportId}}"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: getEstateReport\n\nRequired scopes: estate:read"
+          },
+          "response": []
+        },
+        {
+          "name": "Send feedback or open a dispute",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"feedback\",\n  \"reasonCode\": \"helpful\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/estate-reports/{{reportId}}/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "estate-reports",
+                "{{reportId}}",
+                "feedback"
+              ]
+            },
+            "description": "operationId: submitEstateReportFeedback\n\nRequired scopes: estate:read\n\nA dispute flags the result for human review (humanReview.disputed) and is recorded in the audit log."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Wealth",
+      "item": [
+        {
+          "name": "Wealth summary: allocation, concentration and liquidity",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/wealth?purpose=credit_assessment",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "wealth"
+              ],
+              "query": [
+                {
+                  "key": "purpose",
+                  "value": "credit_assessment",
+                  "description": "Why the data is needed; a consent for this purpose must cover the data"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent for the purpose that covers the most)"
+                }
+              ]
+            },
+            "description": "operationId: getWealthSummary\n\nRequired scopes: assets:read\n\nConsolidated holdings by asset class with concentration and liquidity flags (methodology wealth-summary 1.0.0). Uses transactions, when consented, to compare liquid assets with monthly outgoings. Decision support, not advice. Needs a valid consent for the purpose (403 CONSENT_REQUIRED / CONSENT_EXPIRED)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Webhooks",
+      "item": [
+        {
+          "name": "List webhook endpoints",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks"
+              ]
+            },
+            "description": "operationId: listWebhooks\n\nRequired scopes: webhooks:manage"
+          },
+          "response": []
+        },
+        {
+          "name": "Register a webhook endpoint",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"url\": \"https://hooks.example.com/assetmap\",\n  \"eventTypes\": [\n    \"assessment.completed\",\n    \"consent.revoked\"\n  ],\n  \"description\": \"Production receiver\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks"
+              ]
+            },
+            "description": "operationId: createWebhook\n\nRequired scopes: webhooks:manage\n\nHTTPS only, public addresses only, at most 10 per environment. Events: assessment.completed, estate_report.completed, consent.revoked, data.refreshed, key.expiring. The signing secret is returned once."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a webhook endpoint",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            },
+            "description": "operationId: getWebhook\n\nRequired scopes: webhooks:manage"
+          },
+          "response": []
+        },
+        {
+          "name": "Update or enable/disable a webhook endpoint",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"active\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            },
+            "description": "operationId: updateWebhook\n\nRequired scopes: webhooks:manage\n\nRe-enabling an endpoint that was disabled for repeated failures resets its failure count."
+          },
+          "response": []
+        },
+        {
+          "name": "Delete a webhook endpoint",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/{{webhookId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "{{webhookId}}"
+              ]
+            },
+            "description": "operationId: deleteWebhook\n\nRequired scopes: webhooks:manage\n\nPending deliveries to it are cancelled."
+          },
+          "response": []
+        },
+        {
+          "name": "Rotate the signing secret",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"overlapHours\": 24\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/{{webhookId}}/rotate-secret",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "{{webhookId}}",
+                "rotate-secret"
+              ]
+            },
+            "description": "operationId: rotateWebhookSecret\n\nRequired scopes: webhooks:manage\n\nReturns the new secret once. The old one keeps signing alongside it for overlapHours (0-72, default 24)."
+          },
+          "response": []
+        },
+        {
+          "name": "Send a test event",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhooks/{{webhookId}}/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhooks",
+                "{{webhookId}}",
+                "test"
+              ]
+            },
+            "description": "operationId: sendWebhookTest\n\nRequired scopes: webhooks:manage\n\nQueues a webhook.test event to this endpoint only; follow it in the delivery log."
+          },
+          "response": []
+        },
+        {
+          "name": "Delivery log",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhook-deliveries",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhook-deliveries"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                },
+                {
+                  "key": "endpointId",
+                  "value": "value",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: listWebhookDeliveries\n\nRequired scopes: webhooks:manage\n\nNewest first. status=dead lists the dead-letter deliveries."
+          },
+          "response": []
+        },
+        {
+          "name": "A delivery, with its payload and every attempt",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhook-deliveries/{{deliveryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhook-deliveries",
+                "{{deliveryId}}"
+              ]
+            },
+            "description": "operationId: getWebhookDelivery\n\nRequired scopes: webhooks:manage"
+          },
+          "response": []
+        },
+        {
+          "name": "Replay a delivery",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/webhook-deliveries/{{deliveryId}}/replay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "webhook-deliveries",
+                "{{deliveryId}}",
+                "replay"
+              ]
+            },
+            "description": "operationId: replayWebhookDelivery\n\nRequired scopes: webhooks:manage\n\nSends the same event again to the same endpoint as a new delivery (any status, including dead)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Privacy",
+      "item": [
+        {
+          "name": "Erase a customer (right to erasure)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"data_principal_request\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/erasure",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "erasure"
+              ]
+            },
+            "description": "operationId: eraseCustomer\n\nRequired scopes: consent:write\n\nSynchronous and verified: revokes the customer's consents, deletes their data and derived results, then checks nothing remains; if anything does, nothing is changed. Returns the certificate of erasure. A second call returns 409 CUSTOMER_ALREADY_ERASED with the certificate id."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a certificate of erasure",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/erasure-certificates/{{certificateId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "erasure-certificates",
+                "{{certificateId}}"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: getErasureCertificate\n\nRequired scopes: consent:write"
+          },
+          "response": []
+        },
+        {
+          "name": "Retention policy for this environment",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/retention-policy",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "retention-policy"
+              ]
+            },
+            "description": "operationId: getRetentionPolicy\n\nAny scope\n\nHow long data is kept after consent ends and what happens to it, how long results and webhook logs are kept. Set by AssetMap on the organisation's instruction. Any scope."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Audit",
+      "item": [
+        {
+          "name": "Audit log",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/audit-events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "audit-events"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01T00:00:00Z",
+                  "disabled": true,
+                  "description": "ISO 8601; events at or after"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30T23:59:59Z",
+                  "disabled": true,
+                  "description": "ISO 8601; events before"
+                },
+                {
+                  "key": "action",
+                  "value": "value",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: listAuditEvents\n\nRequired scopes: audit:read\n\nThe organisation's hash-chained audit log, oldest first: who did what, when, under which consent and key. One chain covers both environments; each event names its environment."
+          },
+          "response": []
+        },
+        {
+          "name": "Export the audit log for an auditor",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/audit-events/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "audit-events",
+                "export"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-11-01T00:00:00Z",
+                  "disabled": true,
+                  "description": "ISO 8601; events at or after"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30T23:59:59Z",
+                  "disabled": true,
+                  "description": "ISO 8601; events before"
+                }
+              ]
+            },
+            "description": "operationId: exportAuditEvents\n\nRequired scopes: audit:read\n\nUp to 50,000 events (413 EXPORT_TOO_LARGE beyond; narrow the range). The summary line reports whether the hash chain verifies over the range, and the current chain head."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Billing",
+      "item": [
+        {
+          "name": "Plan, allowances and usage this month",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/billing/plan",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "billing",
+                "plan"
+              ]
+            },
+            "description": "operationId: getBillingPlan\n\nAny scope\n\nThe plan for this environment (sandbox is always free) with month-to-date usage (IST calendar month) and what remains of each allowance. Any scope."
+          },
+          "response": []
+        },
+        {
+          "name": "Monthly usage statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/billing/statement",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "billing",
+                "statement"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "2026-11",
+                  "disabled": true,
+                  "description": "YYYY-MM"
+                },
+                {
+                  "key": "format",
+                  "value": "json",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "operationId: getUsageStatement\n\nAny scope\n\nUsage and charges for an IST calendar month (default: the current, provisional month). Amounts in paise, before GST. Any scope."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Sandbox",
+      "item": [
+        {
+          "name": "Sandbox personas and their ids",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/sandbox/personas",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "sandbox",
+                "personas"
+              ]
+            },
+            "description": "operationId: listSandboxPersonas\n\nAny scope\n\nSandbox keys only (403 SANDBOX_ONLY otherwise). The synthetic personas and demo customers, with customer and consent ids to call the data endpoints with."
+          },
+          "response": []
+        },
+        {
+          "name": "Regenerate the sandbox personas",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/sandbox/reset",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "sandbox",
+                "reset"
+              ]
+            },
+            "description": "operationId: resetSandbox\n\nRequired scopes: consent:write\n\nSandbox keys only. Regenerates every persona as of today; customer and consent ids stay the same. Once a minute per organisation (429 SANDBOX_RESET_THROTTLED)."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Account",
+      "item": [
+        {
+          "name": "Check an API key",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/auth/check",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "auth",
+                "check"
+              ]
+            },
+            "description": "operationId: checkAuth\n\nAny scope\n\nThe organisation, environment, scopes and settings of the calling key. Any scope."
+          },
+          "response": []
+        },
+        {
+          "name": "Usage and quota",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/usage",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "usage"
+              ]
+            },
+            "description": "operationId: getUsage\n\nAny scope\n\nRate-limit and daily-quota counters for this key and organisation (this call included), and stored resource counts. Any scope."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

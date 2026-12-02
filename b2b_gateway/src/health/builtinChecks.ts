@@ -1,6 +1,7 @@
 import type { Pool } from 'pg'
 import type { Redis } from 'ioredis'
 import { registerHealthCheck, type HealthCheck } from './checks.js'
+import { jobQueueCheck, webhookQueueCheck } from './queueChecks.js'
 
 // The newest backend migration this gateway build depends on. Bump it whenever a phase adds a
 // migration the gateway code reads or writes, so a deploy against an un-migrated database
@@ -81,4 +82,6 @@ export function registerBuiltinChecks(deps: { pool: Pool; redis: Redis }): void 
   registerHealthCheck(redisCheck(deps.redis))
   registerHealthCheck(schemaVersionCheck(deps.pool))
   registerHealthCheck(rlsRoleCheck(deps.pool))
+  registerHealthCheck(jobQueueCheck(deps.pool))
+  registerHealthCheck(webhookQueueCheck(deps.pool))
 }

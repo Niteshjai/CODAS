@@ -136,11 +136,11 @@ export function applyV1Pipeline(app: FastifyInstance): void {
     }
   })
 
-  // Meter every authenticated call after the response (never delays or fails the request)
+  // Count every authenticated call after the response (batched; see meterApiCall)
   app.addHook('onResponse', async (req, reply) => {
     if (!req.tenant || req.routeOptions.config?.public) return
     const operation = (req.routeOptions.schema as { operationId?: string } | undefined)?.operationId ?? `${req.method} ${req.routeOptions.url ?? 'unknown'}`
-    await meterApiCall(req.tenant, operation, reply.statusCode).catch(err => req.log.warn({ err: (err as Error).message }, 'could not meter the API call'))
+    meterApiCall(req.tenant, operation, reply.statusCode)
   })
 
   app.addHook('onSend', async (req, reply, payload) => {

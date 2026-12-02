@@ -22,6 +22,11 @@ The machine-readable contract is `GET /v1/openapi.json` (OpenAPI 3.1, generated 
 
 First version of the institution API.
 
+- Operations (outside the `/v1` contract): `GET /status` public status data (components and their
+  status, cached 30 s); `job_queue` and `webhook_queue` backlog health checks; `LOG_LEVEL` setting.
+  Usage counters for API calls (`GET /v1/usage`, `GET /v1/billing/plan`) are written once a second,
+  so they can lag the latest calls by up to a second.
+
 - Authentication: API keys (`am_live_` / `am_test_`) with scopes, expiry, rotation, IP allowlists,
   optional HMAC request signing; rate limits and daily quotas with `X-RateLimit-*` / `X-Quota-*`
   headers; `Idempotency-Key` on every POST. `GET /v1/auth/check`.
@@ -53,3 +58,6 @@ First version of the institution API.
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.
+- Developer tools (not part of the `/v1` contract; they change no endpoint): public docs at
+  `GET /docs`, a Postman collection, and TypeScript and Python clients, all generated from the
+  OpenAPI document (`npm run dx:generate`; ADR 0012). The clients are not published yet.

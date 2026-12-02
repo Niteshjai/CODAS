@@ -34,7 +34,7 @@ Status: **Implemented** (in code, tested) · **Partial** (some of it) · **Gap**
 | 21 | Business continuity, backups | A.5.29, A.5.30, A.8.13, A.8.14 | A1.2, A1.3 | Gap | Rollback scripts export data before destructive changes | Backup policy, restore tests, RTO/RPO targets (Ops) |
 | 22 | Change management | A.8.32 | CC8.1 | Partial | PR-based changes, CI gates, migrations with tested rollbacks | Approval rules on `main`, production change log (Engineering) |
 | 23 | Test data | A.8.33 | CC8.1 | Implemented | Synthetic sandbox personas; sandbox cannot reach real vendors or consumer data (DB-enforced) | — |
-| 24 | Capacity, availability | A.8.6 | A1.1 | Partial | Rate limits, quotas, fair job queue, circuit breakers | Load test and capacity plan (Phase 11) (Engineering) |
+| 24 | Capacity, availability | A.8.6 | A1.1 | Partial | Rate limits, quotas, fair job queue, circuit breakers; queue backlog health checks and public status data; load test with documented results (`docs/load-test-results.md`); design targets (`docs/slo.md`) | Production monitoring and alerting, capacity plan from production measurements, multi-instance and failover tests (Engineering, Ops) |
 | 25 | People controls | A.6.1–A.6.8 | CC1.4 | Gap | — | Screening, training, NDAs, disciplinary process (HR) |
 | 26 | Physical security | A.7.x | CC6.4 | Gap (inherited) | Hosted on cloud providers | Collect provider attestations (Management) |
 | 27 | Data residency | A.5.31, A.5.34 | P / contractual | Partial | data-residency.md lists every component | Verify region of each component; move any non-India component holding customer data (Ops) |
