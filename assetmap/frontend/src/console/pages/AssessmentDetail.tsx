@@ -16,13 +16,24 @@ interface Detail {
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
 const str = (v: unknown) => (typeof v === 'string' ? v : null)
-const human = (s: string) => s.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2')
+/** "averageMonthlyIncome" -> "Average monthly income"; FOIR and EMI stay acronyms. */
+const human = (s: string) => {
+  const t = s.replace(/_/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  return (t.charAt(0).toUpperCase() + t.slice(1)).replace(/\bfoir\b/gi, 'FOIR').replace(/\bemi\b/gi, 'EMI')
+}
 // Pack amounts are rupees (not paise)
 const inr = (n: unknown) => (typeof n === 'number' ? n.toLocaleString('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }) : '—')
 
 function scalar(k: string, v: unknown): string {
   if (v === null || v === undefined) return '—'
-  if (typeof v === 'number') return /amount|income|obligation|assets|liabilit|estate|value|lendable|emi|overdue/i.test(k) && !/months|history|count|holdings|leads/i.test(k) ? inr(v) : /foir|coverage|utilisation|variability/i.test(k) ? `${(v <= 1.5 ? v * 100 : v).toFixed(1)}%` : v.toLocaleString('en-IN')
+  if (typeof v === 'number') {
+    // Pack ratios are fractions (FOIR 0.16 = 16%); coverage is a multiple of the amount requested
+    if (/^coverage/i.test(k)) return `${v.toFixed(2)}×`
+    if (/foir|variability|utilisation|ratio/i.test(k)) return `${(v * 100).toFixed(1)}%`
+    if (/months|history|count|holdings|leads/i.test(k)) return v.toLocaleString('en-IN')
+    if (/amount|income|obligation|assets|liabilit|estate|value|lendable|emi|overdue/i.test(k)) return inr(v)
+    return v.toLocaleString('en-IN')
+  }
   if (typeof v === 'boolean') return v ? 'Yes' : 'No'
   return String(v)
 }

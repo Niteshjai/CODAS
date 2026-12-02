@@ -59,6 +59,8 @@ test('owner enrols, uses every page, steps up, signs out and back in', async ({ 
   await expect(page).toHaveURL(/\/console\/overview$/)
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
   const nav = page.getByRole('navigation', { name: 'Console' }).first()
+  // The menu renders once the session has loaded; reading it earlier returns nothing
+  await expect(nav.getByRole('link', { name: 'Your account', exact: true })).toBeVisible()
   const labels = (await nav.getByRole('link').allTextContents()).map(l => l.trim())
   expect(labels).toEqual(expect.arrayContaining(['Overview', 'API keys', 'Webhooks', 'Consents', 'Customers', 'Assessments', 'Usage & billing', 'Audit log', 'Team', 'Branding', 'Your account']))
   // CONSOLE_SHOTS=<dir> also saves a light and dark screenshot of each page for visual review
