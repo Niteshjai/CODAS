@@ -4,7 +4,7 @@ import { pool } from '../db/connection'
 import { willBuilder, WillError } from '../services/willBuilder'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { WillCreateSchema, WillUpdateSchema, WillBeneficiarySchema, WillAllocationSchema } from '../utils/validators'
-import { planEnforcer } from '../plans/planEnforcer'
+import { checkLimit, isEntitlementsUnavailable, recordUsage, requireFeature, sendEntitlementsUnavailable } from '../platform/entitlements'
 
 const idParams = {
   type: 'object',
@@ -24,12 +24,13 @@ function handleError(request: FastifyRequest, reply: FastifyReply, error: unknow
     const code = error.statusCode === 404 ? ERROR_CODES.NOT_FOUND : ERROR_CODES.VALIDATION_ERROR
     return reply.status(error.statusCode).send(errorResponse(code, error.message))
   }
+  if (isEntitlementsUnavailable(error)) return sendEntitlementsUnavailable(reply)
   request.log.error(error)
   return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, fallback))
 }
 
 export const willRoutes: FastifyPluginAsync = async (fastify) => {
-  const guard = [verifyAccessToken, planEnforcer.requireFeature('will_builder', pool)]
+  const guard = [verifyAccessToken, requireFeature('will_builder', { as: 'legacy' })]
 
   // Resume the user's active will (null when they haven't started one)
   fastify.get('/current', { preHandler: guard }, async (request, reply) => {
@@ -96,13 +97,13 @@ export const willRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const userId = request.user!.id
 
-      const limitCheck = await planEnforcer.checkLimit(pool, userId, 'will_builder', 'limit_will_allocations');
+      const limitCheck = await checkLimit(userId, 'will_builder', 'limit_will_allocations', { as: 'legacy' });
       if (!limitCheck.allowed) {
         return reply.status(403).send(errorResponse(ERROR_CODES.UNAUTHORIZED, 'You have reached your will allocation limit. Please upgrade your plan.'));
       }
 
       const allocationId = await willBuilder.addAllocation(pool, userId, (request.params as any).id, request.body as any)
-      await planEnforcer.incrementUsage(pool, userId, 'will_builder');
+      await recordUsage(userId, 'will_builder', { as: 'legacy' });
 
       return successResponse({ allocationId })
     } catch (error) {

@@ -1,6 +1,6 @@
 import { Pool }    from 'pg'
 import { memberName, FamilyError } from './familyVault'
-import { COUNTED_ASSET_CLASSES } from '../scoring/assetClasses'
+import { COUNTED_ASSET_CLASSES } from '../shared/assetClasses'
 import { mergeUserContacts } from '../platform/identityClient'
 
 // Classes whose current_value_paise is a holding. The rest (INSURANCE_* sum assured or

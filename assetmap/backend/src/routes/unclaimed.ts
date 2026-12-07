@@ -5,13 +5,13 @@ import { unclaimedAssets } from '../services/unclaimedAssets'
 import { UnclaimedAssetModel } from '../models/unclaimedAsset'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { UnclaimedSearchSchema } from '../utils/validators'
-import { planEnforcer } from '../plans/planEnforcer'
+import { checkLimit, isEntitlementsUnavailable, recordUsage, requireFeature, sendEntitlementsUnavailable } from '../platform/entitlements'
 import { getUserContact, getUserIdentifiers } from '../platform/identityClient'
 import { decryptPII } from '../utils/encryption'
 
 export const unclaimedRoutes: FastifyPluginAsync = async (fastify, opts) => {
   fastify.get('/assets', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('unclaimed_search', pool)]
+    preHandler: [verifyAccessToken, requireFeature('unclaimed_search', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const userId = request.user!.id
@@ -24,13 +24,13 @@ export const unclaimedRoutes: FastifyPluginAsync = async (fastify, opts) => {
   })
   fastify.post('/search/initiate', {
     schema: { body: UnclaimedSearchSchema },
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('unclaimed_search', pool)]
+    preHandler: [verifyAccessToken, requireFeature('unclaimed_search', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const userId = request.user!.id
       const body = request.body as any
 
-      const limitCheck = await planEnforcer.checkLimit(pool, userId, 'unclaimed_search', 'limit_unclaimed_searches_py');
+      const limitCheck = await checkLimit(userId, 'unclaimed_search', 'limit_unclaimed_searches_py', { as: 'legacy' });
       if (!limitCheck.allowed) {
         return reply.status(403).send(errorResponse(ERROR_CODES.UNAUTHORIZED, 'You have reached your unclaimed search limit. Please upgrade your plan.'));
       }
@@ -63,17 +63,18 @@ export const unclaimedRoutes: FastifyPluginAsync = async (fastify, opts) => {
         aadhaarHash: user.aadhaarHash,
       })
 
-      await planEnforcer.incrementUsage(pool, userId, 'unclaimed_search', 'year');
+      await recordUsage(userId, 'unclaimed_search', { as: 'legacy', period: 'year' });
 
       return successResponse({ searchId })
     } catch (error) {
+      if (isEntitlementsUnavailable(error)) return sendEntitlementsUnavailable(reply)
       request.log.error(error)
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to initiate search'))
     }
   })
 
   fastify.get('/search/:id', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('unclaimed_search', pool)]
+    preHandler: [verifyAccessToken, requireFeature('unclaimed_search', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const userId = request.user!.id

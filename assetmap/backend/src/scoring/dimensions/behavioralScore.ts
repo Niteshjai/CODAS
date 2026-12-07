@@ -1,41 +1,19 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import { DimensionResult } from './assetStrengthScore'
-import { USER_TRANSACTIONS_SQL } from './transactionSource'
 
-export async function behavioralScore(
-  pool: Pool,
-  userId: string
-): Promise<DimensionResult> {
+export function behavioralScore(
+  inputs: ScoringInputs
+): DimensionResult {
 
-  // Transaction regularity analysis
-  const txResult = await pool.query(`
-    SELECT
-      COUNT(*)                                AS total_tx,
-      COUNT(DISTINCT DATE_TRUNC('month', value_date))
-                                              AS active_months,
-      SUM(CASE WHEN transaction_type = 'CREDIT' THEN amount_paise ELSE 0 END)
-                                              AS total_credits,
-      SUM(CASE WHEN transaction_type = 'DEBIT'  THEN amount_paise ELSE 0 END)
-                                              AS total_debits,
-      COUNT(CASE WHEN description ILIKE ANY(
-              ARRAY['%bounce%','%returned%','%nsf%']
-            ) THEN 1 END)                    AS bounce_count,
-      COUNT(CASE WHEN description ILIKE ANY(
-              ARRAY['%mutual fund%','%sip%','%nps%','%ppf%']
-            ) THEN 1 END)                    AS investment_tx_count
-    FROM ${USER_TRANSACTIONS_SQL} tx
-    WHERE user_id = $1
-    AND value_date >= NOW() - INTERVAL '12 months'
-  `, [userId])
+  // Transaction regularity analysis (12-month totals computed in accounts)
+  const tx = inputs.transactions.behaviour12m
 
-  const tx = txResult.rows[0]
-
-  const totalTx         = parseInt(tx.total_tx)         || 0
-  const activeMonths    = parseInt(tx.active_months)     || 0
-  const totalCredits    = parseInt(tx.total_credits)     || 0
-  const totalDebits     = parseInt(tx.total_debits)      || 0
-  const bounceCount     = parseInt(tx.bounce_count)      || 0
-  const investmentTx    = parseInt(tx.investment_tx_count)|| 0
+  const totalTx         = tx.totalTx
+  const activeMonths    = tx.activeMonths
+  const totalCredits    = tx.creditsPaise
+  const totalDebits     = tx.debitsPaise
+  const bounceCount     = tx.bounceCount
+  const investmentTx    = tx.investmentTxCount
 
   // Savings ratio
   const netCashflow   = totalCredits - totalDebits

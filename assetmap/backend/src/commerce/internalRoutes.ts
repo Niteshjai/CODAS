@@ -11,6 +11,15 @@ import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 
 const IdParam = z.object({ id: z.string().uuid() })
 const PlanQuery = z.object({ features: z.string().max(500).optional() })
+const FeatureParam = z.object({ id: z.string().uuid(), feature: z.string() })
+const LimitQuery = z.object({ limitField: z.string().max(60).optional() })
+const UsageBody = z.object({
+  feature: z.string(),
+  action: z.enum(['consume', 'record', 'release']),
+  period: z.enum(['month', 'year']).optional(),
+  limitField: z.string().max(60).optional(),
+})
+const KNOWN_FEATURES = new Set<string>(Object.keys(FEATURE_LABELS))
 const DevPlanBody = z.object({ planId: z.enum(['pro']) })
 
 export async function registerCommerceInternalRoutes(app: FastifyInstance): Promise<void> {
@@ -34,6 +43,63 @@ export async function registerCommerceInternalRoutes(app: FastifyInstance): Prom
         features[f] = { allowed: c.allowed, ...(c.requiredPlan ? { requiredPlan: c.requiredPlan } : {}) }
       }
       return successResponse({ planId, features })
+    })
+
+    // Entitlements: the user's plan id and rank, the plan's limits, and for `?features=a,b` each
+    // feature's access (allowed / requiredPlan / upgradeUrl, the fields of the 402 body) and
+    // current-period usage. A user without a subscription is on the free plan.
+    scope.get('/users/:id/entitlements', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      const q = PlanQuery.safeParse(request.query)
+      if (!p.success || !q.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      const wanted = (q.data.features ?? '').split(',').map(s => s.trim()).filter(Boolean)
+      if (wanted.length > 20 || wanted.some(f => !KNOWN_FEATURES.has(f))) {
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Unknown feature'))
+      }
+      return successResponse(await planEnforcer.getEntitlements(pool, p.data.id, wanted as FeatureKey[]))
+    })
+
+    // A quota's state without consuming it: same answer as planEnforcer.checkLimit
+    // (`?limitField=limit_pdf_reports_pm`, a column of plans).
+    scope.get('/users/:id/usage/:feature', async (request, reply) => {
+      const p = FeatureParam.safeParse(request.params)
+      const q = LimitQuery.safeParse(request.query)
+      if (!p.success || !q.success || !KNOWN_FEATURES.has(p.data.feature) || !q.data.limitField) {
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      }
+      try {
+        return successResponse(await planEnforcer.checkLimit(pool, p.data.id, p.data.feature as FeatureKey, q.data.limitField))
+      } catch (err) {
+        if (!/^Invalid limit field/.test((err as Error).message)) throw err
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid limit field'))
+      }
+    })
+
+    // Change a usage counter. `consume` checks the quota and counts one unit atomically (allowed
+    // false = nothing was counted); `record` counts one unit without checking (the old
+    // incrementUsage); `release` gives a consumed unit back when the work failed.
+    scope.post('/users/:id/usage', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      const b = UsageBody.safeParse(request.body)
+      if (!p.success || !b.success || !KNOWN_FEATURES.has(b.data.feature)) {
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      }
+      const { feature, action, period, limitField } = b.data
+      const f = feature as FeatureKey
+      try {
+        if (action === 'record') {
+          await planEnforcer.incrementUsage(pool, p.data.id, f, period ?? 'month')
+          return successResponse({ allowed: true, consumed: true })
+        }
+        if (action === 'release') {
+          await planEnforcer.releaseUsage(pool, p.data.id, f, period)
+          return successResponse({ released: true })
+        }
+        return successResponse(await planEnforcer.consumeUsage(pool, p.data.id, f, { limitField, period }))
+      } catch (err) {
+        if (!/^Invalid limit field/.test((err as Error).message)) throw err
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid limit field'))
+      }
     })
 
     // Development login only: gives the seeded user an active Pro subscription so plan gates can

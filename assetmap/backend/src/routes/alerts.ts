@@ -6,7 +6,7 @@ import { dormantAccountFinder } from '../services/dormantAccountFinder'
 import { netWorthTracker } from '../services/netWorthTracker'
 import { pool } from '../db/connection'
 import { AlertsPreferencesSchema } from '../utils/validators'
-import { planEnforcer } from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { getNotificationPrefs, updateNotificationPrefs } from '../accounts/alertPreferences'
 import { SettingsError } from '../utils/settingsError'
 
@@ -14,7 +14,7 @@ export async function engagementRoutes(app: FastifyInstance) {
 
   // ── Alerts
   app.get('/alerts', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('email_alerts', pool)],
+    preHandler: [verifyAccessToken, requireFeature('email_alerts', { as: 'accounts' })],
     handler: async (request, reply) => {
       const { limit = 20, offset = 0 } = request.query as Record<string, any>
       const [alerts, unread] = await Promise.all([
@@ -26,7 +26,7 @@ export async function engagementRoutes(app: FastifyInstance) {
   })
 
   app.post('/alerts/read-all', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('email_alerts', pool)],
+    preHandler: [verifyAccessToken, requireFeature('email_alerts', { as: 'accounts' })],
     handler: async (request, reply) => {
       await alertService.markAllRead(pool, request.user!.id)
       return { success: true }
@@ -60,7 +60,7 @@ export async function engagementRoutes(app: FastifyInstance) {
 
   // ── Nominee checker
   app.get('/nominee/status', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('nominee_checker', pool)],
+    preHandler: [verifyAccessToken, requireFeature('nominee_checker', { as: 'accounts' })],
     handler: async (request, reply) => {
       const status = await nomineeChecker.getNomineeStatus(
         pool, request.user!.id
@@ -71,7 +71,7 @@ export async function engagementRoutes(app: FastifyInstance) {
 
   // ── Dormant accounts
   app.get('/dormant', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('dormant_finder', pool)],
+    preHandler: [verifyAccessToken, requireFeature('dormant_finder', { as: 'accounts' })],
     handler: async (request, reply) => {
       const data = await dormantAccountFinder.getDormantAccounts(
         pool, request.user!.id
@@ -81,7 +81,7 @@ export async function engagementRoutes(app: FastifyInstance) {
   })
 
   app.post('/dormant/:accountId/acknowledge', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('dormant_finder', pool)],
+    preHandler: [verifyAccessToken, requireFeature('dormant_finder', { as: 'accounts' })],
     handler: async (request, reply) => {
       const { accountId } = request.params as { accountId: string }
       await dormantAccountFinder.acknowledgeAccount(
@@ -93,7 +93,7 @@ export async function engagementRoutes(app: FastifyInstance) {
 
   // ── Net worth tracker
   app.get('/networth/history', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('networth_tracker', pool)],
+    preHandler: [verifyAccessToken, requireFeature('networth_tracker', { as: 'accounts' })],
     schema: {
       querystring: {
         type: 'object',
@@ -112,7 +112,7 @@ export async function engagementRoutes(app: FastifyInstance) {
   })
 
   app.get('/networth/latest', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('networth_tracker', pool)],
+    preHandler: [verifyAccessToken, requireFeature('networth_tracker', { as: 'accounts' })],
     handler: async (request, reply) => {
       const snapshot = await netWorthTracker.getLatestSnapshot(
         pool, request.user!.id

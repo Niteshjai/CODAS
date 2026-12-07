@@ -1,23 +1,24 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import { DimensionResult } from './assetStrengthScore'
-import { COUNTED_ASSET_CLASSES, effectiveLiquidity } from '../assetClasses'
+import { COUNTED_ASSET_CLASSES, effectiveLiquidity } from '../../shared/assetClasses'
 
-export async function liquidityScore(
-  pool: Pool,
-  userId: string,
+export function liquidityScore(
+  inputs: ScoringInputs,
   requestedAmountPaise: number
-): Promise<DimensionResult> {
+): DimensionResult {
 
   // Only holdings count (no insurance cover, unrecovered unclaimed money or unverified claims).
   // ai_liquidity_score is the agent's AI view; without one each class has a fixed liquidity.
-  const result = await pool.query(`
-    SELECT asset_class, ai_liquidity_score,
-           COALESCE(SUM(current_value_paise), 0) AS total_value
-    FROM canonical_assets
-    WHERE user_id = $1 AND is_active = true
-    AND asset_class = ANY($2)
-    GROUP BY asset_class, ai_liquidity_score
-  `, [userId, COUNTED_ASSET_CLASSES])
+  const counted = new Set<string>(COUNTED_ASSET_CLASSES)
+  const groups = new Map<string, { asset_class: string; ai_liquidity_score: number | null; total_value: number }>()
+  for (const a of inputs.assets) {
+    if (!a.is_active || !counted.has(a.asset_class)) continue
+    const key = a.asset_class + '|' + String(a.ai_liquidity_score)
+    const g = groups.get(key) ?? { asset_class: a.asset_class, ai_liquidity_score: a.ai_liquidity_score, total_value: 0 }
+    g.total_value += Number(a.current_value_paise) || 0
+    groups.set(key, g)
+  }
+  const result = { rows: [...groups.values()] }
 
   let weightedLiquidity = 0
   let totalValue        = 0

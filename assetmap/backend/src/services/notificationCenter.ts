@@ -5,7 +5,7 @@ import { logger } from '../utils/logger'
 import { AUDIT_ACTIONS } from '../utils/constants'
 import { familyVault } from '../family/familyVault'
 import { CATEGORY_BY_ID } from '../classifier/categoryConfig'
-import { planEnforcer } from '../plans/planEnforcer'
+import { canAccessOrDegrade } from '../platform/entitlements'
 import { getTwoFactorStatus, getTwoFactorEvents } from '../platform/identityClient'
 import { budgetBurn, loadAnalysisTxs, MonthTotals } from '../spend/spendAnalysis'
 import {
@@ -719,8 +719,11 @@ const budgetSource: NotificationSource = {
 const billsSource: NotificationSource = {
   name: 'bills',
   async load({ pool, userId, now }) {
-    // Needs the Spend Analyser (that is where the bill is explained), so plan-gated like it
-    if (!(await planEnforcer.canAccess(pool, userId, 'spend_analyser')).allowed) return []
+    // Needs the Spend Analyser (that is where the bill is explained), so plan-gated like it.
+    // The card only decorates the feed, so when commerce is unreachable it is left out (the
+    // gate is not opened: no paid card is shown without a positive answer) instead of failing
+    // the whole notification centre.
+    if (!(await canAccessOrDegrade(userId, 'spend_analyser', { as: 'accounts' }))) return []
     const asOf = istDate(now)
     const txs = await loadAnalysisTxs(pool, userId, asOf.slice(0, 7))
     const due = findDueBills(txs, asOf)

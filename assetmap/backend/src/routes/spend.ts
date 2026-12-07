@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { verifyAccessToken }    from '../middleware/auth'
 import { userRateLimit } from '../middleware/userRateLimit'
-import { planEnforcer }         from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { pool }                 from '../db/connection'
 import { auditLogger }          from '../services/auditLogger'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
@@ -75,7 +75,7 @@ const TX_COLUMNS = `
   needs_review, review_reason, is_recurring, is_emi, user_corrected_at, user_notes, bank_name, mode`
 
 export async function spendAnalyticsRoutes(app: FastifyInstance) {
-  const gated = [verifyAccessToken, planEnforcer.requireFeature('spend_analyser', pool)]
+  const gated = [verifyAccessToken, requireFeature('spend_analyser', { as: 'spend' })]
 
   // ── Status: does this user have data? (drives the honest empty state) ──────
   app.get('/status', { preHandler: gated }, async (req, reply) => {
@@ -555,7 +555,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
 
   // ── Subscription detector (separate plan feature) ───────────────────────
   app.get('/subscriptions', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('subscription_detector', pool)],
+    preHandler: [verifyAccessToken, requireFeature('subscription_detector', { as: 'spend' })],
   }, async (req, reply) => {
     const result = await pool.query(`
       SELECT merchant_name,

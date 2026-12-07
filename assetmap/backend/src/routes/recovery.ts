@@ -17,7 +17,7 @@ import { successFeeCalculator } from '../recovery/billing/successFeeCalculator'
 import { formFiller } from '../recovery/documents/formFiller'
 import * as digilocker from '../services/digilocker'
 import { ROLES, PERMISSIONS } from '../config/roles'
-import { planEnforcer } from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { requireStepUp } from '../platform/stepUp'
 
 // ─────────────────────────────────────────────
@@ -299,7 +299,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── GET /digilocker/auth — Initiate OAuth ───
   fastify.get('/digilocker/auth', {
-    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('digilocker_vault', pool)]
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('digilocker_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const authUrl = await digilocker.getAuthorizationUrl(request.user!.id)
@@ -312,7 +312,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── GET /digilocker/callback — OAuth redirect callback ───
   fastify.get('/digilocker/callback', {
-    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('digilocker_vault', pool)]
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('digilocker_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       // Setu uses 'id' for the session identifier

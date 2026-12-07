@@ -5,7 +5,7 @@ import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { auditLogger } from '../services/auditLogger';
 import { pool } from '../db/connection';
 import { logger } from '../utils/logger';
-import { planEnforcer } from '../plans/planEnforcer';
+import { checkLimit, isEntitlementsUnavailable, recordUsage, requireFeature, sendEntitlementsUnavailable } from '../platform/entitlements'
 import { buildReportData, renderReportPdf, reportFileName } from '../services/assetReport';
 
 const reportsRoutes: FastifyPluginAsync = async (fastify, opts) => {
@@ -26,13 +26,13 @@ const reportsRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // corrupt file).
   // ─────────────────────────────────────────────
   fastify.get('/generate', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('pdf_report', pool)],
+    preHandler: [verifyAccessToken, requireFeature('pdf_report', { as: 'accounts' })],
     config: { rateLimit: { max: 10, timeWindow: '1 minute' } },
   }, async (request, reply) => {
     try {
       const userId = request.user!.id;
 
-      const limitCheck = await planEnforcer.checkLimit(pool, userId, 'pdf_report', 'limit_pdf_reports_pm');
+      const limitCheck = await checkLimit(userId, 'pdf_report', 'limit_pdf_reports_pm', { as: 'accounts' });
       if (!limitCheck.allowed) {
         if (limitCheck.limitReached) {
           const resets = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1)
@@ -54,11 +54,12 @@ const reportsRoutes: FastifyPluginAsync = async (fastify, opts) => {
         [reportId, userId, `generated-on-demand/${reportId}`]
       );
       await auditLogger.log(userId, 'REPORT_GENERATED', 'reports', reportId, request.ip, request.headers['user-agent']);
-      await planEnforcer.incrementUsage(pool, userId, 'pdf_report');
+      await recordUsage(userId, 'pdf_report', { as: 'accounts' });
 
       reply.header('X-Report-Id', reportId);
       return sendPdf(reply, pdf, data.generatedAt);
     } catch (error) {
+      if (isEntitlementsUnavailable(error)) return sendEntitlementsUnavailable(reply);
       logger.error('Report generation failed', { error: (error as Error).message });
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to generate report'));
     }
@@ -70,7 +71,7 @@ const reportsRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // data (reports are not stored). Does not count against the monthly limit.
   // ─────────────────────────────────────────────
   fastify.get('/:reportId/download', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('pdf_report', pool)],
+    preHandler: [verifyAccessToken, requireFeature('pdf_report', { as: 'accounts' })],
     schema: { params: { type: 'object', required: ['reportId'], properties: { reportId: { type: 'string', format: 'uuid' } } } },
   }, async (request, reply) => {
     try {
@@ -98,7 +99,7 @@ const reportsRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // GET /api/reports — List user's reports
   // ─────────────────────────────────────────────
   fastify.get('/', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('pdf_report', pool)]
+    preHandler: [verifyAccessToken, requireFeature('pdf_report', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const result = await pool.query(

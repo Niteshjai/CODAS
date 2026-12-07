@@ -1,6 +1,7 @@
 // The shared HTTP application: the plugin stack, error handling and health routes that every API
 // process needs, plus the routes of whichever services it serves. `all` is today's single process;
 // `['identity']` is one split service. Building does not listen: index.ts (and tests) decide that.
+import { isEntitlementsUnavailable } from '../platform/entitlements';
 import Fastify, { FastifyInstance } from 'fastify'
 import helmet from '@fastify/helmet'
 import cors from '@fastify/cors'
@@ -133,6 +134,12 @@ function setErrorHandling(app: FastifyInstance): void {
         ? 'Too many requests. Please wait a moment and try again.'
         : (typeof error.message === 'string' && error.message) || 'Request could not be processed';
       reply.status(status).send(errorResponse(status === 429 ? ERROR_CODES.RATE_LIMITED : ERROR_CODES.VALIDATION_ERROR, message));
+      return;
+    }
+    // Commerce (plan gates, quotas) unreachable: fail closed with 503, never a 402 upgrade prompt
+    if (isEntitlementsUnavailable(err)) {
+      logger.warn('Commerce unavailable', { url: request.url.split('?')[0], error: error.message });
+      reply.status(503).send(errorResponse(ERROR_CODES.SERVICE_UNAVAILABLE, 'Plan service temporarily unavailable. Please try again shortly.'));
       return;
     }
     logger.error('Unhandled error', { error: error.stack || error.message });

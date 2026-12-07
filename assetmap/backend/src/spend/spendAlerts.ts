@@ -1,7 +1,7 @@
 import cron from 'node-cron'
 import { Pool, PoolClient } from 'pg'
 import { alertService } from '../services/alertService'
-import { planEnforcer } from '../plans/planEnforcer'
+import { canAccess } from '../platform/entitlements'
 import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
 import { cronExclusive } from '../runtime/jobLock'
@@ -195,7 +195,7 @@ async function deliverExternal(
   // SMS needs the master SMS switch AND the separate "text me spend alerts" opt-in (off by default)
   if (contact.sms_enabled !== false && contact.spend_alert_sms === true && contact.mobile_encrypted) {
     try {
-      if (!(await planEnforcer.canAccess(pool, userId, 'sms_alerts')).allowed) return
+      if (!(await canAccess(userId, 'sms_alerts', { as: 'spend' })).allowed) return
       const mobile = decryptPII(contact.mobile_encrypted)
       if (mobile && await deps.sendSMS(userId, mobile, `AssetMap: ${body} Reply STOP to opt out.`)) {
         await pool.query('UPDATE user_alerts SET sms_sent = true, sms_sent_at = NOW() WHERE id = $1', [alertId])
@@ -311,7 +311,7 @@ export async function runSpendAlertJob(pool: Pool, opts: SpendAlertRunOptions = 
     const userId = row.user_id as string
     if (only && !only.has(userId)) continue
     try {
-      if (!(await planEnforcer.canAccess(pool, userId, 'spend_analyser')).allowed) { res.usersSkipped++; continue }
+      if (!(await canAccess(userId, 'spend_analyser', { as: 'spend' })).allowed) { res.usersSkipped++; continue }
       res.usersChecked++
       const r = await processUser(pool, userId, now, deps)
       res.budgetAlerts += r.budget

@@ -14,6 +14,7 @@ import { registerOtpGuardAndStoreTests } from './services/otpGuardAndStore.test'
 import { registerSessionStoreTests } from './services/sessionStore.test';
 import { registerAuditLoggerTests } from './services/auditLogger.test';
 import { registerLoanEligibilityTests } from './services/loanEligibility.test';
+import { registerLoanScoringInputsTests } from './services/loanScoringInputs.test';
 import { registerEncryptionAndValidatorsTests } from './utils/encryptionAndValidators.test';
 import { registerNetWorthTrackerTests } from './services/netWorthTracker.test';
 import { registerInsuranceGapFinderTests } from './services/insuranceGapFinder.test';
@@ -50,6 +51,7 @@ import { registerEventBusTests } from './runtime/eventBus.test';
 import { registerIdentityApiTests } from './identity/identityApi.test';
 import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
+import { registerEntitlementsTests } from './commerce/entitlements.test';
 async function main() {
   const startTime = Date.now();
 
@@ -82,6 +84,7 @@ async function main() {
   registerSessionStoreTests();
   registerAuditLoggerTests();
   registerLoanEligibilityTests();
+  registerLoanScoringInputsTests();
   registerEncryptionAndValidatorsTests();
   registerNetWorthTrackerTests();
   registerInsuranceGapFinderTests();
@@ -113,6 +116,7 @@ async function main() {
   registerEventBusTests();
   registerIdentityApiTests();
   registerUserErasureTests();
+  registerEntitlementsTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

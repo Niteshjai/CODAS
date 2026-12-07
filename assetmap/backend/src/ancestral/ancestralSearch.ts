@@ -8,6 +8,7 @@ import { deepLinkGenerator }from './deepLinkGenerator'
 import { offlineGuideGenerator } from './offlineGuideGenerator'
 // Assuming an auditLogger exists. If not it will throw an error and we can mock it, but user prompt says it's in `../services/auditLogger`.
 import { auditLogger }      from '../services/auditLogger'
+import { consumeQuota, releaseQuota } from '../platform/entitlements'
 
 export const ancestralSearch = {
 
@@ -27,76 +28,65 @@ export const ancestralSearch = {
       additionalClues?:  string
     }
   ): Promise<string> {
+    let ancestorVariants: string[] = []
 
-    // Check plan limit (1 per year free, unlimited Plus+)
-    const planResult = await pool.query(
-      'SELECT plan_id FROM user_current_plan WHERE user_id = $1',
-      [userId]
-    )
-    const planId = planResult.rows[0]?.plan_id ?? 'free'
-
-    if (planId === 'free') {
-      const usageResult = await pool.query(`
-        SELECT usage_count FROM feature_usage
-        WHERE user_id = $1
-        AND feature_key = 'ancestral_search'
-        AND period = DATE_TRUNC('year', CURRENT_DATE)::DATE
-      `, [userId])
-
-      const used = parseInt(usageResult.rows[0]?.usage_count ?? '0')
-      if (used >= 1) {
-        throw new Error(
-          'FREE_PLAN_LIMIT: Free plan allows 1 ancestral property search per year. ' +
-          'Upgrade to Plus for unlimited searches.'
-        )
-      }
+    // Plan limit (1 per year on free, unlimited on Plus+) is commerce's rule: consume one unit of
+    // the 'ancestral_search' quota atomically BEFORE doing the work, so concurrent searches cannot
+    // both slip under the limit. If anything fails before the search is queued the unit is
+    // released again, so a failed search never costs quota. Commerce unreachable: the error
+    // propagates (fail closed), nothing is created.
+    const quota = await consumeQuota(userId, 'ancestral_search', { as: 'family', period: 'year' })
+    if (!quota.allowed) {
+      throw new Error(
+        'FREE_PLAN_LIMIT: Free plan allows 1 ancestral property search per year. ' +
+        'Upgrade to Plus for unlimited searches.'
+      )
     }
+    const planId = quota.plan
 
-    // Generate name variants upfront
-    const nameData = generateNameVariants(input.ancestorName)
-    const variants = [nameData.original, ...nameData.variants].slice(0, 10)
+    let searchId: string
+    try {
+      // Generate name variants upfront
+      const nameData = generateNameVariants(input.ancestorName)
+      const variants = [nameData.original, ...nameData.variants].slice(0, 10)
 
-    // Create search record
-    const result = await pool.query(`
-      INSERT INTO ancestral_searches (
-        user_id, ancestor_name, ancestor_name_variants,
-        relationship, relationship_label,
-        state, district, taluka, village,
-        survey_number, approximate_decade,
-        additional_clues, status, plan_at_search
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13)
-      RETURNING id
-    `, [
-      userId,
-      input.ancestorName,
-      variants,
-      input.relationship,
-      input.relationshipLabel ?? null,
-      input.state,
-      input.district  ?? null,
-      input.taluka    ?? null,
-      input.village   ?? null,
-      input.surveyNumber ?? null,
-      input.approximateDecade ?? null,
-      input.additionalClues ?? null,
-      planId
-    ])
-
-    const searchId = result.rows[0].id
-
-    // Increment usage counter
-    await pool.query(`
-      INSERT INTO feature_usage (user_id, feature_key, period, usage_count, last_used_at)
-      VALUES ($1,'ancestral_search', DATE_TRUNC('year', CURRENT_DATE)::DATE, 1, NOW())
-      ON CONFLICT (user_id, feature_key, period)
-      DO UPDATE SET usage_count = feature_usage.usage_count + 1, last_used_at = NOW()
-    `, [userId])
+      // Create search record
+      const result = await pool.query(`
+        INSERT INTO ancestral_searches (
+          user_id, ancestor_name, ancestor_name_variants,
+          relationship, relationship_label,
+          state, district, taluka, village,
+          survey_number, approximate_decade,
+          additional_clues, status, plan_at_search
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13)
+        RETURNING id
+      `, [
+        userId,
+        input.ancestorName,
+        variants,
+        input.relationship,
+        input.relationshipLabel ?? null,
+        input.state,
+        input.district  ?? null,
+        input.taluka    ?? null,
+        input.village   ?? null,
+        input.surveyNumber ?? null,
+        input.approximateDecade ?? null,
+        input.additionalClues ?? null,
+        planId
+      ])
+      searchId = result.rows[0].id
+      ancestorVariants = variants
+    } catch (err) {
+      await releaseQuota(userId, 'ancestral_search', { as: 'family', period: 'year' }).catch(() => {})
+      throw err
+    }
 
     // Queue async search worker
     const { addAncestralSearchJob } = await import('../workers/queues')
     await addAncestralSearchJob({
       searchId, userId,
-      input, variants
+      input, variants: ancestorVariants
     })
 
     await auditLogger.log(

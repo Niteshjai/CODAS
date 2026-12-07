@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { verifyAccessToken }  from '../middleware/auth'
-import { planEnforcer }       from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { pool }               from '../db/connection'
 import { familyVault, FamilyError, RELATIONSHIPS, safeDecrypt } from '../family/familyVault'
 import { familyAggregator, verifyVaultAccess } from '../family/familyAggregator'
@@ -39,7 +39,7 @@ export async function familyRoutes(app: FastifyInstance) {
   // Members never need their own plan — only creating a vault and inviting are Pro features
   const authed      = [verifyAccessToken]
   const vaultMember = [verifyAccessToken, requireVaultAccess]
-  const proOnly     = [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+  const proOnly     = [verifyAccessToken, requireFeature('family_vault', { as: 'family' })]
 
   // ── Vault
   app.post('/vault', {

@@ -4,7 +4,7 @@ import { pool } from '../db/connection';
 import { nomineeOrchestrator, NomineeInput } from '../nominee/nomineeOrchestrator';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { logger } from '../utils/logger';
-import { planEnforcer } from '../plans/planEnforcer';
+import { requireFeature } from '../platform/entitlements'
 import { requireStepUp } from '../platform/stepUp';
 
 // ═══════════════════════════════════════════════════════════════
@@ -85,7 +85,7 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
   // POST /start — Save nominees + create batch + auto-run
   // ─────────────────────────────────────────────
   fastify.post('/start', {
-    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('nominee_checker', pool)],
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('nominee_checker', { as: 'legacy' })],
   }, async (request, reply) => {
     try {
       const userId   = request.user!.id;

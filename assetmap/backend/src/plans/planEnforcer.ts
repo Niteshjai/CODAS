@@ -16,7 +16,7 @@ const ALLOWED_LIMIT_COLUMNS = new Set([
   'limit_api_calls_pm',
 ])
 
-interface PlanCheck {
+export interface PlanCheck {
   allowed:       boolean
   plan:          string
   requiredPlan?: string
@@ -29,14 +29,39 @@ interface PlanCheck {
 // Consumer tiers in ascending order. Users may only move up; b2b is sales-led and not ranked.
 export const PLAN_RANK: Record<string, number> = { free: 0, plus: 1, pro: 2 }
 
+// Quotas that are not a column of `plans`: feature -> period and the limit per plan id (a plan not
+// listed is unlimited). Ancestral search: free gets 1 per year, paid plans are unlimited.
+const FEATURE_QUOTAS: Record<string, { period: 'month' | 'year'; perPlan: Record<string, number> }> = {
+  ancestral_search: { period: 'year', perPlan: { free: 1 } },
+}
+
+const periodOf = (feature: string): 'month' | 'year' =>
+  feature.includes('year') || feature.includes('py') ? 'year' : 'month'
+
+/**
+ * The user's current plan row. commerce.user_current_plan holds only users with an active or
+ * trialing subscription; everyone else (no subscription row) is on the free plan, built here from
+ * the plans table exactly as the old users-joined view did.
+ */
+async function getPlanRow(pool: Pool, userId: string): Promise<any | undefined> {
+  const sub = await pool.query('SELECT * FROM user_current_plan WHERE user_id = $1', [userId])
+  if (sub.rows[0]) return sub.rows[0]
+  const free = await pool.query(`
+    SELECT $1::uuid AS user_id, p.id AS plan_id, 'active' AS subscription_status,
+           'monthly' AS billing_cycle, NULL::timestamptz AS current_period_end,
+           NULL::boolean AS cancel_at_period_end, p.name AS plan_name, p.price_monthly_paise,
+           p.limit_land_parcels, p.limit_networth_months, p.limit_pdf_reports_pm,
+           p.limit_unclaimed_searches_py, p.limit_family_members, p.limit_will_allocations,
+           p.limit_property_valuations_pm, p.limit_ai_messages_pm, p.limit_api_calls_pm
+    FROM plans p WHERE p.id = 'free'
+  `, [userId])
+  return free.rows[0]
+}
+
 export const planEnforcer = {
 
   async getCurrentPlanId(pool: Pool, userId: string): Promise<string> {
-    const result = await pool.query(
-      'SELECT plan_id FROM user_current_plan WHERE user_id = $1',
-      [userId]
-    )
-    return result.rows[0]?.plan_id ?? 'free'
+    return (await getPlanRow(pool, userId))?.plan_id ?? 'free'
   },
 
 
@@ -46,22 +71,15 @@ export const planEnforcer = {
     userId:     string,
     feature:    FeatureKey
   ): Promise<PlanCheck> {
-    const result = await pool.query(`
-      SELECT
-        ucp.plan_id,
-        pf.is_enabled
-      FROM user_current_plan ucp
-      LEFT JOIN plan_features pf
-        ON pf.plan_id = ucp.plan_id
-        AND pf.feature_key = $2
-      WHERE ucp.user_id = $1
-    `, [userId, feature])
-
-    if (!result.rows[0]) {
+    const row = await getPlanRow(pool, userId)
+    if (!row) {
       return { allowed: false, plan: 'free', requiredPlan: 'plus' }
     }
-
-    const { plan_id, is_enabled } = result.rows[0]
+    const plan_id = row.plan_id as string
+    const is_enabled = (await pool.query(
+      'SELECT is_enabled FROM plan_features WHERE plan_id = $1 AND feature_key = $2',
+      [plan_id, feature]
+    )).rows[0]?.is_enabled
 
     if (!is_enabled) {
       // Find minimum plan that has this feature
@@ -100,23 +118,16 @@ export const planEnforcer = {
     }
 
     // Get plan and limit
-    const planResult = await pool.query(`
-      SELECT
-        ucp.plan_id,
-        ucp.${limitField} AS limit_value,
-        pf.is_enabled
-      FROM user_current_plan ucp
-      LEFT JOIN plan_features pf
-        ON pf.plan_id = ucp.plan_id
-        AND pf.feature_key = $2
-      WHERE ucp.user_id = $1
-    `, [userId, feature])
-
-    if (!planResult.rows[0]) {
+    const row = await getPlanRow(pool, userId)
+    if (!row) {
       return { allowed: false, plan: 'free' }
     }
-
-    const { plan_id, limit_value, is_enabled } = planResult.rows[0]
+    const plan_id = row.plan_id as string
+    const limit_value = row[limitField]
+    const is_enabled = (await pool.query(
+      'SELECT is_enabled FROM plan_features WHERE plan_id = $1 AND feature_key = $2',
+      [plan_id, feature]
+    )).rows[0]?.is_enabled
 
     if (!is_enabled) {
       return { allowed: false, plan: plan_id, requiredPlan: 'plus' }
@@ -128,9 +139,7 @@ export const planEnforcer = {
     }
 
     // Check current usage this period
-    const period = feature.includes('year') || feature.includes('py')
-      ? 'year'
-      : 'month'
+    const period = periodOf(feature)
 
     const usageResult = await pool.query(`
       SELECT COALESCE(usage_count, 0) AS usage
@@ -183,6 +192,98 @@ export const planEnforcer = {
     `, [userId, feature, period])
   },
 
+  // Atomic check-and-consume of one unit of a quota. The limit is a column of `plans`
+  // (limitField), a per-plan quota from FEATURE_QUOTAS, or none (unlimited, just counted). The
+  // conditional upsert takes the usage row's lock, so concurrent callers cannot exceed the limit.
+  async consumeUsage(
+    pool:    Pool,
+    userId:  string,
+    feature: FeatureKey,
+    opts:    { limitField?: string; period?: 'month' | 'year' } = {}
+  ): Promise<PlanCheck & { consumed: boolean; period: 'month' | 'year' }> {
+    if (opts.limitField && !ALLOWED_LIMIT_COLUMNS.has(opts.limitField)) {
+      throw new Error(`Invalid limit field: ${opts.limitField}`)
+    }
+    const quota  = FEATURE_QUOTAS[feature]
+    const period = opts.period ?? quota?.period ?? periodOf(feature)
+    const row = await getPlanRow(pool, userId)
+    if (!row) return { allowed: false, plan: 'free', consumed: false, period }
+    const plan_id = row.plan_id as string
+    const enabled = (await pool.query(
+      'SELECT is_enabled FROM plan_features WHERE plan_id = $1 AND feature_key = $2',
+      [plan_id, feature]
+    )).rows[0]?.is_enabled
+    if (!enabled) return { allowed: false, plan: plan_id, requiredPlan: 'plus', consumed: false, period }
+
+    let limit: number | null = null
+    if (opts.limitField) limit = row[opts.limitField] ?? null
+    else if (quota) limit = quota.perPlan[plan_id] ?? null
+
+    if (limit === null) {
+      await planEnforcer.incrementUsage(pool, userId, feature, period)
+      return { allowed: true, plan: plan_id, consumed: true, period }
+    }
+
+    const res = await pool.query(`
+      INSERT INTO feature_usage (user_id, feature_key, period, usage_count, last_used_at)
+      SELECT $1::uuid, $2::text, DATE_TRUNC($3::text, CURRENT_DATE)::DATE, 1, NOW() WHERE $4::int > 0
+      ON CONFLICT (user_id, feature_key, period)
+      DO UPDATE SET usage_count = feature_usage.usage_count + 1, last_used_at = NOW()
+        WHERE feature_usage.usage_count < $4::int
+      RETURNING usage_count
+    `, [userId, feature, period, limit])
+    if (res.rows[0]) {
+      return { allowed: true, plan: plan_id, currentUsage: parseInt(res.rows[0].usage_count), limit, consumed: true, period }
+    }
+    const cur = await pool.query(`
+      SELECT usage_count FROM feature_usage
+      WHERE user_id = $1 AND feature_key = $2 AND period = DATE_TRUNC($3, CURRENT_DATE)::DATE
+    `, [userId, feature, period])
+    return {
+      allowed: false, plan: plan_id, limitReached: true,
+      currentUsage: parseInt(cur.rows[0]?.usage_count ?? '0'), limit, upgradeUrl: '/pricing',
+      consumed: false, period,
+    }
+  },
+
+  // Give back one consumed unit (the work it paid for failed). Never goes below zero.
+  async releaseUsage(
+    pool:    Pool,
+    userId:  string,
+    feature: FeatureKey,
+    period:  'month' | 'year' = periodOf(feature)
+  ): Promise<void> {
+    await pool.query(`
+      UPDATE feature_usage SET usage_count = GREATEST(usage_count - 1, 0)
+      WHERE user_id = $1 AND feature_key = $2 AND period = DATE_TRUNC($3, CURRENT_DATE)::DATE
+    `, [userId, feature, period])
+  },
+
+  // Plan, rank, the plan's limits, and for each requested feature: access plus current-period usage.
+  async getEntitlements(pool: Pool, userId: string, features: FeatureKey[]) {
+    const row = await getPlanRow(pool, userId)
+    const planId: string = row?.plan_id ?? 'free'
+    const checks: Record<string, { allowed: boolean; requiredPlan?: string; upgradeUrl?: string }> = {}
+    const usage:  Record<string, number> = {}
+    for (const f of features) {
+      const c = await planEnforcer.canAccess(pool, userId, f)
+      checks[f] = {
+        allowed: c.allowed,
+        ...(c.requiredPlan ? { requiredPlan: c.requiredPlan } : {}),
+        ...(c.upgradeUrl ? { upgradeUrl: c.upgradeUrl } : {}),
+      }
+      const period = FEATURE_QUOTAS[f]?.period ?? periodOf(f)
+      const u = await pool.query(`
+        SELECT usage_count FROM feature_usage
+        WHERE user_id = $1 AND feature_key = $2 AND period = DATE_TRUNC($3, CURRENT_DATE)::DATE
+      `, [userId, f, period])
+      usage[f] = parseInt(u.rows[0]?.usage_count ?? '0')
+    }
+    const limits: Record<string, number | null> = {}
+    for (const col of ALLOWED_LIMIT_COLUMNS) limits[col] = row ? (row[col] ?? null) : null
+    return { planId, rank: PLAN_RANK[planId] ?? 0, features: checks, limits, usage }
+  },
+
   // Fastify preHandler: gate a route by feature
   requireFeature(feature: FeatureKey, pool: Pool) {
     return async (request: FastifyRequest, reply: FastifyReply) => {
@@ -225,17 +326,12 @@ export const planEnforcer = {
     limits:          Record<string, number | null>
     usage:           Record<string, number>
   }> {
-    const [planResult, featuresResult, usageResult] = await Promise.all([
+    const planRow = await getPlanRow(pool, userId)
+    const [featuresResult, usageResult] = await Promise.all([
       pool.query(
-        'SELECT * FROM user_current_plan WHERE user_id = $1',
-        [userId]
+        'SELECT feature_key, is_enabled FROM plan_features WHERE plan_id = $1',
+        [planRow?.plan_id ?? null]
       ),
-      pool.query(`
-        SELECT feature_key, is_enabled
-        FROM plan_features pf
-        JOIN user_current_plan ucp ON ucp.plan_id = pf.plan_id
-        WHERE ucp.user_id = $1
-      `, [userId]),
       pool.query(`
         SELECT feature_key, usage_count
         FROM feature_usage
@@ -244,7 +340,7 @@ export const planEnforcer = {
       `, [userId])
     ])
 
-    const plan    = planResult.rows[0] ?? { plan_id: 'free', plan_name: 'Free' }
+    const plan    = planRow ?? { plan_id: 'free', plan_name: 'Free' }
     const features= Object.fromEntries(
       featuresResult.rows.map(f => [f.feature_key, f.is_enabled])
     )

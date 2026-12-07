@@ -145,7 +145,7 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   platform: ['services/auditLogger', 'models/auditLog', 'platform'],
   gateway: [],
   kit: [
-    'utils', 'config/env', 'config/roles', 'db/connection', 'middleware', 'runtime', 'edge', 'ai',
+    'shared', 'utils', 'config/env', 'config/roles', 'db/connection', 'middleware', 'runtime', 'edge', 'ai',
     'telemetry', 'index', 'workers/queues', 'workers/redisConnection', 'validators', 'controllers',
     'scripts',
   ],

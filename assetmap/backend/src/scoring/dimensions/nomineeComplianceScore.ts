@@ -1,29 +1,19 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import { DimensionResult } from './assetStrengthScore'
 
-export async function nomineeComplianceScore(
-  pool: Pool,
-  userId: string
-): Promise<DimensionResult> {
+export function nomineeComplianceScore(
+  inputs: ScoringInputs
+): DimensionResult {
 
-  const result = await pool.query(`
-    SELECT
-      COUNT(*) AS total,
-      COUNT(CASE WHEN has_nominee = true THEN 1 END) AS with_nominee,
-      COUNT(CASE WHEN has_nominee IS NULL THEN 1 END) AS unverified
-    FROM canonical_assets
-    WHERE user_id = $1
-    AND asset_class IN (
-      'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
-      'EQUITY','NPS','INSURANCE_LIFE','INSURANCE_HEALTH'
-    )
-    AND is_active = true
-  `, [userId])
-
-  const total       = parseInt(result.rows[0].total)       || 0
-  const withNominee = parseInt(result.rows[0].with_nominee) || 0
+  const eligible = new Set([
+    'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
+    'EQUITY','NPS','INSURANCE_LIFE','INSURANCE_HEALTH',
+  ])
+  const rows = inputs.assets.filter(a => a.is_active && eligible.has(a.asset_class))
+  const total       = rows.length
+  const withNominee = rows.filter(a => a.has_nominee === true).length
   // has_nominee NULL = the source didn't say. Not counted as compliant, but reported apart
-  const unverified  = parseInt(result.rows[0].unverified)   || 0
+  const unverified  = rows.filter(a => a.has_nominee == null).length
   const pct         = total > 0 ? withNominee / total : 0
 
   // No nominee-eligible accounts linked: nothing to assess, so a neutral score rather than 0

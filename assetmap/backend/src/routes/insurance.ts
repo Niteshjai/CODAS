@@ -5,7 +5,7 @@ import { insuranceGapFinder } from '../services/insuranceGapFinder'
 import { listUserPolicies, ENDING_SOON_DAYS, PREMIUM_DUE_DAYS } from '../services/insurancePolicies'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { InsuranceAnalyzeSchema } from '../utils/validators'
-import { planEnforcer } from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 
 export const insuranceRoutes: FastifyPluginAsync = async (fastify, opts) => {
   fastify.get('/latest', {
@@ -44,7 +44,7 @@ export const insuranceRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   fastify.post('/analyze', {
     schema: { body: InsuranceAnalyzeSchema },
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('insurance_gap', pool)],
+    preHandler: [verifyAccessToken, requireFeature('insurance_gap', { as: 'accounts' })],
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } }
   }, async (request, reply) => {
     try {
@@ -61,7 +61,7 @@ export const insuranceRoutes: FastifyPluginAsync = async (fastify, opts) => {
   })
 
   fastify.post('/affiliate-click', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('insurance_gap', pool)],
+    preHandler: [verifyAccessToken, requireFeature('insurance_gap', { as: 'accounts' })],
     config: { rateLimit: { max: 50, timeWindow: '1 hour' } }
   }, async (request, reply) => {
     try {

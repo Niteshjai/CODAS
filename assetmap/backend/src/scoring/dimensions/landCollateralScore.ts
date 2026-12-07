@@ -1,29 +1,21 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import { DimensionResult } from './assetStrengthScore'
 
-export async function landCollateralScore(
-  pool: Pool,
-  userId: string,
+export function landCollateralScore(
+  inputs: ScoringInputs,
   requestedAmountPaise: number,
   loanProduct: string
-): Promise<DimensionResult> {
+): DimensionResult {
 
-  const result = await pool.query(`
-    SELECT
-      COALESCE(current_value_paise, 0)       AS current_value_paise,
-      LOWER(TRIM(title_status))              AS title_status,
-      LOWER(TRIM(ownership_type))            AS ownership_type,
-      ai_anomaly_flag,
-      asset_subtype AS land_type,
-      asset_name
-    FROM canonical_assets
-    WHERE user_id = $1
-    AND asset_class IN ('LAND','PROPERTY','REAL_ESTATE')
-    AND is_active = true
-    ORDER BY current_value_paise DESC
-  `, [userId])
-
-  const parcels = result.rows
+  const norm = (v: string | null) => (v == null ? null : v.trim().toLowerCase())
+  const parcels = inputs.assets
+    .filter(a => a.is_active && ['LAND', 'PROPERTY', 'REAL_ESTATE'].includes(a.asset_class))
+    .map(a => ({
+      current_value_paise: a.current_value_paise ?? 0,
+      title_status:        norm(a.title_status),
+      ownership_type:      norm(a.ownership_type),
+      ai_anomaly_flag:     a.ai_anomaly_flag,
+    }))
 
   const clearTitleValue = parcels
     .filter(p => p.title_status === 'clear' && !p.ai_anomaly_flag)

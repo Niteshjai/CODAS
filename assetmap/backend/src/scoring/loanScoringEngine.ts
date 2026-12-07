@@ -1,4 +1,5 @@
 import { Pool }                       from 'pg'
+import { loadScoringInputs }          from './scoringInputs'
 import { assetStrengthScore }         from './dimensions/assetStrengthScore'
 import { incomeStabilityScore }       from './dimensions/incomeStabilityScore'
 import { liabilityBurdenScore }       from './dimensions/liabilityBurdenScore'
@@ -68,7 +69,8 @@ export async function generateScorecard(
     requestedAmountPaise, requestedTenureMonths
   } = request
 
-  // Step 1: Run all dimension scorers in parallel
+  // Step 1: Fetch accounts' data once, then run all dimension scorers over it
+  const inputs = await loadScoringInputs(userId)
   const [
     assetResult,
     incomeResult,
@@ -78,16 +80,16 @@ export async function generateScorecard(
     behaviorResult,
     nomineeResult,
     fraudResult
-  ] = await Promise.all([
-    assetStrengthScore(pool, userId, requestedAmountPaise),
-    incomeStabilityScore(pool, userId, requestedAmountPaise),
-    liabilityBurdenScore(pool, userId),
-    liquidityScore(pool, userId, requestedAmountPaise),
-    landCollateralScore(pool, userId, requestedAmountPaise, loanProduct),
-    behavioralScore(pool, userId),
-    nomineeComplianceScore(pool, userId),
-    fraudRiskScore(pool, userId),
-  ])
+  ] = [
+    assetStrengthScore(inputs, requestedAmountPaise),
+    incomeStabilityScore(inputs, requestedAmountPaise),
+    liabilityBurdenScore(inputs),
+    liquidityScore(inputs, requestedAmountPaise),
+    landCollateralScore(inputs, requestedAmountPaise, loanProduct),
+    behavioralScore(inputs),
+    nomineeComplianceScore(inputs),
+    fraudRiskScore(inputs),
+  ]
 
   // Step 2: Check hard rejection rules before scoring
   const inputData = {

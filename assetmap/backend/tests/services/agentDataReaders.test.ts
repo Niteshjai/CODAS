@@ -2,8 +2,8 @@ import crypto from 'crypto';
 import { describe, it, expect, beforeAll, afterAll } from '../testFramework';
 import { pool } from '../../src/db/connection';
 import { encryptPII } from '../../src/utils/encryption';
-import { USER_TRANSACTIONS_SQL } from '../../src/scoring/dimensions/transactionSource';
-import { effectiveLiquidity, COUNTED_ASSET_CLASSES } from '../../src/scoring/assetClasses';
+import { loadScoringInputs } from '../../src/scoring/scoringInputs';
+import { effectiveLiquidity, COUNTED_ASSET_CLASSES } from '../../src/shared/assetClasses';
 import { incomeStabilityScore } from '../../src/scoring/dimensions/incomeStabilityScore';
 import { liabilityBurdenScore } from '../../src/scoring/dimensions/liabilityBurdenScore';
 import { behavioralScore } from '../../src/scoring/dimensions/behavioralScore';
@@ -100,24 +100,23 @@ export function registerAgentDataReaderTests() {
     });
 
     it('reads AA transactions from `transactions`, in paise', async () => {
-      expect(USER_TRANSACTIONS_SQL.includes('aa_transactions')).toBe(false);
-      const income = await incomeStabilityScore(pool, userId, 5000000_00);
+      const income = incomeStabilityScore(await loadScoringInputs(userId), 5000000_00);
       expect(income.data.avgMonthlyIncomePaise).toBe(85000_00);
       expect(income.data.monthsOfHistory).toBe(6);
       expect(income.data.monthlyObligationsPaise).toBe(2150050);
     });
 
     it('counts one loan per lender narration and keeps bounces out of EMIs', async () => {
-      const liability = await liabilityBurdenScore(pool, userId);
+      const liability = liabilityBurdenScore(await loadScoringInputs(userId));
       expect(liability.data.activeLoansCount).toBe(1);
       expect(liability.data.monthlyEMIBurdenPaise).toBe(2150050);
       expect(liability.data.bouncedPayments).toBe(1);
-      const behaviour = await behavioralScore(pool, userId);
+      const behaviour = behavioralScore(await loadScoringInputs(userId));
       expect(behaviour.data.bounceCount).toBe(1);
     });
 
     it('counts holdings only in asset strength (no insurance or unclaimed money)', async () => {
-      const strength = await assetStrengthScore(pool, userId, 5000000_00);
+      const strength = assetStrengthScore(await loadScoringInputs(userId), 5000000_00);
       expect(strength.data.totalAssets).toBe((250000 + 80000 + 40000 + 4500000) * 100);
       expect(COUNTED_ASSET_CLASSES.includes('INSURANCE_HEALTH')).toBe(false);
     });
@@ -129,13 +128,13 @@ export function registerAgentDataReaderTests() {
     });
 
     it('fraud risk: first-run rows are not "new accounts"; anomalies are open and de-duplicated', async () => {
-      const first = await fraudRiskScore(pool, userId);
+      const first = fraudRiskScore(await loadScoringInputs(userId));
       expect(first.data.newAccountCount).toBe(0);
       expect(first.data.unresolvedAgentAnomalies).toBe(2);
 
       await pool.query(`UPDATE canonical_assets SET created_at = NOW() - INTERVAL '60 days' WHERE user_id = $1`, [userId]);
       for (let k = 0; k < 3; k++) await addAsset(`new${k}`, 'BANK_ACCOUNT', `New Bank ${k}`, 1000_00);
-      const later = await fraudRiskScore(pool, userId);
+      const later = fraudRiskScore(await loadScoringInputs(userId));
       expect(later.data.newAccountCount).toBe(3);
       await pool.query(`DELETE FROM canonical_assets WHERE user_id = $1 AND institution_name LIKE 'New Bank %'`, [userId]);
     });
@@ -167,18 +166,18 @@ export function registerAgentDataReaderTests() {
     it('fraud risk: resolving an anomaly lowers the penalty, never raises it', async () => {
       // The AI flagged HDFC and recorded it as an (open) anomaly row: counted once, as -15
       await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = true WHERE id = $1`, [ids.hdfc]);
-      const open = await fraudRiskScore(pool, userId);
+      const open = fraudRiskScore(await loadScoringInputs(userId));
       expect(open.data.activeAnomalies).toBe(0);
 
       await pool.query(`UPDATE asset_anomalies SET is_resolved = true WHERE canonical_id = $1`, [ids.hdfc]);
-      const resolved = await fraudRiskScore(pool, userId);
+      const resolved = fraudRiskScore(await loadScoringInputs(userId));
       expect(resolved.data.activeAnomalies).toBe(0);
       expect(resolved.data.unresolvedAgentAnomalies).toBe(open.data.unresolvedAgentAnomalies - 1);
       expect(resolved.score).toBeGreaterThan(open.score);
 
       // A flag with no anomaly row at all still gets the AI-flag penalty
       await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = true WHERE id = $1`, [ids.sbi]);
-      const bare = await fraudRiskScore(pool, userId);
+      const bare = fraudRiskScore(await loadScoringInputs(userId));
       expect(bare.data.activeAnomalies).toBe(1);
 
       await pool.query(`UPDATE canonical_assets SET ai_anomaly_flag = false WHERE id = ANY($1)`, [[ids.hdfc, ids.sbi]]);
@@ -215,9 +214,9 @@ export function registerAgentDataReaderTests() {
     });
 
     it('empty data: no FOIR warning without income, neutral nominee score without accounts', async () => {
-      const income = await incomeStabilityScore(pool, emptyUserId, 5000000_00);
+      const income = incomeStabilityScore(await loadScoringInputs(emptyUserId), 5000000_00);
       expect(income.warnings).toEqual(['No salary credits found in linked accounts']);
-      const nominee = await nomineeComplianceScore(pool, emptyUserId);
+      const nominee = nomineeComplianceScore(await loadScoringInputs(emptyUserId));
       expect(nominee.score).toBe(50);
       expect(nominee.warnings).toHaveLength(0);
       expect(nominee.data.assessed).toBe(false);

@@ -1,0 +1,268 @@
+{
+ "rich": {
+  "asset_strength": {
+   "score": 90,
+   "reasons": [
+    "Property assets of ₹43.0L provide strong collateral backing",
+    "Total assets are 6.4× the loan amount",
+    "Well-diversified portfolio across 9 asset classes"
+   ],
+   "warnings": [],
+   "data": {
+    "totalAssets": 643350000,
+    "liquidAssets": 86350000,
+    "investmentAssets": 67000000,
+    "illiquidAssets": 490000000,
+    "assetToLoanRatio": 6.43,
+    "byClass": {
+     "BANK_ACCOUNT": 6350000,
+     "EQUITY": 12000000,
+     "FIXED_DEPOSIT": 80000000,
+     "GOLD": 6000000,
+     "LAND": 250000000,
+     "MUTUAL_FUND": 40000000,
+     "NPS": 9000000,
+     "OTHER": 0,
+     "PROPERTY": 180000000,
+     "VEHICLE": 60000000
+    }
+   }
+  },
+  "income_stability": {
+   "score": 82,
+   "reasons": [
+    "FOIR of 44% is within acceptable range",
+    "Highly consistent income — low variability"
+   ],
+   "warnings": [],
+   "data": {
+    "avgMonthlyIncomePaise": 9087675,
+    "monthlyObligationsPaise": 3130050,
+    "newEMIPaise": 899726,
+    "foir": 0.44,
+    "consistencyScore": 97,
+    "monthsOfHistory": 8
+   }
+  },
+  "liability_burden": {
+   "score": 50,
+   "reasons": [],
+   "warnings": [
+    "4 credit cards detected",
+    "2 bounced payment(s) detected"
+   ],
+   "data": {
+    "activeLoansCount": 2,
+    "monthlyEMIBurdenPaise": 3130050,
+    "creditCardCount": 4,
+    "bouncedPayments": 2
+   }
+  },
+  "liquidity": {
+   "score": 15,
+   "reasons": [],
+   "warnings": [
+    "Most assets are illiquid — limited emergency liquidity",
+    "Very low immediate liquidity relative to loan size"
+   ],
+   "data": {
+    "avgLiquidityScore": 25,
+    "instantLiquidPaise": 6350000,
+    "liquidityCoverageRatioPct": 6
+   }
+  },
+  "land_collateral": {
+   "score": 80,
+   "reasons": [
+    "Clear-title collateral of ₹43.0L across 4 parcel(s)",
+    "Maximum LAP eligibility: ₹21.5L"
+   ],
+   "warnings": [
+    "₹9.0L in disputed property — excluded from collateral",
+    "Large joint-ownership holding — co-owner consent required"
+   ],
+   "data": {
+    "totalLandValuePaise": 520000000,
+    "clearTitleValuePaise": 430000000,
+    "disputedValuePaise": 90000000,
+    "jointOwnedValuePaise": 180000000,
+    "maxLAPEligiblePaise": 215000000,
+    "maxHomeLoanEligiblePaise": 322500000,
+    "parcelCount": 4
+   }
+  },
+  "behavioral": {
+   "score": 80,
+   "reasons": [
+    "Regular investment contributions (SIP/NPS) detected",
+    "Healthy savings rate of 81%"
+   ],
+   "warnings": [],
+   "data": {
+    "totalTransactions": 34,
+    "activeMonths": 8,
+    "savingsRatioPct": 81,
+    "bounceCount": 2,
+    "investsRegularly": true,
+    "investmentTxCount": 7
+   }
+  },
+  "nominee_compliance": {
+   "score": 62,
+   "reasons": [],
+   "warnings": [
+    "Only 8/13 accounts have nominees",
+    "3 account(s) could not be checked for a nominee"
+   ],
+   "data": {
+    "totalAccounts": 13,
+    "accountsWithNominee": 8,
+    "unverifiedAccounts": 3,
+    "nomineeCompletionPct": 62,
+    "assessed": true
+   }
+  },
+  "fraud_risk": {
+   "score": 15,
+   "reasons": [],
+   "warnings": [
+    "1 active anomaly flag(s) detected by AI",
+    "3 unresolved financial anomaly alert(s)",
+    "2 critical security alert(s) in last 90 days"
+   ],
+   "data": {
+    "activeAnomalies": 1,
+    "unresolvedAgentAnomalies": 3,
+    "anomalyTypes": [
+     "duplicate_suspected",
+     "large_transaction",
+     "sudden_balance_drop"
+    ],
+    "newAccountCount": 2,
+    "criticalAlertCount": 2
+   }
+  }
+ },
+ "empty": {
+  "asset_strength": {
+   "score": 0,
+   "reasons": [],
+   "warnings": [
+    "Total assets (₹0) are less than loan amount",
+    "Very low liquid reserves — less than 10% of loan amount",
+    "Single asset class — concentrated risk"
+   ],
+   "data": {
+    "totalAssets": 0,
+    "liquidAssets": 0,
+    "investmentAssets": 0,
+    "illiquidAssets": 0,
+    "assetToLoanRatio": 0,
+    "byClass": {}
+   }
+  },
+  "income_stability": {
+   "score": 3,
+   "reasons": [],
+   "warnings": [
+    "No salary credits found in linked accounts"
+   ],
+   "data": {
+    "avgMonthlyIncomePaise": 0,
+    "monthlyObligationsPaise": 0,
+    "newEMIPaise": 899726,
+    "foir": 1,
+    "consistencyScore": 0,
+    "monthsOfHistory": 0
+   }
+  },
+  "liability_burden": {
+   "score": 100,
+   "reasons": [
+    "No existing loans detected",
+    "No bounced payments in 12 months",
+    "Debt-free profile — strong repayment capacity"
+   ],
+   "warnings": [],
+   "data": {
+    "activeLoansCount": 0,
+    "monthlyEMIBurdenPaise": 0,
+    "creditCardCount": 0,
+    "bouncedPayments": 0
+   }
+  },
+  "liquidity": {
+   "score": 0,
+   "reasons": [],
+   "warnings": [
+    "Most assets are illiquid — limited emergency liquidity",
+    "Very low immediate liquidity relative to loan size"
+   ],
+   "data": {
+    "avgLiquidityScore": 0,
+    "instantLiquidPaise": 0,
+    "liquidityCoverageRatioPct": 0
+   }
+  },
+  "land_collateral": {
+   "score": 0,
+   "reasons": [],
+   "warnings": [
+    "No clear-title land or property found"
+   ],
+   "data": {
+    "totalLandValuePaise": 0,
+    "clearTitleValuePaise": 0,
+    "disputedValuePaise": 0,
+    "jointOwnedValuePaise": 0,
+    "maxLAPEligiblePaise": 0,
+    "maxHomeLoanEligiblePaise": 0,
+    "parcelCount": 0
+   }
+  },
+  "behavioral": {
+   "score": 60,
+   "reasons": [
+    "Clean payment history — no bounced payments"
+   ],
+   "warnings": [],
+   "data": {
+    "totalTransactions": 0,
+    "activeMonths": 0,
+    "savingsRatioPct": 0,
+    "bounceCount": 0,
+    "investsRegularly": false,
+    "investmentTxCount": 0
+   }
+  },
+  "nominee_compliance": {
+   "score": 50,
+   "reasons": [
+    "No nominee-eligible accounts linked yet — nominee coverage not assessed"
+   ],
+   "warnings": [],
+   "data": {
+    "totalAccounts": 0,
+    "accountsWithNominee": 0,
+    "unverifiedAccounts": 0,
+    "nomineeCompletionPct": null,
+    "assessed": false
+   }
+  },
+  "fraud_risk": {
+   "score": 100,
+   "reasons": [
+    "No active anomaly flags on any linked account",
+    "Clean fraud risk profile — no suspicious activity detected"
+   ],
+   "warnings": [],
+   "data": {
+    "activeAnomalies": 0,
+    "unresolvedAgentAnomalies": 0,
+    "anomalyTypes": [],
+    "newAccountCount": 0,
+    "criticalAlertCount": 0
+   }
+  }
+ }
+}

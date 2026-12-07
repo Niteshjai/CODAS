@@ -1,7 +1,7 @@
 import { Pool } from 'pg'
 import { encryptPII as encrypt, decryptPII as decrypt } from '../utils/encryption'
 import { auditLogger } from './auditLogger'
-import { planEnforcer } from '../plans/planEnforcer'
+import { getCurrentPlanId } from '../platform/entitlements'
 import axios from 'axios'
 import { getUserContact, getUserIdentifiers } from '../platform/identityClient'
 
@@ -85,7 +85,7 @@ export const willBuilder = {
     // Testator identity comes from the verified account, never from the form
     const [userIds, planId] = await Promise.all([
       getUserIdentifiers(userId, { as: 'legacy' }),
-      planEnforcer.getCurrentPlanId(pool, userId),
+      getCurrentPlanId(userId, { as: 'legacy' }),
     ])
 
     // One active will per user: supersede any existing draft/completed will

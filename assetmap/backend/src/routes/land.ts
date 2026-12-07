@@ -8,14 +8,14 @@ import { landCache } from '../services/landCache'
 import { pool } from '../db/connection'
 import { ConsentModel } from '../models/consent'
 
-import { planEnforcer } from '../plans/planEnforcer'
+import { checkLimit, requireFeature } from '../platform/entitlements'
 import { enqueueAgentRun } from '../agent/agentRuns'
 
 export async function landRoutes(app: FastifyInstance) {
 
   // GET all land records for authenticated user
   app.get('/land', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     schema: {
       querystring: {
         type: 'object',
@@ -44,7 +44,7 @@ export async function landRoutes(app: FastifyInstance) {
       )
 
       // Enforce plan-based parcel limit
-      const limitCheck = await planEnforcer.checkLimit(pool, request.user!.id, 'land_records', 'limit_land_parcels');
+      const limitCheck = await checkLimit(request.user!.id, 'land_records', 'limit_land_parcels', { as: 'accounts' });
       const limit = limitCheck.limit; // null = unlimited
       const cappedRecords = (limit !== null && limit !== undefined) ? records.slice(0, limit) : records;
 
@@ -62,7 +62,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // GET summary stats
   app.get('/land/summary', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     handler: async (request, reply) => {
       const stats = await landRegistryService.getSummaryStats(
         pool, request.user!.id
@@ -73,7 +73,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // GET single land record with mutations + encumbrances
   app.get('/land/:recordId', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     schema: {
       params: {
         type: 'object',
@@ -96,7 +96,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // POST fetch fresh land records from Surepass
   app.post('/land/fetch', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     config: { rateLimit: { max: 5, timeWindow: '1 hour' } },
     schema: {
       body: {
@@ -139,7 +139,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // POST manually add a land record
   app.post('/land/manual', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     handler: async (request, reply) => {
       const parsed = ManualLandRecordSchema.safeParse(request.body)
       if (!parsed.success) return reply.status(400).send({
@@ -167,7 +167,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // PATCH update notes / ownership on a record
   app.patch('/land/:recordId', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     schema: {
       params: {
         type: 'object',
@@ -200,7 +200,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // DELETE soft-delete a land record
   app.delete('/land/:recordId', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('land_records', pool)],
+    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
     schema: {
       params: {
         type: 'object',

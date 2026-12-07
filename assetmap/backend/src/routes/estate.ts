@@ -5,7 +5,7 @@ import { EstateCaseModel } from '../models/estateCase';
 import { auditLogger } from '../services/auditLogger';
 import { logger } from '../utils/logger';
 import { verifyAccessToken } from '../middleware/auth';
-import { planEnforcer } from '../plans/planEnforcer';
+import { requireFeature } from '../platform/entitlements'
 import { pool } from '../db/connection';
 import { documentVault, VaultError } from '../services/documentVault';
 import { StorageNotConfiguredError } from '../services/documentStore';
@@ -17,7 +17,7 @@ const estateRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // ─────────────────────────────────────────────
   fastify.post('/file', {
     // No body schema: the body is multipart, so fields are validated below after parsing
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+    preHandler: [verifyAccessToken, requireFeature('family_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const parts = request.parts();
@@ -125,7 +125,7 @@ const estateRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // GET /api/estate/:caseId
   // ─────────────────────────────────────────────
   fastify.get('/:caseId', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+    preHandler: [verifyAccessToken, requireFeature('family_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const { caseId } = request.params as Record<string, any>;
@@ -149,7 +149,7 @@ const estateRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // GET /api/estate/:caseId/assets
   // ─────────────────────────────────────────────
   fastify.get('/:caseId/assets', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+    preHandler: [verifyAccessToken, requireFeature('family_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const { caseId } = request.params as Record<string, any>;
@@ -214,7 +214,7 @@ const estateRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // GET /api/estate
   // ─────────────────────────────────────────────
   fastify.get('/', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+    preHandler: [verifyAccessToken, requireFeature('family_vault', { as: 'legacy' })]
   }, async (request, reply) => {
     try {
       const cases = await EstateCaseModel.findByUserId(request.user!.id);

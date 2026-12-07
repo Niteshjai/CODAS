@@ -312,7 +312,9 @@ export function registerUserErasureTests() {
           if (ci >= 0 && pi >= 0 && !(ci < pi)) throw new Error(`${service}: ${f.child} must be erased before ${f.parent}`);
         }
         const withUser = await pool.query(
-          `SELECT DISTINCT table_name FROM information_schema.columns WHERE table_schema = $1 AND column_name = ANY($2)`, [service, USER_COLS]);
+          `SELECT DISTINCT c.table_name FROM information_schema.columns c
+               JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+              WHERE c.table_schema = $1 AND c.column_name = ANY($2) AND t.table_type = 'BASE TABLE'`, [service, USER_COLS]);
         for (const r of withUser.rows) {
           // family_goals rows go with their vault (ON DELETE CASCADE), the rest must be listed
           if (!order.includes(r.table_name) && r.table_name !== 'family_goals') {
