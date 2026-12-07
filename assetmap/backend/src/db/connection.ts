@@ -33,7 +33,8 @@ const pgConfig: PoolConfig = {
   ...(STATEMENT_TIMEOUT_MS > 0 ? { statement_timeout: STATEMENT_TIMEOUT_MS } : {}),
   idle_in_transaction_session_timeout: 30000,
   idleTimeoutMillis: 120000, // 2 minutes, prevents reconnect every minute for cron workers
-  connectionTimeoutMillis: 5000,
+  // Raise for a database that sleeps when idle (e.g. Neon free tier: waking can take over 5s)
+  connectionTimeoutMillis: parseInt(process.env.PG_CONNECT_TIMEOUT_MS ?? '5000', 10),
   ...(SEARCH_PATH_MODE === 'options' ? { options: `-c search_path=${SEARCH_PATH.replace(/\s+/g, '')}` } : {}),
   ssl: process.env.NODE_ENV === 'production' && !usesUnixSocket(process.env.DATABASE_URL)
     ? { rejectUnauthorized: true }

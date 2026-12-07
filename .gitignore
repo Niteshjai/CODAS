@@ -27,3 +27,4 @@ b2b_gateway/loadtest-results/
 # Google Cloud deploy settings and secret files (deploy/gcp/README.md)
 deploy/gcp/config.env
 *.secrets.env
+.neon
