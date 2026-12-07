@@ -250,5 +250,15 @@ so only the owner login and old revisions use them.
   replicas of a group are safe (cron locks, `SKIP LOCKED`, BullMQ), but one is enough.
 - Webhooks (`/api/consent/callback` for Setu, `/api/plans/webhook/razorpay`) go through the edge to
   `accounts` and `commerce`, which keep their raw-body parsers.
-- CI (`azure-deploy.yml`) still ships the all-in-one backend image; deploying split roles is an
-  infrastructure change (one app per role from the same image) not made here.
+- **Google Cloud (`deploy/gcp/`, M8 deployment part).** `TOPOLOGY=all` (default) runs the all-in-one
+  backend as `assetmap-api`; `TOPOLOGY=split` (repo variable `DEPLOY_TOPOLOGY`) runs six `--ingress=internal`
+  Cloud Run services `assetmap-svc-<name>`, six job-group worker pools `assetmap-jobs-<group>` and turns
+  `assetmap-api` into the edge (`SERVICE=edge`, `SERVICE_URL_<NAME>` = the services' run.app URLs, no database),
+  so the load balancer and DNS do not change. Each service and pool has its own database login
+  (`DATABASE_URL_<SERVICE>` = `svc_<service>_login`, created by the workflow's migrate job with
+  `db:service-logins`); the agent worker uses the accounts login. Services, edge and agent worker use Direct
+  VPC egress `all-traffic` (+ Cloud NAT) so service-to-service calls count as internal; the edge has
+  `TRUST_PROXY_HOPS=2` and the services 3. `/internal/*` is never routed by the load balancer in either mode
+  (only `/api` and `/api/*` reach the backend). The workflow builds the per-service images and deploys
+  services, then pools, then the edge; `drop_compat_views` is a manual input. Details and the switch
+  procedure: `deploy/gcp/README.md`. The old Azure workflow is not used.

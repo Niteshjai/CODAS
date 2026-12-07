@@ -1,22 +1,43 @@
 name: Deploy to Google Cloud
 
-# Builds the three images, migrates Cloud SQL, then rolls Cloud Run (backend service, agent worker
-# pool, frontend service). The infrastructure itself is created once by deploy/gcp/setup.sh; this
-# workflow only changes images, so Cloud Run settings and secrets stay as setup.sh/push-secrets.sh
-# left them. Login is keyless (Workload Identity Federation), so there are no Google keys in GitHub.
+# Builds the images, migrates Cloud SQL, then rolls Cloud Run. The infrastructure itself is created
+# once by deploy/gcp/setup.sh; this workflow only changes images, so Cloud Run settings and secrets
+# stay as setup.sh/push-secrets.sh left them. Login is keyless (Workload Identity Federation), so
+# there are no Google keys in GitHub.
+#
+# Two topologies, chosen by the repository variable DEPLOY_TOPOLOGY (default "all"; it must match
+# TOPOLOGY in deploy/gcp/config.env that setup.sh was run with):
+#   all    images backend, agent-worker, frontend. checks -> build + migrate -> deploy-backend
+#          (assetmap-api, SERVICE=all) -> agent worker + frontend.
+#   split  adds the six per-service images and the edge image (Dockerfile.services). checks ->
+#          build + migrate (also creates the svc_<service>_login database roles) -> deploy-services
+#          (six in parallel) -> deploy-pools (six job-group worker pools) -> deploy-edge (assetmap-api,
+#          last, public health check) -> agent worker + frontend.
+# In both, a final check confirms /internal/* is not reachable through the load balancer.
+# A manual run with drop_compat_views=true additionally drops the public compatibility views (see
+# the drop-compat-views job for when that is safe).
 #
 # Repository variables (printed by setup.sh): GCP_PROJECT_ID, GCP_REGION, GCP_WIF_PROVIDER,
-# GCP_DEPLOYER_SA, GCP_SQL_INSTANCE, APP_DOMAIN, API_DOMAIN; optional VITE_RAZORPAY_KEY_ID,
-# VITE_MAP_TILE_URL, VITE_MAP_TILE_ATTRIBUTION, VITE_SUPPORT_EMAIL.
+# GCP_DEPLOYER_SA, GCP_SQL_INSTANCE, APP_DOMAIN, API_DOMAIN, DEPLOY_TOPOLOGY; optional
+# VITE_RAZORPAY_KEY_ID, VITE_MAP_TILE_URL, VITE_MAP_TILE_ATTRIBUTION, VITE_SUPPORT_EMAIL.
 #
 # Roll back: re-run this workflow for an older commit, or
 #   gcloud run services update-traffic assetmap-api --region REGION --to-revisions=REVISION=100
+# (split: the same for assetmap-svc-<name>; worker pools roll back by re-running the workflow).
+# Switching topology: see deploy/gcp/README.md ("Switching topology").
 
 on:
   push:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      drop_compat_views:
+        description: >-
+          After a successful deploy, drop the temporary public compatibility views (migration 056).
+          Only when the release containing 056 has fully rolled out. Reversible with --restore.
+        type: boolean
+        default: false
 
 # Never run two deploys at once; a newer push waits for the running one to finish
 concurrency:
@@ -46,12 +67,15 @@ jobs:
           assetmap/frontend/package-lock.json
           assetmap/agent-worker/package-lock.json
 
-    - name: Backend — install, typecheck, build
+    - name: Backend — install, typecheck, build, build per-service bundles
       working-directory: assetmap/backend
       run: |
         npm ci
         npm run typecheck
         npm run build
+        npm run build:services
+        # deploy/gcp/names.sh must list the same services and job groups as the service map
+        npx tsx ../../deploy/gcp/check-topology.ts
 
     - name: Frontend — install, lint, build
       working-directory: assetmap/frontend
@@ -60,11 +84,12 @@ jobs:
         npm run lint
         npm run build
 
-    - name: Agent worker — install, typecheck, build
+    - name: Agent worker — install, typecheck, test, build
       working-directory: assetmap/agent-worker
       run: |
         npm ci
         npm run typecheck
+        npm test
         npm run build
 
     - name: Deployment configuration
@@ -135,25 +160,65 @@ jobs:
       working-directory: assetmap/backend
       run: npm test
 
-  # Build and push all three images, tagged with the commit SHA so any version can be redeployed
+  # Decides what to build and deploy from DEPLOY_TOPOLOGY. The service and job-group lists come from
+  # deploy/gcp/names.sh (the same file setup.sh uses; the checks job verifies it against serviceMap.ts).
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      topology: ${{ steps.p.outputs.topology }}
+      images: ${{ steps.p.outputs.images }}
+      services: ${{ steps.p.outputs.services }}
+      services_list: ${{ steps.p.outputs.services_list }}
+      pools: ${{ steps.p.outputs.pools }}
+    steps:
+    - uses: actions/checkout@v4
+    - id: p
+      env:
+        TOPOLOGY: ${{ vars.DEPLOY_TOPOLOGY }}
+      run: |
+        TOPOLOGY=${TOPOLOGY:-all}
+        case "$TOPOLOGY" in all|split) ;; *) echo "::error::DEPLOY_TOPOLOGY must be all or split (got '$TOPOLOGY')"; exit 1 ;; esac
+        PROJECT_ID=unused source deploy/gcp/names.sh
+        images='[{"name":"backend","context":"assetmap/backend","file":"assetmap/backend/Dockerfile","build_args":""},{"name":"agent-worker","context":"assetmap/agent-worker","file":"assetmap/agent-worker/Dockerfile","build_args":""},{"name":"frontend","context":"assetmap/frontend","file":"assetmap/frontend/Dockerfile.cloudrun","build_args":""}]'
+        services='[]'; pools='[]'; services_list=""
+        if [ "$TOPOLOGY" = split ]; then
+          # One image per service plus the edge, all from Dockerfile.services. The all-in-one
+          # backend image is still built: it is the rollback path and what `all` runs.
+          svc_json=""; pool_json=""; extra=""
+          for e in $SPLIT_SERVICES; do
+            n=${e%%:*}
+            svc_json+="\"$n\","; services_list+="$n "
+            extra+=",{\"name\":\"backend-$n\",\"context\":\"assetmap/backend\",\"file\":\"assetmap/backend/Dockerfile.services\",\"build_args\":\"SERVICE=$n\"}"
+          done
+          extra+=",{\"name\":\"backend-edge\",\"context\":\"assetmap/backend\",\"file\":\"assetmap/backend/Dockerfile.services\",\"build_args\":\"SERVICE=edge\"}"
+          for e in $SPLIT_JOB_GROUPS; do
+            IFS=: read -r g sv _ <<<"$e"
+            pool_json+="{\"group\":\"$g\",\"service\":\"$sv\"},"
+          done
+          images="${images%]}${extra}]"
+          services="[${svc_json%,}]"
+          pools="[${pool_json%,}]"
+        fi
+        {
+          echo "topology=$TOPOLOGY"
+          echo "images=$images"
+          echo "services=$services"
+          echo "services_list=$services_list"
+          echo "pools=$pools"
+        } >> "$GITHUB_OUTPUT"
+        echo "Topology: $TOPOLOGY"
+
+  # Build and push every image, tagged with the commit SHA so any version can be redeployed. In
+  # split mode that adds the six service images and the edge image; in all mode they are skipped.
   build-images:
     runs-on: ubuntu-latest
-    needs: checks
+    needs: [checks, plan]
     permissions:
       contents: read
       id-token: write
     strategy:
       matrix:
-        include:
-          - name: backend
-            context: assetmap/backend
-            file: assetmap/backend/Dockerfile
-          - name: agent-worker
-            context: assetmap/agent-worker
-            file: assetmap/agent-worker/Dockerfile
-          - name: frontend
-            context: assetmap/frontend
-            file: assetmap/frontend/Dockerfile.cloudrun
+        include: ${{ fromJSON(needs.plan.outputs.images) }}
     steps:
     - uses: actions/checkout@v4
     - uses: google-github-actions/auth@v2
@@ -174,20 +239,22 @@ jobs:
           ${{ env.REGISTRY }}/${{ matrix.name }}:latest
         cache-from: type=gha,scope=${{ matrix.name }}
         cache-to: type=gha,mode=max,scope=${{ matrix.name }}
-        # Only the frontend Dockerfile declares these; the others ignore them
+        # The VITE_* args are only declared by the frontend Dockerfile; SERVICE only by Dockerfile.services
         build-args: |
           VITE_API_URL=https://${{ vars.API_DOMAIN }}
           VITE_RAZORPAY_KEY_ID=${{ vars.VITE_RAZORPAY_KEY_ID }}
           VITE_MAP_TILE_URL=${{ vars.VITE_MAP_TILE_URL }}
           VITE_MAP_TILE_ATTRIBUTION=${{ vars.VITE_MAP_TILE_ATTRIBUTION }}
           VITE_SUPPORT_EMAIL=${{ vars.VITE_SUPPORT_EMAIL }}
+          ${{ matrix.build_args }}
 
   # Migrations run BEFORE the new code goes live (they are additive), through the Cloud SQL Auth
   # Proxy. Each file is transactional; a failure stops the deploy. An empty database (first deploy)
-  # is bootstrapped from schema.sql plus every migration.
+  # is bootstrapped from schema.sql plus every migration. In split mode the per-service database
+  # logins are then created/updated (db:service-logins), so they exist before any service starts.
   migrate:
     runs-on: ubuntu-latest
-    needs: checks
+    needs: [checks, plan]
     permissions:
       contents: read
       id-token: write
@@ -232,10 +299,33 @@ jobs:
         else
           node migrate_azure.js --no-ssl
         fi
+    # Split only: create/refresh svc_<service>_login from the SVC_<SERVICE>_DB_PASSWORD secrets
+    # (written by setup.sh). Needs tsx, so install the dev dependencies too. Runs as the owner login.
+    - name: Create the per-service database logins (split)
+      if: needs.plan.outputs.topology == 'split'
+      working-directory: assetmap/backend
+      env:
+        SERVICES: ${{ needs.plan.outputs.services_list }}
+      run: |
+        DB_URL=$(gcloud secrets versions access latest --secret=DATABASE_URL)
+        DATABASE_URL=$(printf '%s' "$DB_URL" | sed -E 's#@[^/]*/([^?]*)\?.*$#@127.0.0.1:5432/\1#')
+        echo "::add-mask::$DATABASE_URL"
+        export DATABASE_URL
+        for s in $SERVICES; do
+          U=$(printf '%s' "$s" | tr 'a-z' 'A-Z')
+          pw=$(gcloud secrets versions access latest --secret="SVC_${U}_DB_PASSWORD")
+          echo "::add-mask::$pw"
+          export "SVC_${U}_DB_PASSWORD=$pw"
+        done
+        npm ci --ignore-scripts
+        # Not `npm run db:service-logins`: that script loads backend/.env, which does not exist here
+        npx tsx scripts/serviceLogins.ts --apply
 
+  # ── all topology: the one backend service ──────────────────────────────────────────────────
   deploy-backend:
+    if: needs.plan.outputs.topology == 'all'
     runs-on: ubuntu-latest
-    needs: [build-images, migrate]
+    needs: [plan, build-images, migrate]
     permissions:
       contents: read
       id-token: write
@@ -261,12 +351,150 @@ jobs:
         echo "::error::https://$API_DOMAIN/api/health did not answer (DNS/certificate not ready, or the backend is unhealthy)"
         gcloud run services logs read "$RUN_API" --region "$REGION" --limit 50 || true
         exit 1
+    - name: /internal is not reachable from the internet
+      env:
+        API_DOMAIN: ${{ vars.API_DOMAIN }}
+      run: |
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$API_DOMAIN/internal/identity/health")
+        echo "GET /internal/identity/health -> $code"
+        case "$code" in 301|302|303|307|308|404) ;; *) echo "::error::/internal answered $code through the load balancer (expected a redirect or 404)"; exit 1 ;; esac
+
+  # ── split topology: six API services in parallel, then the job pools, then the edge ────────
+  # The services are --ingress=internal, so the runner cannot call them; a deploy only completes when
+  # the new revision starts, and the Ready condition is checked here. The edge's /api/health at the
+  # end probes every service's /api/health/live through the VPC.
+  deploy-services:
+    if: needs.plan.outputs.topology == 'split'
+    runs-on: ubuntu-latest
+    needs: [plan, build-images, migrate]
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        service: ${{ fromJSON(needs.plan.outputs.services) }}
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Deploy assetmap-svc-${{ matrix.service }}
+      run: |
+        gcloud run deploy "assetmap-svc-${{ matrix.service }}" --region "$REGION" --quiet \
+          --image "$REGISTRY/backend-${{ matrix.service }}:${{ github.sha }}"
+    - name: Wait for the new revision to be ready
+      run: |
+        NAME="assetmap-svc-${{ matrix.service }}"
+        for i in $(seq 1 18); do
+          if gcloud run services describe "$NAME" --region "$REGION" --format=json \
+              | jq -e '[.status.conditions[] | select(.type == "Ready")][0].status == "True"' >/dev/null; then
+            echo "$NAME ready"; exit 0
+          fi
+          sleep 10
+        done
+        echo "::error::$NAME did not become ready"
+        gcloud run services logs read "$NAME" --region "$REGION" --limit 50 || true
+        exit 1
+
+  # Job groups: Cloud Run worker pools. A pool has no health probe, so wait for the group's startup
+  # line in Cloud Logging, like the agent worker below.
+  deploy-pools:
+    if: needs.plan.outputs.topology == 'split'
+    runs-on: ubuntu-latest
+    needs: [plan, deploy-services]
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: true
+      matrix:
+        pool: ${{ fromJSON(needs.plan.outputs.pools) }}
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Deploy assetmap-jobs-${{ matrix.pool.group }}
+      run: |
+        echo "SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+        gcloud run worker-pools update "assetmap-jobs-${{ matrix.pool.group }}" --region "$REGION" --quiet \
+          --image "$REGISTRY/backend-${{ matrix.pool.service }}:${{ github.sha }}"
+    - name: Wait for the job group to report running
+      run: |
+        BASE="resource.type=\"cloud_run_workerpool\" AND resource.labels.workerpool_name=\"assetmap-jobs-${{ matrix.pool.group }}\" AND timestamp>=\"$SINCE\""
+        for i in $(seq 1 24); do
+          if gcloud logging read "$BASE AND \"AssetMap job group\" AND \"${{ matrix.pool.group }}\" AND \"running\"" --limit 1 --format='value(timestamp)' | grep -q .; then
+            echo "job group ready"; exit 0
+          fi
+          sleep 10
+        done
+        echo "::error::Job group ${{ matrix.pool.group }} did not log its running line within 4 minutes (bad DATABASE_URL_<SERVICE>/REDIS_URL, the service login missing, or a crash at startup)"
+        gcloud logging read "$BASE" --limit 50 --format='value(timestamp,severity,textPayload)' || true
+        exit 1
+
+  # The edge goes last: it is the public origin, so it only starts routing to services that are already new
+  deploy-edge:
+    if: needs.plan.outputs.topology == 'split'
+    runs-on: ubuntu-latest
+    needs: [plan, deploy-services, deploy-pools]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Deploy the edge (assetmap-api)
+      run: |
+        gcloud run deploy "$RUN_API" --region "$REGION" --quiet \
+          --image "$REGISTRY/backend-edge:${{ github.sha }}"
+    - name: Health check through the load balancer (every service, via the edge)
+      env:
+        API_DOMAIN: ${{ vars.API_DOMAIN }}
+      run: |
+        for i in $(seq 1 18); do
+          if curl -fsS --max-time 10 "https://$API_DOMAIN/api/health" > /dev/null; then echo "healthy"; exit 0; fi
+          sleep 10
+        done
+        echo "::error::https://$API_DOMAIN/api/health did not answer (the edge is unhealthy, or a service is down; the edge reports each service)"
+        curl -sS --max-time 10 "https://$API_DOMAIN/api/health" || true
+        gcloud run services logs read "$RUN_API" --region "$REGION" --limit 50 || true
+        exit 1
+    - name: /internal is not reachable from the internet
+      env:
+        API_DOMAIN: ${{ vars.API_DOMAIN }}
+      run: |
+        code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "https://$API_DOMAIN/internal/identity/health")
+        echo "GET /internal/identity/health -> $code"
+        case "$code" in 301|302|303|307|308|404) ;; *) echo "::error::/internal answered $code through the load balancer (expected a redirect or 404)"; exit 1 ;; esac
+
+  # One gate for "the backend of the chosen topology is live". A job whose dependency was skipped
+  # is skipped too, so the agent worker and frontend depend on this job's success instead.
+  backend-ready:
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    needs: [plan, deploy-backend, deploy-edge]
+    steps:
+    - env:
+        TOPOLOGY: ${{ needs.plan.outputs.topology }}
+        ALL_RESULT: ${{ needs.deploy-backend.result }}
+        SPLIT_RESULT: ${{ needs.deploy-edge.result }}
+      run: |
+        r=$ALL_RESULT; [ "$TOPOLOGY" = split ] && r=$SPLIT_RESULT
+        echo "topology $TOPOLOGY, backend deploy: $r"
+        [ "$r" = success ]
 
   # Roll the agent worker once the backend (and its migrations) is live. A worker pool has no
-  # health probe, so wait for the worker's ready line in Cloud Logging instead.
+  # health probe, so wait for the worker's ready line in Cloud Logging instead. Its settings
+  # (backend URLs, all-traffic VPC egress, INTERNAL_SERVICE_SECRET) come from setup.sh.
   deploy-agent-worker:
     runs-on: ubuntu-latest
-    needs: deploy-backend
+    needs: backend-ready
     permissions:
       contents: read
       id-token: write
@@ -296,7 +524,7 @@ jobs:
 
   deploy-frontend:
     runs-on: ubuntu-latest
-    needs: deploy-backend
+    needs: backend-ready
     permissions:
       contents: read
       id-token: write
@@ -310,3 +538,52 @@ jobs:
       run: |
         gcloud run deploy "$RUN_WEB" --region "$REGION" --quiet \
           --image "$REGISTRY/frontend:${{ github.sha }}"
+
+  # Manual, one-off: drop the temporary public.<table> compatibility views left by migration 056.
+  # Run it ONLY once the release containing migration 056 has fully rolled out (a previous run of this
+  # workflow succeeded with it, and no old revision of any service or pool is still serving): an old
+  # revision reads through those views and would fail once they are gone. The script refuses unless
+  # 056-058 are recorded, only drops views whose real table exists, and is reversible
+  # (`npm run db:drop-compat-views -- --restore`). Dispatch the workflow with drop_compat_views=true
+  # AFTER a normal deploy finished; the dispatch deploys again first, which is harmless.
+  drop-compat-views:
+    if: ${{ inputs.drop_compat_views == true }}
+    runs-on: ubuntu-latest
+    needs: [deploy-agent-worker, deploy-frontend]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@v4
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Start Cloud SQL Auth Proxy
+      env:
+        SQL_INSTANCE: ${{ vars.GCP_SQL_INSTANCE }}
+      run: |
+        curl -fsSL -o cloud-sql-proxy \
+          https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
+        chmod +x cloud-sql-proxy
+        ./cloud-sql-proxy --address 127.0.0.1 --port 5432 "$SQL_INSTANCE" > proxy.log 2>&1 &
+        for i in $(seq 1 30); do
+          if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then echo "proxy up"; exit 0; fi
+          sleep 1
+        done
+        cat proxy.log; echo "::error::Cloud SQL Auth Proxy did not start"; exit 1
+    - name: Drop the compatibility views
+      working-directory: assetmap/backend
+      run: |
+        DB_URL=$(gcloud secrets versions access latest --secret=DATABASE_URL)
+        DATABASE_URL=$(printf '%s' "$DB_URL" | sed -E 's#@[^/]*/([^?]*)\?.*$#@127.0.0.1:5432/\1#')
+        echo "::add-mask::$DATABASE_URL"
+        export DATABASE_URL
+        npm ci --ignore-scripts
+        # Not `npm run db:drop-compat-views`: that script loads backend/.env, which does not exist here
+        npx tsx scripts/dropCompatViews.ts --dry-run
+        npx tsx scripts/dropCompatViews.ts --apply

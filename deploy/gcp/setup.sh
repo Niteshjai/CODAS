@@ -12,9 +12,12 @@ source config.env
   "${API_DOMAIN:?set API_DOMAIN}" "${GITHUB_REPO:?set GITHUB_REPO (owner/name)}"
 DB_TIER=${DB_TIER:-db-g1-small}; DB_AVAILABILITY=${DB_AVAILABILITY:-ZONAL}; REDIS_TIER=${REDIS_TIER:-BASIC}
 API_MAX_INSTANCES=${API_MAX_INSTANCES:-3}; WEB_MIN_INSTANCES=${WEB_MIN_INSTANCES:-0}
+TOPOLOGY=${TOPOLOGY:-all}; SPLIT_MIN_INSTANCES=${SPLIT_MIN_INSTANCES:-1}; SPLIT_MAX_INSTANCES=${SPLIT_MAX_INSTANCES:-2}
+case "$TOPOLOGY" in all|split) ;; *) echo "TOPOLOGY must be 'all' or 'split' (got '$TOPOLOGY')"; exit 1 ;; esac
 
 source ./names.sh
 
+upper() { echo "$1" | tr 'a-z-' 'A-Z_'; }
 step() { printf '\n==> %s\n' "$*"; }
 exists() { "$@" >/dev/null 2>&1; }
 secret_exists() { exists gcloud secrets describe "$1"; }
@@ -120,6 +123,22 @@ else
   echo "  secret JWT_PRIVATE_KEY exists, kept"
 fi
 
+if [ "$TOPOLOGY" = split ]; then
+  step "Per-service database logins (split): passwords and DATABASE_URL_<SERVICE> secrets"
+  # The logins svc_<service>_login are created inside Postgres by the workflow's migrate job
+  # (npm run db:service-logins -- --apply, after the migrations) from these passwords.
+  for entry in $SPLIT_SERVICES; do
+    svc=${entry%%:*}; U=$(upper "$svc")
+    gen_secret_if_missing "SVC_${U}_DB_PASSWORD" openssl rand -hex 24
+    if secret_exists "DATABASE_URL_${U}"; then
+      echo "  secret DATABASE_URL_${U} exists, kept"
+    else
+      pw=$(gcloud secrets versions access latest --secret="SVC_${U}_DB_PASSWORD")
+      put_secret "DATABASE_URL_${U}" "postgresql://svc_${svc}_login:${pw}@localhost/${DB_NAME}?host=/cloudsql/${SQL_CONN}"
+    fi
+  done
+fi
+
 step "Service accounts and permissions"
 for sa in "$SA_API" "$SA_AGENT" "$SA_WEB" "$SA_DEPLOYER"; do
   exists gcloud iam service-accounts describe "$sa@$PROJECT_ID.iam.gserviceaccount.com" ||
@@ -144,7 +163,10 @@ gcloud storage buckets add-iam-policy-binding "gs://$DOCS_BUCKET" \
 echo "  $SA_API: objects in gs://$DOCS_BUCKET"
 # Agent worker: database, Redis and the encryption key only (push-secrets.sh adds ANTHROPIC_API_KEY)
 bind_project "$SA_AGENT" roles/cloudsql.client
-for s in DATABASE_URL REDIS_URL ENCRYPTION_KEY; do bind_secret "$SA_AGENT" "$s"; done
+# INTERNAL_SERVICE_SECRET signs its service tokens for the backend's /internal API (both topologies)
+for s in DATABASE_URL REDIS_URL ENCRYPTION_KEY INTERNAL_SERVICE_SECRET; do bind_secret "$SA_AGENT" "$s"; done
+# Split: the agent worker is part of the accounts service and uses its restricted login
+if [ "$TOPOLOGY" = split ]; then bind_secret "$SA_AGENT" DATABASE_URL_ACCOUNTS; fi
 # Frontend (nginx): no permissions at all
 # Deployer (GitHub Actions): push images, roll Cloud Run, run migrations through the Auth Proxy
 bind_project "$SA_DEPLOYER" roles/run.developer
@@ -154,6 +176,10 @@ gcloud artifacts repositories add-iam-policy-binding "$AR_REPO" --location "$REG
   --member="serviceAccount:$(sa_email "$SA_DEPLOYER")" --role=roles/artifactregistry.writer --quiet >/dev/null
 echo "  $SA_DEPLOYER: push to $AR_REPO"
 bind_secret "$SA_DEPLOYER" DATABASE_URL
+if [ "$TOPOLOGY" = split ]; then
+  # The migrate job creates the service logins from these passwords
+  for entry in $SPLIT_SERVICES; do bind_secret "$SA_DEPLOYER" "SVC_$(upper "${entry%%:*}")_DB_PASSWORD"; done
+fi
 for sa in "$SA_API" "$SA_AGENT" "$SA_WEB"; do
   gcloud iam service-accounts add-iam-policy-binding "$(sa_email "$sa")" \
     --member="serviceAccount:$(sa_email "$SA_DEPLOYER")" --role=roles/iam.serviceAccountUser --quiet >/dev/null
@@ -180,16 +206,120 @@ VPC_FLAGS=(--network="$NETWORK" --subnet="$SUBNET" --vpc-egress=private-ranges-o
 API_SECRETS="DATABASE_URL=DATABASE_URL:latest,REDIS_URL=REDIS_URL:latest,ENCRYPTION_KEY=ENCRYPTION_KEY:latest,AADHAAR_SALT=AADHAAR_SALT:latest,COOKIE_SECRET=COOKIE_SECRET:latest,INTERNAL_SERVICE_SECRET=INTERNAL_SERVICE_SECRET:latest,JWT_PRIVATE_KEY=JWT_PRIVATE_KEY:latest,JWT_PUBLIC_KEY=JWT_PUBLIC_KEY:latest"
 # TRUST_PROXY_HOPS=2: Cloud Run's front end + the load balancer, so rate limits see the client IP
 API_ENV="NODE_ENV=production,SERVICE=all,RUN_BACKGROUND_JOBS=true,FRONTEND_URL=https://${APP_DOMAIN},TRUST_PROXY_HOPS=2,GCS_BUCKET_DOCUMENTS=${DOCS_BUCKET},PG_POOL_MAX=10"
-# Background jobs (crons, BullMQ workers) live in this service, so CPU stays allocated and one
-# instance is always up. Only the load balancer may reach it (no public run.app access).
-API_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_API")" --port=8080 --cpu=1 --memory=1Gi
-  --min-instances=1 --max-instances="$API_MAX_INSTANCES" --no-cpu-throttling --cpu-boost --concurrency=80
-  --timeout=300 --ingress=internal-and-cloud-load-balancing --no-invoker-iam-check
-  --add-cloudsql-instances="$SQL_CONN" "${VPC_FLAGS[@]}" --quiet)
-if exists gcloud run services describe "$RUN_API" --region "$REGION"; then
-  gcloud run services update "$RUN_API" "${API_FLAGS[@]}" --update-env-vars="$API_ENV" --update-secrets="$API_SECRETS"
+# Egress that makes a request count as "internal" when it reaches an --ingress=internal service's
+# run.app URL. Google's docs (read 2026-12): a request from Cloud Run to an internal-ingress service
+# "must use the VPC network to be considered internal"; route all traffic through the VPC and enable
+# Private Google Access on the Direct VPC egress subnet (done above). The pages do not spell out every
+# combination, so verify with the checks in README.md ("Verify the deployment").
+#   https://docs.cloud.google.com/run/docs/securing/private-networking
+#   https://docs.cloud.google.com/run/docs/securing/ingress   ("Access internal services")
+VPC_ALL_FLAGS=(--network="$NETWORK" --subnet="$SUBNET" --vpc-egress=all-traffic)
+run_url() { gcloud run services describe "$1" --region "$REGION" --format='value(status.url)'; }
+deploy_service() {  # name, env, secrets, gcloud flags...   (env/secrets are merged into what exists)
+  local name=$1 env=$2 secrets=$3; shift 3
+  if exists gcloud run services describe "$name" --region "$REGION"; then
+    gcloud run services update "$name" "$@" --update-env-vars="$env" --update-secrets="$secrets"
+  else
+    gcloud run deploy "$name" --image="$PLACEHOLDER" "$@" --set-env-vars="$env" --set-secrets="$secrets"
+  fi
+}
+deploy_pool() {  # name, env, secrets, gcloud flags...
+  local name=$1 env=$2 secrets=$3; shift 3
+  if exists gcloud run worker-pools describe "$name" --region "$REGION"; then
+    gcloud run worker-pools update "$name" "$@" --update-env-vars="$env" --update-secrets="$secrets"
+  else
+    gcloud run worker-pools deploy "$name" --image="$PLACEHOLDER" "$@" --set-env-vars="$env" --set-secrets="$secrets"
+  fi
+}
+
+if [ "$TOPOLOGY" = all ]; then
+  echo "  topology: all (one service, SERVICE=all)"
+  # Background jobs (crons, BullMQ workers) live in this service, so CPU stays allocated and one
+  # instance is always up. Only the load balancer (and VPC traffic such as the agent worker's call
+  # to /internal/*) may reach it (no public run.app access).
+  API_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_API")" --port=8080 --cpu=1 --memory=1Gi
+    --min-instances=1 --max-instances="$API_MAX_INSTANCES" --no-cpu-throttling --cpu-boost --concurrency=80
+    --timeout=300 --ingress=internal-and-cloud-load-balancing --no-invoker-iam-check
+    --add-cloudsql-instances="$SQL_CONN" "${VPC_FLAGS[@]}" --quiet)
+  if exists gcloud run services describe "$RUN_API" --region "$REGION"; then
+    # SERVICE_URL_* are removed so a switch back from split leaves no stale upstreams behind
+    REMOVE_URLS=$(for e in $SPLIT_SERVICES; do printf 'SERVICE_URL_%s,' "$(upper "${e%%:*}")"; done)
+    gcloud run services update "$RUN_API" "${API_FLAGS[@]}" --update-env-vars="$API_ENV" \
+      --update-secrets="$API_SECRETS" --remove-env-vars="${REMOVE_URLS%,}"
+  else
+    gcloud run deploy "$RUN_API" --image="$PLACEHOLDER" "${API_FLAGS[@]}" --set-env-vars="$API_ENV" --set-secrets="$API_SECRETS"
+  fi
+  # The all-in-one backend serves /internal/* itself
+  AGENT_URL_ENV="BACKEND_INTERNAL_URL=$(run_url "$RUN_API")"
+  AGENT_REMOVE_ENV="SERVICE_URL_LEGACY,SERVICE_URL_IDENTITY"
+  AGENT_DB_SECRET=DATABASE_URL
+  echo "  any split-mode services and pools from an earlier run are left as they are (README: Switching)"
 else
-  gcloud run deploy "$RUN_API" --image="$PLACEHOLDER" "${API_FLAGS[@]}" --set-env-vars="$API_ENV" --set-secrets="$API_SECRETS"
+  echo "  topology: split (six API services, six job-group worker pools, $RUN_API = edge)"
+  # TRUST_PROXY_HOPS: the edge sits behind Cloud Run's front end + the load balancer (2); each API
+  # service sits one hop further behind the edge (3), see src/edge/edgeServer.ts.
+  SVC_ENV_BASE="NODE_ENV=production,FRONTEND_URL=https://${APP_DOMAIN},GCS_BUCKET_DOCUMENTS=${DOCS_BUCKET}"
+  # Every service and pool gets the same secrets as the all-in-one API, except DATABASE_URL (its own
+  # restricted login). A narrower per-service set is not clear-cut: integration keys pushed by
+  # push-secrets.sh are read by several services and every service verifies the JWT.
+  SVC_SECRETS_COMMON="REDIS_URL=REDIS_URL:latest,ENCRYPTION_KEY=ENCRYPTION_KEY:latest,AADHAAR_SALT=AADHAAR_SALT:latest,COOKIE_SECRET=COOKIE_SECRET:latest,INTERNAL_SERVICE_SECRET=INTERNAL_SERVICE_SECRET:latest,JWT_PRIVATE_KEY=JWT_PRIVATE_KEY:latest,JWT_PUBLIC_KEY=JWT_PUBLIC_KEY:latest"
+  # Only the VPC reaches them (--ingress=internal); callers are authenticated by the service token or
+  # the user's session cookie, so no Cloud Run IAM check. Same service account as the all-in-one API.
+  SVC_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_API")" --port=8080 --cpu=1 --memory=512Mi
+    --min-instances="$SPLIT_MIN_INSTANCES" --max-instances="$SPLIT_MAX_INSTANCES" --cpu-boost --concurrency=80
+    --timeout=300 --ingress=internal --no-invoker-iam-check
+    --add-cloudsql-instances="$SQL_CONN" "${VPC_ALL_FLAGS[@]}" --quiet)
+  for entry in $SPLIT_SERVICES; do
+    IFS=: read -r svc pool <<<"$entry"; U=$(upper "$svc")
+    # API services only serve requests; their background jobs run in the job-group pools below
+    deploy_service "$RUN_SVC_PREFIX-$svc" \
+      "$SVC_ENV_BASE,SERVICE=api:$svc,PORT=8080,PG_POOL_MAX=$pool,RUN_BACKGROUND_JOBS=false,TRUST_PROXY_HOPS=3" \
+      "DATABASE_URL=DATABASE_URL_${U}:latest,$SVC_SECRETS_COMMON" "${SVC_FLAGS[@]}"
+  done
+  # Job groups run as Cloud Run worker pools (no ingress, fixed instance count, same kind as the
+  # agent worker): they need no request traffic, and a pool cannot be reached from outside at all.
+  # The group's small health server is not probed; the workflow waits for its startup log line.
+  POOL_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_API")" --instances=1 --cpu=1 --memory=512Mi
+    --add-cloudsql-instances="$SQL_CONN" "${VPC_ALL_FLAGS[@]}" --quiet)
+  for entry in $SPLIT_JOB_GROUPS; do
+    IFS=: read -r grp svc pool <<<"$entry"; U=$(upper "$svc")
+    deploy_pool "$RUN_JOBS_PREFIX-$grp" \
+      "$SVC_ENV_BASE,SERVICE=jobs:$grp,PORT=8080,PG_POOL_MAX=$pool,RUN_BACKGROUND_JOBS=true" \
+      "DATABASE_URL=DATABASE_URL_${U}:latest,$SVC_SECRETS_COMMON" "${POOL_FLAGS[@]}"
+  done
+  # Service URLs exist only now. Every service and pool gets them (the service client calls other
+  # services' /internal API via SERVICE_URL_<NAME>), and so does the edge.
+  SVC_URLS_ENV=""
+  for entry in $SPLIT_SERVICES; do
+    svc=${entry%%:*}
+    SVC_URLS_ENV+="SERVICE_URL_$(upper "$svc")=$(run_url "$RUN_SVC_PREFIX-$svc"),"
+  done
+  SVC_URLS_ENV=${SVC_URLS_ENV%,}
+  for entry in $SPLIT_SERVICES; do
+    gcloud run services update "$RUN_SVC_PREFIX-${entry%%:*}" --region "$REGION" --update-env-vars="$SVC_URLS_ENV" --quiet
+  done
+  for entry in $SPLIT_JOB_GROUPS; do
+    gcloud run worker-pools update "$RUN_JOBS_PREFIX-${entry%%:*}" --region "$REGION" --update-env-vars="$SVC_URLS_ENV" --quiet
+  done
+  # The edge is still $RUN_API, so the load balancer, NEG and DNS do not change between modes. It has
+  # no database, no secrets and no background jobs. Public ingress is unchanged (load balancer only).
+  EDGE_ENV="NODE_ENV=production,SERVICE=edge,PORT=8080,RUN_BACKGROUND_JOBS=false,FRONTEND_URL=https://${APP_DOMAIN},TRUST_PROXY_HOPS=2,${SVC_URLS_ENV}"
+  EDGE_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_API")" --port=8080 --cpu=1 --memory=512Mi
+    --min-instances=1 --max-instances="$API_MAX_INSTANCES" --cpu-throttling --cpu-boost --concurrency=80
+    --timeout=300 --ingress=internal-and-cloud-load-balancing --no-invoker-iam-check
+    "${VPC_ALL_FLAGS[@]}" --quiet)
+  if exists gcloud run services describe "$RUN_API" --region "$REGION"; then
+    # The edge needs neither secrets nor the Cloud SQL attachment; switching back to all re-adds both
+    gcloud run services update "$RUN_API" "${EDGE_FLAGS[@]}" --update-env-vars="$EDGE_ENV" \
+      --clear-secrets --clear-cloudsql-instances
+  else
+    gcloud run deploy "$RUN_API" --image="$PLACEHOLDER" "${EDGE_FLAGS[@]}" --set-env-vars="$EDGE_ENV"
+  fi
+  # The agent worker reaches /internal/legacy and /internal/identity on those services directly
+  AGENT_URL_ENV="SERVICE_URL_LEGACY=$(run_url "$RUN_SVC_PREFIX-legacy"),SERVICE_URL_IDENTITY=$(run_url "$RUN_SVC_PREFIX-identity")"
+  AGENT_REMOVE_ENV="BACKEND_INTERNAL_URL"
+  AGENT_DB_SECRET=DATABASE_URL_ACCOUNTS
+  echo "  a leftover all-in-one image on $RUN_API is replaced by the edge image at the next deploy"
 fi
 
 WEB_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_WEB")" --port=8080 --cpu=1 --memory=256Mi
@@ -202,14 +332,19 @@ else
 fi
 
 step "Cloud Run worker pool for the agent worker (no HTTP, one instance always on)"
-AGENT_SECRETS="DATABASE_URL=DATABASE_URL:latest,REDIS_URL=REDIS_URL:latest,ENCRYPTION_KEY=ENCRYPTION_KEY:latest"
+# It calls the backend's /internal API (unclaimed assets, identifiers), so it gets the service-token
+# secret and the backend URL(s), and sends all egress through the VPC: assetmap-api / the services
+# are internal-ingress, so the call only arrives as internal traffic that way. Split: it uses the
+# accounts login (the agent worker is part of accounts).
+AGENT_SECRETS="DATABASE_URL=${AGENT_DB_SECRET}:latest,REDIS_URL=REDIS_URL:latest,ENCRYPTION_KEY=ENCRYPTION_KEY:latest,INTERNAL_SERVICE_SECRET=INTERNAL_SERVICE_SECRET:latest"
 AGENT_FLAGS=(--region="$REGION" --service-account="$(sa_email "$SA_AGENT")" --instances=1 --cpu=1 --memory=512Mi
-  --add-cloudsql-instances="$SQL_CONN" "${VPC_FLAGS[@]}" --quiet)
+  --add-cloudsql-instances="$SQL_CONN" "${VPC_ALL_FLAGS[@]}" --quiet)
 if exists gcloud run worker-pools describe "$RUN_AGENT" --region "$REGION"; then
-  gcloud run worker-pools update "$RUN_AGENT" "${AGENT_FLAGS[@]}" --update-env-vars=NODE_ENV=production --update-secrets="$AGENT_SECRETS"
+  gcloud run worker-pools update "$RUN_AGENT" "${AGENT_FLAGS[@]}" --update-env-vars="NODE_ENV=production,${AGENT_URL_ENV}" \
+    --remove-env-vars="$AGENT_REMOVE_ENV" --update-secrets="$AGENT_SECRETS"
 else
   gcloud run worker-pools deploy "$RUN_AGENT" --image="$PLACEHOLDER" "${AGENT_FLAGS[@]}" \
-    --set-env-vars=NODE_ENV=production --set-secrets="$AGENT_SECRETS"
+    --set-env-vars="NODE_ENV=production,${AGENT_URL_ENV}" --set-secrets="$AGENT_SECRETS"
 fi
 
 step "HTTPS load balancer: ${APP_DOMAIN} -> frontend, ${API_DOMAIN} -> backend"
@@ -226,11 +361,39 @@ for pair in "$RUN_API:neg-api:bs-api" "$RUN_WEB:neg-web:bs-web"; do
       --network-endpoint-group="$neg" --network-endpoint-group-region="$REGION"
   fi
 done
-if ! exists gcloud compute url-maps describe "$LB_NAME" --global; then
-  gcloud compute url-maps create "$LB_NAME" --global --default-service=bs-web
-  gcloud compute url-maps add-path-matcher "$LB_NAME" --global --path-matcher-name=api \
-    --default-service=bs-api --new-hosts="$API_DOMAIN"
-fi
+# Routing, in both topologies (imported on every run, so an existing map converges to it):
+#   APP_DOMAIN -> bs-web
+#   API_DOMAIN /api and /api/* -> bs-api; everything else on that host, notably /internal/*, is
+#   redirected to the app. /internal/* is the service-to-service API and must never be reachable
+#   from the internet. Everything public on the API host is under /api (Setu consent callback,
+#   Razorpay webhook, DigiLocker callback, health). Cloud Run's own probes do not use the LB.
+BS_BASE="https://www.googleapis.com/compute/v1/projects/${PROJECT_ID}/global/backendServices"
+URLMAP_YAML=$(mktemp)
+cat > "$URLMAP_YAML" <<EOF
+name: $LB_NAME
+defaultService: $BS_BASE/bs-web
+hostRules:
+- hosts:
+  - $API_DOMAIN
+  pathMatcher: api
+pathMatchers:
+- name: api
+  defaultUrlRedirect:
+    hostRedirect: $APP_DOMAIN
+    pathRedirect: /
+    httpsRedirect: true
+    redirectResponseCode: FOUND
+    stripQuery: true
+  pathRules:
+  - paths:
+    - /api
+    - /api/*
+    service: $BS_BASE/bs-api
+EOF
+# Windows gcloud (Git Bash) needs a Windows path; elsewhere cygpath is absent and the path is used as is
+gcloud compute url-maps import "$LB_NAME" --global --quiet \
+  --source="$(cygpath -w "$URLMAP_YAML" 2>/dev/null || echo "$URLMAP_YAML")"
+rm -f "$URLMAP_YAML"
 exists gcloud compute ssl-certificates describe "$LB_CERT" --global ||
   gcloud compute ssl-certificates create "$LB_CERT" --global --domains="${APP_DOMAIN},${API_DOMAIN}"
 exists gcloud compute target-https-proxies describe "$LB_NAME-https" --global ||
@@ -260,6 +423,14 @@ exists gcloud compute forwarding-rules describe "$LB_NAME-http" --global ||
     --address="$LB_IP" --target-http-proxy="$LB_NAME-http" --ports=80
 IP=$(gcloud compute addresses describe "$LB_IP" --global --format='value(address)')
 
+SPLIT_NOTE=""
+if [ "$TOPOLOGY" = split ]; then
+  SPLIT_NOTE="   Split topology: the workflow's migrate job creates the svc_<service>_login database roles
+   (npm run db:service-logins -- --apply) before the services roll. Check that the database tier's
+   max_connections covers the budget in README.md before the first split deploy.
+
+"
+fi
 cat <<EOF
 
 ================================================================================
@@ -280,12 +451,15 @@ Done. Remaining manual steps (details in README.md):
      gh variable set GCP_SQL_INSTANCE -R ${GITHUB_REPO} -b "${SQL_CONN}"
      gh variable set APP_DOMAIN       -R ${GITHUB_REPO} -b "${APP_DOMAIN}"
      gh variable set API_DOMAIN       -R ${GITHUB_REPO} -b "${API_DOMAIN}"
+     gh variable set DEPLOY_TOPOLOGY  -R ${GITHUB_REPO} -b "${TOPOLOGY}"
+   DEPLOY_TOPOLOGY must match TOPOLOGY in config.env (all or split); the workflow deploys whichever
+   it names. Topology now: ${TOPOLOGY}.
    Optional frontend build values: VITE_RAZORPAY_KEY_ID, VITE_MAP_TILE_URL,
    VITE_MAP_TILE_ATTRIBUTION, VITE_SUPPORT_EMAIL.
 
 3. Integration keys (Setu, Surepass, Resend, Twilio, Razorpay, Anthropic...):
      ./push-secrets.sh backend.secrets.env
 
-4. Push to main (or run the "Deploy to Google Cloud" workflow by hand) to deploy the real code.
+${SPLIT_NOTE}4. Push to main (or run the "Deploy to Google Cloud" workflow by hand) to deploy the real code.
 ================================================================================
 EOF
