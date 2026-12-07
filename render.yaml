@@ -1,0 +1,66 @@
+# Free demo hosting of the AssetMap backend on Render (see deploy/free/README.md).
+# Runs in DEMO MODE (NODE_ENV=development): Aadhaar OKYC, Setu AA, DigiLocker and land records return
+# mock data and any 6-digit OTP is accepted. Never put real users' data here. The free web service
+# sleeps after 15 minutes without traffic (first request then takes ~1 minute) and background jobs
+# pause while it sleeps. The agent worker is not deployed: agent runs stay "queued".
+# The database is Neon (free Postgres), not Render: Render's free Postgres expires after 30 days.
+
+services:
+  - type: web
+    name: codas-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: assetmap/backend          # uses assetmap/backend/Dockerfile
+    healthCheckPath: /api/health/live
+    # Deploy only after the commit's GitHub checks (incl. the demo database migration) pass
+    autoDeployTrigger: checksPass
+    domains:
+      - api.codas.co.in
+    envVars:
+      - key: NODE_ENV
+        value: development
+      - key: SERVICE
+        value: all
+      - key: RUN_BACKGROUND_JOBS
+        value: "true"
+      - key: FRONTEND_URL
+        value: https://codas.co.in
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: PG_POOL_MAX
+        value: "5"
+      # SET search_path after connecting instead of a startup option (works through any pooler)
+      - key: PG_SEARCH_PATH_MODE
+        value: query
+      # Outside production the backend reads Redis from REDIS_HOST/REDIS_PORT
+      - key: REDIS_HOST
+        fromService:
+          type: keyvalue
+          name: codas-redis
+          property: host
+      - key: REDIS_PORT
+        fromService:
+          type: keyvalue
+          name: codas-redis
+          property: port
+      # Asked for when the Blueprint is created: paste them from deploy/free/backend.secrets.env
+      - key: DATABASE_URL
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: AADHAAR_SALT
+        sync: false
+      - key: COOKIE_SECRET
+        sync: false
+      - key: JWT_PRIVATE_KEY
+        sync: false
+      - key: JWT_PUBLIC_KEY
+        sync: false
+
+  - type: keyvalue
+    name: codas-redis
+    plan: free
+    region: singapore
+    maxmemoryPolicy: noeviction   # BullMQ loses jobs under any eviction policy
+    ipAllowList: []               # reachable only from codas-api, not the internet

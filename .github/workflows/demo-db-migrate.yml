@@ -1,0 +1,45 @@
+name: Migrate demo database
+
+# Applies pending migrations to the free demo database (Neon, see deploy/free/README.md) on every
+# push to main. Render deploys the backend only after this check passes (autoDeployTrigger:
+# checksPass in render.yaml), so new code never runs against an old schema. An empty database is
+# bootstrapped from schema.sql plus every migration. Skipped (with a notice) until the repository
+# secret DEMO_DATABASE_URL is set.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: demo-db-migrate
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Apply migrations
+      working-directory: assetmap/backend
+      env:
+        MIGRATE_DATABASE_URL: ${{ secrets.DEMO_DATABASE_URL }}
+      run: |
+        if [ -z "$MIGRATE_DATABASE_URL" ]; then
+          echo "::notice::DEMO_DATABASE_URL secret not set; skipping the demo database migration"
+          exit 0
+        fi
+        npm ci --omit=dev --ignore-scripts
+        # Empty = no tables in any user schema (tables moved out of public in migration 056)
+        FRESH=$(psql "$MIGRATE_DATABASE_URL" -tAc "SELECT count(*) = 0 FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+        if [ "$FRESH" = "t" ]; then
+          echo "Empty database: creating the schema and applying every migration"
+          psql "$MIGRATE_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f src/db/schema.sql
+          node migrate_azure.js --from=000
+        else
+          node migrate_azure.js
+        fi

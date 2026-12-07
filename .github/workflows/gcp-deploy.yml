@@ -26,10 +26,12 @@ name: Deploy to Google Cloud
 # (split: the same for assetmap-svc-<name>; worker pools roll back by re-running the workflow).
 # Switching topology: see deploy/gcp/README.md ("Switching topology").
 
+# Manual only while the Google Cloud project has no billing (the free demo on Render + Vercel is
+# live instead, see deploy/free/README.md). Once setup.sh has run, restore the trigger:
+#   push:
+#     branches:
+#       - main
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
     inputs:
       drop_compat_views:

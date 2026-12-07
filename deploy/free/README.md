@@ -1,0 +1,49 @@
+# Free demo hosting (Vercel + Render + Neon)
+
+```
+browser ── codas.co.in ─────> Vercel        frontend (assetmap/frontend, vercel.json)
+        ── api.codas.co.in ─> Render        backend  (render.yaml: codas-api, Docker, free)
+                                 ├─ Render Key Value  codas-redis (free, internal only)
+                                 └─ Neon              Postgres (free)
+GitHub push to main ─> "Migrate demo database" workflow ─> Render deploys once it passes
+                   └─> Vercel builds and deploys the frontend
+```
+
+**Demo only.** The backend runs with `NODE_ENV=development`: Aadhaar OKYC, Setu, DigiLocker and land
+records return mock data, any 6-digit OTP logs in, and uploaded documents live on the container disk
+(lost on every deploy or restart). Do not enter real Aadhaar numbers or bank data. Free-tier limits:
+
+- The Render backend sleeps after 15 minutes without traffic; the next request takes about a minute.
+  Background jobs (alerts, sweeps) pause while it sleeps.
+- Render's free Key Value store loses its data on restart (sessions: users log in again).
+- Neon free: 0.5 GB of storage.
+- The agent worker is not deployed, so asset scans stay "queued".
+- Vercel's free plan is for non-commercial use.
+
+## Setup
+
+1. **Neon** (database): sign up at https://neon.tech with GitHub, create a project named `codas`
+   in the region closest to India, then **Connect** → turn **Connection pooling off** → copy the
+   connection string (it ends in `?sslmode=require`). Paste it after `DATABASE_URL=` in
+   `deploy/free/backend.secrets.env` (gitignored; generated with fresh random keys) and add it as
+   the GitHub repository secret `DEMO_DATABASE_URL`
+   (Settings → Secrets and variables → Actions → New repository secret).
+2. **Create the tables**: run the **Migrate demo database** workflow (Actions tab → Run workflow).
+   On an empty database it creates the schema and applies every migration.
+3. **Render** (backend): sign up at https://render.com with GitHub → **New** → **Blueprint** →
+   pick this repository (branch `main`). Render reads `render.yaml` and asks for the six secret
+   values: copy each from `backend.secrets.env`. Create it; the first build takes about 5 minutes.
+   Check `https://codas-api.onrender.com/api/health` shows `success: true`.
+4. **Vercel** (frontend): sign up at https://vercel.com with GitHub → **Add New** → **Project** →
+   import this repository → **Root Directory** `assetmap/frontend` → add the environment variable
+   `VITE_API_URL` = `https://api.codas.co.in` → **Deploy**. Then Project → Settings → **Domains**
+   → add `codas.co.in`.
+5. **DNS** at the registrar of `codas.co.in`: delete the old `@` A records (the parked page), then
+   - `@` → the A record Vercel shows (usually `76.76.21.21`)
+   - `api` → CNAME `codas-api.onrender.com`
+
+   Leave MX/TXT (email) records alone. Vercel and Render issue HTTPS certificates by themselves once
+   DNS resolves (minutes to an hour). Login only works on `codas.co.in` + `api.codas.co.in`, not on
+   the `vercel.app` / `onrender.com` addresses: the session cookies are `SameSite=Strict`.
+
+After that, every push to `main` migrates the database, then Render and Vercel deploy on their own.
