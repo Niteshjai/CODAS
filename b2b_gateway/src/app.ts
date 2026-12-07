@@ -52,7 +52,9 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       redact: ['req.headers["x-api-key"]', 'req.headers.authorization', 'req.headers.cookie',
                'req.headers["x-assetmap-signature"]'],
     },
-    trustProxy: Number.isInteger(hops) && hops > 0 ? hops : false,
+    // Trust the first `hops` proxies: the function form of a numeric trustProxy (Fastify 5.12's
+    // types no longer accept a number; proxy-addr compiles a number to exactly this check)
+    trustProxy: Number.isInteger(hops) && hops > 0 ? (_addr: string, hop: number) => hop < hops : false,
     genReqId: genRequestId,
     // Our genReqId reads and validates X-Request-Id itself; Fastify must not trust it raw.
     // Log lines carry the ID under Fastify's default `reqId` label.
