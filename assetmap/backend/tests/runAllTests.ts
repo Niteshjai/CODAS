@@ -44,6 +44,9 @@ import { registerQueueProducerTests } from './runtime/queues.test';
 import { registerAiHealthSharedTests } from './runtime/aiHealthShared.test';
 import { registerHttpAppTests } from './runtime/httpApp.test';
 import { registerEdgeRouterTests } from './runtime/edgeRouter.test';
+import { registerServiceCallTests } from './runtime/serviceCalls.test';
+import { registerDataOwnershipTests } from './runtime/dataOwnership.test';
+import { registerEventBusTests } from './runtime/eventBus.test';
 async function main() {
   const startTime = Date.now();
 
@@ -96,6 +99,9 @@ async function main() {
   registerAiHealthSharedTests();
   registerHttpAppTests();
   registerEdgeRouterTests();
+  registerServiceCallTests();
+  registerDataOwnershipTests();
+  registerEventBusTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

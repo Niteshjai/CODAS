@@ -45,7 +45,10 @@ export function registerRuntimeCatalogTests() {
         try {
           await app.ready();
           // '*' is the CORS plugin's catch-all OPTIONS route
-          const routes = urls.filter(u => !HEALTH.has(u) && u !== '*');
+          // Internal (service-to-service) routes live under /internal/<own name> only
+          const internal = urls.filter(u => u.startsWith('/internal/'));
+          expect(internal.filter(u => !u.startsWith(`/internal/${service.name}/`))).toEqual([]);
+          const routes = urls.filter(u => !HEALTH.has(u) && u !== '*' && !u.startsWith('/internal/'));
           expect(routes.length).toBeGreaterThan(0);
           const strays = routes.filter(u => ownerOf(u)?.name !== service.name);
           expect(strays).toEqual([]);

@@ -11,6 +11,7 @@
 // SERVICE_URL_<NAME> for each API service.
 import { spawn, type ChildProcess } from 'child_process'
 import path from 'path'
+import { randomBytes } from 'crypto'
 import { API_SERVICES, JOB_GROUPS, EDGE_PORT, serviceUrlVar } from './serviceMap'
 
 export interface ChildSpec {
@@ -56,6 +57,8 @@ function list(raw: string | undefined, all: string[], label: string): string[] {
 }
 
 export function buildSpecs(opts: SupervisorOptions = {}, env: NodeJS.ProcessEnv = process.env): ChildSpec[] {
+  // One secret for every child so services can call each other (signed service tokens)
+  const internalSecret = env.INTERNAL_SERVICE_SECRET || randomBytes(32).toString('hex')
   const services = opts.services ?? list(env.SPLIT_SERVICES, API_SERVICES.map(s => s.name), 'SPLIT_SERVICES')
   const jobs = opts.jobs ?? list(env.SPLIT_JOBS, JOB_GROUPS.map(g => g.name), 'SPLIT_JOBS')
   const withEdge = opts.edge ?? (env.SPLIT_EDGE ?? 'true').toLowerCase() !== 'false'
@@ -63,27 +66,28 @@ export function buildSpecs(opts: SupervisorOptions = {}, env: NodeJS.ProcessEnv 
   // API services sit behind the edge: one more proxy hop than the edge itself trusts
   const edgeHops = parseInt(env.TRUST_PROXY_HOPS || (env.NODE_ENV === 'production' ? '1' : '0'), 10) || 0
 
+  const upstreams: Record<string, string> = {}
+  for (const s of API_SERVICES) upstreams[serviceUrlVar(s.name)] = `http://127.0.0.1:${s.port}`
+
   const specs: ChildSpec[] = []
   for (const name of services) {
     const s = API_SERVICES.find(x => x.name === name)!
     specs.push({
       name: `api:${name}`, kind: 'api', service: `api:${name}`, port: s.port,
-      env: { SERVICE: `api:${name}`, PORT: String(s.port), PG_POOL_MAX: String(s.pgPoolMax), TRUST_PROXY_HOPS: String(edgeHops + 1) },
+      env: { SERVICE: `api:${name}`, PORT: String(s.port), PG_POOL_MAX: String(s.pgPoolMax), TRUST_PROXY_HOPS: String(edgeHops + 1), INTERNAL_SERVICE_SECRET: internalSecret, ...upstreams },
     })
   }
   for (const name of jobs) {
     const g = JOB_GROUPS.find(x => x.name === name)!
     specs.push({
       name: `jobs:${name}`, kind: 'jobs', service: `jobs:${name}`, port: g.port,
-      env: { SERVICE: `jobs:${name}`, PORT: String(g.port), PG_POOL_MAX: String(g.pgPoolMax) },
+      env: { SERVICE: `jobs:${name}`, PORT: String(g.port), PG_POOL_MAX: String(g.pgPoolMax), INTERNAL_SERVICE_SECRET: internalSecret },
     })
   }
   if (withEdge) {
-    const upstreams: Record<string, string> = {}
-    for (const s of API_SERVICES) upstreams[serviceUrlVar(s.name)] = `http://127.0.0.1:${s.port}`
     specs.push({
       name: 'edge', kind: 'edge', service: 'edge', port: EDGE_PORT,
-      env: { SERVICE: 'edge', PORT: String(EDGE_PORT), ...upstreams },
+      env: { SERVICE: 'edge', PORT: String(EDGE_PORT), INTERNAL_SERVICE_SECRET: internalSecret, ...upstreams },
     })
   }
   return specs

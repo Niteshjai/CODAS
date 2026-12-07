@@ -11,7 +11,9 @@
 //   5. kill the classifier job group: every API service is unaffected, and the group comes back
 // Prints a PASS/FAIL table; exits 1 if anything failed.
 import { startSupervisor, type Supervisor } from './supervisor'
+import { randomBytes } from 'crypto'
 import { API_SERVICES, JOB_GROUPS, EDGE_PORT } from './serviceMap'
+import { signServiceToken } from '../platform/serviceToken'
 
 const EDGE = process.env.VERIFY_EDGE_URL || `http://127.0.0.1:${EDGE_PORT}`
 const ATTACH = process.env.VERIFY_ATTACH === '1'
@@ -37,9 +39,13 @@ const record = (check: string, pass: boolean | 'skip', detail = '') => { rows.pu
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function get(url: string, timeoutMs = 8000): Promise<{ status: number; body: any; ms: number } | { error: string; ms: number }> {
+  return getWith(url, {}, timeoutMs)
+}
+
+async function getWith(url: string, headers: Record<string, string>, timeoutMs = 8000): Promise<{ status: number; body: any; ms: number } | { error: string; ms: number }> {
   const t0 = Date.now()
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) })
     const text = await res.text()
     let body: any = null
     try { body = JSON.parse(text) } catch { /* not JSON */ }
@@ -81,6 +87,8 @@ async function main(): Promise<void> {
   const exits: string[] = []
   const tail: string[] = []
   if (!ATTACH) {
+    // Fix the shared secret here so this process can sign tokens the children accept
+    if (!process.env.INTERNAL_SERVICE_SECRET) process.env.INTERNAL_SERVICE_SECRET = randomBytes(32).toString('hex')
     sup = startSupervisor({
       onLine: (name, line) => { tail.push(`[${name}] ${line}`); if (tail.length > 400) tail.shift() },
       onExit: (name, code, signal, restart) => exits.push(`${name} code=${code} signal=${signal} restart=${restart}`),
@@ -107,6 +115,28 @@ async function main(): Promise<void> {
     for (const p of PROBES) {
       const r = await probeThroughEdge(p)
       record(`edge routes ${p.service} (${p.path})`, r.ok, r.detail)
+    }
+
+    // 2b. Service-to-service calls: every service accepts a token signed with the shared secret
+    // (proves the supervisor handed all processes the same INTERNAL_SERVICE_SECRET), refuses a call
+    // without one, and the edge never forwards /internal/*.
+    if (!ATTACH || process.env.INTERNAL_SERVICE_SECRET) {
+      for (const s of API_SERVICES) {
+        const path = `/internal/${s.name}/health`
+        const signed = await getWith(apiUrl(s.name) + path, { 'x-service-token': signServiceToken({ from: 'verify-split', to: s.name }) })
+        const unsigned = await get(apiUrl(s.name) + path)
+        const ok = !('error' in signed) && signed.status === 200 && signed.body?.data?.caller?.from === 'verify-split'
+          && !('error' in unsigned) && unsigned.status === 401
+        record(`internal call api:${s.name}`, ok,
+          ok ? 'signed 200, unsigned 401' : `signed ${'error' in signed ? signed.error : signed.status}, unsigned ${'error' in unsigned ? unsigned.error : unsigned.status}`)
+      }
+    } else {
+      record('internal calls', 'skip', 'attached without INTERNAL_SERVICE_SECRET')
+    }
+    {
+      const r = await get(`${EDGE}/internal/identity/health`)
+      const ok = !('error' in r) && r.status === 404
+      record('edge does not forward /internal/*', ok, 'error' in r ? r.error : `${r.status}`)
     }
 
     // 3 + 4. Kill the family API service

@@ -168,6 +168,7 @@ export const ERROR_CODES = {
   INTERNAL_ERROR: 'GENERAL_002',
   NOT_FOUND: 'GENERAL_003',
   SERVICE_UNAVAILABLE: 'GENERAL_004',
+  SERVICE_TOKEN_INVALID: 'GENERAL_005',
 } as const;
 
 // ─────────────────────────────────────────────

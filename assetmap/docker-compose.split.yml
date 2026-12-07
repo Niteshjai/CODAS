@@ -37,6 +37,15 @@ x-backend-env: &backend-env
   FRONTEND_URL: http://localhost:5173
   # API services sit behind the edge: one more proxy hop than the edge itself
   TRUST_PROXY_HOPS: '1'
+  # Signs service-to-service tokens; every container must share it (local dev default, override in .env)
+  INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me-0123456789}
+  # Peers for /internal/* calls between API services
+  SERVICE_URL_IDENTITY: http://backend-identity:3101
+  SERVICE_URL_ACCOUNTS: http://backend-accounts:3102
+  SERVICE_URL_SPEND: http://backend-spend:3103
+  SERVICE_URL_LEGACY: http://backend-legacy:3104
+  SERVICE_URL_FAMILY: http://backend-family:3105
+  SERVICE_URL_COMMERCE: http://backend-commerce:3106
 
 services:
   # The public entry point: routes /api/* to the owning service

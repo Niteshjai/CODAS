@@ -4,9 +4,10 @@
 import Fastify, { FastifyInstance } from 'fastify'
 import cron from 'node-cron'
 import { flushTelemetry } from '../telemetry'
-import { pool, closeConnections, connectRedis, checkDatabaseHealth, checkRedisHealth } from '../db/connection'
+import { pool, closeConnections, connectRedis, checkDatabaseHealth, checkRedisHealth, isRedisAvailable } from '../db/connection'
 import { logger } from '../utils/logger'
-import { isShuttingDown, markShuttingDown, runClosers } from '../utils/lifecycle'
+import { isShuttingDown, markShuttingDown, runClosers, onShutdown } from '../utils/lifecycle'
+import { startOutboxRelay, EVENT_SERVICES, type EventService } from '../platform/events'
 import { successResponse } from '../utils/constants'
 import { env } from '../config/env'
 import { buildApiApp } from './httpApp'
@@ -96,6 +97,22 @@ async function failStartup(error: unknown): Promise<never> {
   process.exit(1);
 }
 
+/**
+ * Publishes the outbox events of the service(s) this process hosts to Redis streams (see
+ * src/platform/events.ts). Needs Redis; `all` follows RUN_BACKGROUND_JOBS so a staging slot sharing
+ * the production database does not relay. Stopped in graceful shutdown.
+ */
+function startEventRelay(role: Extract<Role, { kind: 'all' | 'api' }>): void {
+  if (!isRedisAvailable()) {
+    logger.info('Event relay not started: Redis is not available')
+    return
+  }
+  if (role.kind === 'all' && env.RUN_BACKGROUND_JOBS !== 'true') return
+  const services: EventService[] = role.kind === 'all' ? [...EVENT_SERVICES] : [role.name as EventService]
+  const stop = startOutboxRelay(pool, services, { intervalMs: env.EVENT_RELAY_INTERVAL_MS, name: `relay:${role.label}` })
+  onShutdown('Event relay', stop)
+}
+
 /** `all`, or one API service: routes on a port, jobs only when `all` and RUN_BACKGROUND_JOBS=true. */
 export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Promise<FastifyInstance> {
   let app: FastifyInstance | undefined
@@ -103,6 +120,8 @@ export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Prom
     app = await buildApiApp({ services: role.kind === 'all' ? 'all' : [role.name] })
     installProcessHandlers(app)
     await connectDependencies()
+
+    startEventRelay(role)
 
     if (role.kind === 'all') {
       // Cron sweepers and BullMQ workers. RUN_BACKGROUND_JOBS is a slot-sticky App Service setting:

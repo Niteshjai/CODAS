@@ -46,6 +46,15 @@ export function rawServiceValue(argv: string[] = process.argv, env: NodeJS.Proce
   return env.SERVICE
 }
 
+/**
+ * True when this process runs every service (SERVICE / --service unset, empty or `all`): every
+ * internal call is then dispatched in-process, so no shared INTERNAL_SERVICE_SECRET is needed.
+ */
+export function isAllInOneProcess(env: NodeJS.ProcessEnv = process.env, argv: string[] = process.argv): boolean {
+  const role = (rawServiceValue(argv, env) ?? '').trim()
+  return role === '' || role === 'all'
+}
+
 let cached: Role | null = null
 
 /**

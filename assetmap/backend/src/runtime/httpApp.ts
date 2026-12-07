@@ -16,6 +16,8 @@ import { isShuttingDown } from '../utils/lifecycle'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 import { env } from '../config/env'
 import { ALL_API_SERVICES, registerServiceRoutes } from './catalog'
+import { registerInternalHealth } from '../platform/internalRoutes'
+import { setLocalApp } from '../platform/serviceClient'
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -87,6 +89,8 @@ async function registerPlugins(app: FastifyInstance): Promise<void> {
     max: 300,
     timeWindow: '1 minute',
     keyGenerator: (req) => normalizeIp(req.ip) ?? req.ip,
+    // Service-to-service calls are authenticated by service tokens, not limited per IP
+    allowList: (req) => req.url.startsWith('/internal/'),
     ...(process.env.NODE_ENV === 'production' ? { redis, skipOnError: true, nameSpace: 'rl:' } : {}),
   });
 
@@ -218,5 +222,7 @@ export async function buildApiApp(opts: BuildApiAppOptions): Promise<FastifyInst
   await registerPlugins(app)
   registerHealthRoutes(app)
   await registerServiceRoutes(app, services)
+  await registerInternalHealth(app, services)
+  setLocalApp(app, services)
   return app
 }
