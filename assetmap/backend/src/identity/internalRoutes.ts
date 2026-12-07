@@ -11,7 +11,8 @@ import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 import { evaluateStepUp } from '../auth/twoFactorMiddleware'
 
 /** Services allowed to read PAN and the Aadhaar hash: legacy uses them for nominee-change forms and wills. */
-export const IDENTIFIER_CALLERS: readonly string[] = ['legacy']
+// (the agent worker, signing as 'agent-worker', needs the PAN for the optional MCA21 lookup only)
+export const IDENTIFIER_CALLERS: readonly string[] = ['legacy', 'agent-worker']
 
 const IdParam = z.object({ id: z.string().uuid() })
 const ContactsBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) })

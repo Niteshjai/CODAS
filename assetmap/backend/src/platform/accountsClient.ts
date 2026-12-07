@@ -108,3 +108,95 @@ export async function getAlertsSummary(userId: string, opts: { as: string; days?
 export async function getTransactionSummary(userId: string, opts: { as: string }): Promise<TransactionSummary> {
   return serviceClient.call<TransactionSummary>('accounts', 'GET', userPath(userId, 'transactions/summary'), { as: opts.as, timeoutMs: 15000 })
 }
+
+// ── Nominee, recovery, ancestral and agent-run calls for the legacy and family services ──
+
+export interface NomineeCandidate {
+  id: string
+  asset_class: string
+  institution_name: string | null
+  has_nominee: boolean | null
+  current_value_paise: string | null
+  last_synced_at: string | null
+  /** Encrypted as stored; only present for `encrypted: true` (legacy only) */
+  account_ref_enc?: string | null
+  folio_number_enc?: string | null
+  nominee_name_enc?: string | null
+}
+
+/**
+ * Active assets of the nominee classes whose nominee is missing (has_nominee false) or unverified
+ * (null), optionally only `assetIds`. `encrypted: true` adds the encrypted account/folio references
+ * and nominee name (legacy only; the caller decrypts with the shared key).
+ */
+export async function getNomineeCandidates(userId: string, opts: {
+  as: string; assetIds?: readonly string[]; encrypted?: boolean; order?: 'value' | 'class'
+}): Promise<NomineeCandidate[]> {
+  const r = await serviceClient.call<{ assets: NomineeCandidate[] }>('accounts', 'GET', userPath(userId, 'assets/nominee-candidates'), {
+    as: opts.as,
+    query: {
+      assetIds: opts.assetIds?.length ? opts.assetIds.join(',') : undefined,
+      encrypted: opts.encrypted ? 'true' : undefined,
+      order: opts.order,
+    },
+  })
+  return r.assets
+}
+
+export interface NomineeState { id: string; userId: string; hasNominee: boolean | null; nomineeNameEnc: string | null }
+
+/** Nominee flag and encrypted nominee name of assets (any users), for the verification cron. Legacy only. */
+export async function getNomineeStates(assetIds: readonly string[], opts: { as: string }): Promise<NomineeState[]> {
+  if (!assetIds.length) return []
+  const r = await serviceClient.call<{ assets: NomineeState[] }>('accounts', 'POST', '/internal/accounts/assets/nominee-states', {
+    as: opts.as, body: { assetIds }, idempotent: true,
+  })
+  return r.assets
+}
+
+/** Encrypted DigiLocker document URI of the user's document of that subtype (e.g. ADHAR), or null. Legacy only. */
+export async function getDigilockerUriEnc(userId: string, subtype: string, opts: { as: string }): Promise<string | null> {
+  const r = await serviceClient.call<{ uriEnc: string | null }>('accounts', 'GET', userPath(userId, 'assets/digilocker-uri'), {
+    as: opts.as, query: { subtype },
+  })
+  return r.uriEnc
+}
+
+export interface AncestralLandInput {
+  resultId: string; village: string; district: string; state: string
+  surveyNumber: string | null; ownerName: string | null; landAreaAcres: number | null
+  confidence: number | null; portalUrl: string | null; searchId: string | null
+}
+
+/** Records a confirmed ancestral-search lead as a manual land asset. Idempotent per resultId. */
+export async function addAncestralLandAsset(
+  userId: string, input: AncestralLandInput, opts: { as: string },
+): Promise<{ assetId: string; created: boolean }> {
+  return serviceClient.call('accounts', 'POST', userPath(userId, 'assets/ancestral-land'), {
+    as: opts.as, body: input, idempotent: true,
+  })
+}
+
+export type AgentRunTrigger = 'consent_granted' | 'data_updated' | 'user_refresh'
+
+/**
+ * Asks accounts to queue an asset-orchestration run (a user with a queued run gets that run back,
+ * deduped = true). Never throws, like enqueueAgentRun did when callers invoked it directly: triggers
+ * sit on data paths that must not fail because the agent or accounts is unavailable; the agent's
+ * daily catch-up run covers a missed trigger. Returns null when the hand-off failed.
+ */
+export async function requestAgentRun(
+  userId: string, triggerType: AgentRunTrigger, opts: { as: string; metadata?: Record<string, string | number | boolean> },
+): Promise<{ runId: string; deduped: boolean } | null> {
+  try {
+    const r = await serviceClient.call<{ enqueued: boolean; runId: string | null; deduped: boolean }>(
+      'accounts', 'POST', userPath(userId, 'agent-runs'),
+      { as: opts.as, body: { triggerType, metadata: opts.metadata ?? {} }, idempotent: true },
+    )
+    return r.enqueued && r.runId ? { runId: r.runId, deduped: r.deduped } : null
+  } catch (err) {
+    const { logger } = await import('../utils/logger')
+    logger.warn('[Agent] Run request to accounts failed; the daily catch-up will cover it', { error: (err as Error).message })
+    return null
+  }
+}

@@ -8,7 +8,7 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { describe, it, expect, runner } from '../testFramework'
 import { signServiceToken, verifyServiceToken, checkServiceToken } from '../../src/platform/serviceToken'
 import { registerInternalRoutes } from '../../src/platform/internalRoutes'
-import { createServiceClient, ServiceCallError, serviceClient } from '../../src/platform/serviceClient'
+import { createServiceClient, ServiceCallError, serviceClient, withoutLocalApps } from '../../src/platform/serviceClient'
 import { CircuitBreaker as PlatformBreaker } from '../../src/platform/circuitBreaker'
 import { CircuitBreaker as EdgeBreaker, buildEdgeApp } from '../../src/edge/edgeServer'
 import { buildApiApp } from '../../src/runtime/httpApp'
@@ -138,7 +138,7 @@ export function registerServiceCallTests() {
         const raw = await app.inject({ method: 'GET', url: '/internal/identity/health' })
         expect(raw.statusCode).toBe(401)
         // a service this process does not host, with no SERVICE_URL, is unavailable
-        const err = await rejects(createServiceClient('accounts', { env: {} }).call('legacy', 'GET', '/internal/legacy/health'))
+        const err = await withoutLocalApps(() => rejects(createServiceClient('accounts', { env: {} }).call('family', 'GET', '/internal/family/health')))
         expect(err.status).toBe(503)
         expect(err.code).toBe('GENERAL_004')
       } finally { await app.close() }
@@ -164,8 +164,12 @@ export function registerServiceCallTests() {
     })
   })
 
+  // The test runner hosts every service in-process, which wins over SERVICE_URL_*: these tests
+  // talk to stub servers over HTTP, so they run as if this process hosted nothing.
+  const itHttp = (name: string, fn: () => Promise<void> | void) => it(name, () => withoutLocalApps(async () => { await fn() }))
+
   describe('platform: service client over HTTP', () => {
-    it('calls SERVICE_URL_<NAME> with query, body and token; returns data', async () => {
+    itHttp('calls SERVICE_URL_<NAME> with query, body and token; returns data', async () => {
       const { app, url } = await startInternal('spend', (s) => {
         s.get('/echo', async (req) => ({ success: true, data: { q: req.query, caller: req.serviceCaller } }))
         s.post('/make', async (req, reply) => reply.status(201).send({ success: true, data: { got: req.body } }))
@@ -183,21 +187,21 @@ export function registerServiceCallTests() {
         expect(err.target).toBe('spend')
       } finally { await app.close() }
     })
-    it('rejects paths outside /internal/<target>/', async () => {
+    itHttp('rejects paths outside /internal/<target>/', async () => {
       const client = createServiceClient('accounts', { env: { SERVICE_URL_SPEND: 'http://127.0.0.1:1' } })
       expect((await rejects(client.call('spend', 'GET', '/api/spend/summary'))).status).toBe(400)
       expect((await rejects(client.call('spend', 'GET', '/internal/legacy/health'))).status).toBe(400)
     })
-    it('unknown target or no URL is a 503 ServiceCallError', async () => {
+    itHttp('unknown target or no URL is a 503 ServiceCallError', async () => {
       const client = createServiceClient('accounts', { env: {} })
-      const e1 = await rejects(client.call('family', 'GET', '/internal/family/health'))
+      const e1 = await withoutLocalApps(() => rejects(client.call('family', 'GET', '/internal/family/health')))
       expect(e1 instanceof ServiceCallError).toBe(true)
       expect(e1.status).toBe(503)
       expect(e1.code).toBe('GENERAL_004')
       const e2 = await rejects(createServiceClient('a', { env: { SERVICE_URL_NOPE: 'http://x' } }).call('nope', 'GET', '/internal/nope/health'))
       expect(e2.status).toBe(503)
     })
-    it('retries an idempotent GET on 503 but never a POST', async () => {
+    itHttp('retries an idempotent GET on 503 but never a POST', async () => {
       let gets = 0, posts = 0
       const { app, url } = await startInternal('spend', (s) => {
         s.get('/flaky', async (_r, reply) => { gets++; return gets < 3 ? reply.status(503).send('down') : { success: true, data: { n: gets } } })
@@ -221,7 +225,7 @@ export function registerServiceCallTests() {
         expect(posts).toBe(3)
       } finally { await app.close() }
     })
-    it('retries network errors for GET', async () => {
+    itHttp('retries network errors for GET', async () => {
       const server = http.createServer((req) => req.socket.destroy())
       await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
       const hits: number[] = []
@@ -234,7 +238,7 @@ export function registerServiceCallTests() {
         expect(hits.length >= 3).toBe(true)
       } finally { server.closeAllConnections?.(); await new Promise(r => server.close(r)) }
     })
-    it('times out slow calls with a 504 and does not retry them', async () => {
+    itHttp('times out slow calls with a 504 and does not retry them', async () => {
       let hits = 0
       const { app, url } = await startInternal('spend', (s) => {
         s.get('/slow', async () => { hits++; await new Promise(r => setTimeout(r, 400)); return { success: true, data: 1 } })
@@ -248,7 +252,7 @@ export function registerServiceCallTests() {
         expect(hits).toBe(1)
       } finally { await app.close() }
     })
-    it('opens the circuit after repeated failures and then fails fast', async () => {
+    itHttp('opens the circuit after repeated failures and then fails fast', async () => {
       let hits = 0
       const { app, url } = await startInternal('spend', (s) => {
         s.get('/boom', async (_r, reply) => { hits++; return reply.status(500).send({ success: false, error: { code: 'E', message: 'boom' } }) })

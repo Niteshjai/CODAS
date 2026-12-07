@@ -5,6 +5,7 @@ import { CATCH_UP_JOB_NAME, SCHEDULER_QUEUE_NAME, SWEEP_JOB_NAME } from './agent
 import { getPool, getRedis } from '../../db/connections'
 import { config } from '../../config'
 import { writeAuditLog } from '../../services/auditLogger'
+import { internalGet } from '../../internal/client'
 
 /** A run still `running` after this long belongs to a dead worker. */
 const STALE_RUNNING = '2 hours'
@@ -81,7 +82,10 @@ export async function sweepStaleRuns(db: Queryable = getPool()): Promise<{ runni
  * successful empty AA load that deactivates those assets. No PII is selected.
  */
 const CATCH_UP_SQL = `
-  WITH src AS (
+  WITH legacy_unclaimed AS (
+    -- (user, newest finding time) pairs fetched from legacy's internal API: $2 user ids, $3 times
+    SELECT t.user_id, t.newest_at FROM unnest($2::uuid[], $3::timestamptz[]) AS t(user_id, newest_at)
+  ), src AS (
     SELECT u.id AS user_id,
       GREATEST(
         (SELECT MAX(s.fetched_at) FROM asset_snapshots_aa s
@@ -89,7 +93,7 @@ const CATCH_UP_SQL = `
           WHERE s.user_id = u.id AND c.status = 'ACTIVE'),
         (SELECT MAX(lr.updated_at) FROM land_records lr
           WHERE lr.user_id = u.id AND lr.is_active IS NOT FALSE),
-        (SELECT MAX(f.created_at) FROM unclaimed_assets_found f
+        (SELECT MAX(f.newest_at) FROM legacy_unclaimed f
           WHERE f.user_id = u.id)
       ) AS newest_source_at,
       (EXISTS (SELECT 1 FROM canonical_assets ca
@@ -101,7 +105,7 @@ const CATCH_UP_SQL = `
     FROM (
       SELECT user_id AS id FROM asset_snapshots_aa
       UNION SELECT user_id FROM land_records
-      UNION SELECT user_id FROM unclaimed_assets_found
+      UNION SELECT user_id FROM legacy_unclaimed
       UNION SELECT user_id FROM canonical_assets
     ) u
   ), runs AS (
@@ -128,12 +132,35 @@ const CATCH_UP_SQL = `
   LIMIT $1
 `
 
+/**
+ * Users with unclaimed-asset findings and their newest finding time, from legacy's internal API
+ * (keyset-paged). Unreachable or unconfigured: the catch-up carries on without this signal (the
+ * backend still enqueues a run whenever it stores findings), and says so.
+ */
+export async function loadUnclaimedActivity(): Promise<Array<{ userId: string; newestAt: string }>> {
+  const out: Array<{ userId: string; newestAt: string }> = []
+  try {
+    let after: string | undefined
+    do {
+      const page = await internalGet<{ users: Array<{ userId: string; newestAt: string }>; next: string | null }>(
+        'legacy', 'unclaimed-assets/activity', { query: { after, limit: 2000 } })
+      out.push(...page.users)
+      after = page.next ?? undefined
+    } while (after)
+  } catch (err: any) {
+    console.warn(`[Scheduler] Unclaimed-asset activity unavailable (${err?.message ?? 'error'}); catch-up continues without it`)
+    return []
+  }
+  return out
+}
+
 export async function runCatchUp(db: Queryable = getPool()): Promise<{ selected: number; enqueued: number; deduped: number }> {
   // Runs left 'running' by a crashed worker (or 'queued' without a job) would block their users
   await sweepStaleRuns(db)
 
   const cap = config.catchUpCap()
-  const res = await db.query<{ user_id: string }>(CATCH_UP_SQL, [cap])
+  const unclaimed = await loadUnclaimedActivity()
+  const res = await db.query<{ user_id: string }>(CATCH_UP_SQL, [cap, unclaimed.map(u => u.userId), unclaimed.map(u => u.newestAt)])
   if (res.rows.length >= cap) {
     console.warn(`[Scheduler] Catch-up hit its cap of ${cap} users; the rest are picked up on the next tick`)
   }

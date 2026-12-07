@@ -18,6 +18,7 @@ import {
   runAnalysis, latestDataMonth, loadAnalysisTxs, loadBudgets, spendRowsForMonth, computeMonthTotals, INCOME_CATEGORIES,
 } from '../spend/spendAnalysis'
 import { askAboutSpending } from '../spend/spendAsk'
+import { countAaAccounts } from '../platform/accountsAlertsClient'
 import {
   runSpendAnalysis, rebuildMonthlySummary, countPendingTransactions, listInsights, INLINE_CLASSIFY_LIMIT,
 } from '../spend/spendOrchestrator'
@@ -89,7 +90,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
         SELECT to_char(DATE_TRUNC('month', transaction_date), 'YYYY-MM') AS month, COUNT(*)::int AS tx_count
           FROM classified_transactions WHERE user_id = $1 AND is_ignored = false
          GROUP BY 1 ORDER BY 1 DESC LIMIT 24`, [userId]),
-      pool.query(`SELECT COUNT(*)::int AS n FROM asset_snapshots_aa WHERE user_id = $1 AND fi_type = 'DEPOSIT'`, [userId]),
+      countAaAccounts(userId, 'DEPOSIT', { as: 'spend' }).then((n) => ({ rows: [{ n }] })),
       countPendingTransactions(pool, userId),
       pool.query(`SELECT MAX(updated_at) AS at FROM spend_insights WHERE user_id = $1`, [userId]),
     ])

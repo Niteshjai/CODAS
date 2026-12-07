@@ -61,6 +61,18 @@ async function main(): Promise<void> {
     `pool ${config.pgPoolMax()}, external sources ${config.externalSourcesEnabled() ? 'on' : 'off'}, ` +
     `heartbeat ${config.heartbeatFile()})`,
   )
+  // Unclaimed-asset findings (legacy) and the PAN (identity) come over the backend's internal API.
+  // Without the shared secret or an address every run ends `partial` for that source, so say it loudly.
+  const missingInternal = [
+    !config.internalSecret() && 'INTERNAL_SERVICE_SECRET',
+    !config.serviceUrl('legacy') && 'BACKEND_INTERNAL_URL (or SERVICE_URL_LEGACY)',
+  ].filter(Boolean)
+  if (missingInternal.length) {
+    console.error(
+      `[Startup] Internal backend API not configured (${missingInternal.join(', ')}): the unclaimed-asset ` +
+      'source will fail and runs will end partial. Set the same INTERNAL_SERVICE_SECRET as the backend.',
+    )
+  }
 
   let shuttingDown = false
   const shutdown = async (signal: string) => {

@@ -137,6 +137,12 @@ export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Prom
     startEventRelay(role)
     await startEventSubscriptions(role)
 
+    // SERVICE=all may run without the secret (its own calls stay in-process), but the agent worker
+    // calls /internal/* over HTTP with a token signed with it: without it those calls get 401.
+    if (env.NODE_ENV === 'production' && !env.INTERNAL_SERVICE_SECRET) {
+      logger.warn('INTERNAL_SERVICE_SECRET is not set: the agent worker cannot call internal routes (unclaimed findings, PAN), so its runs end partial')
+    }
+
     if (role.kind === 'all') {
       // Cron sweepers and BullMQ workers. RUN_BACKGROUND_JOBS is a slot-sticky App Service setting:
       // false on the staging slot so the warming-up release, and the old release left there after a

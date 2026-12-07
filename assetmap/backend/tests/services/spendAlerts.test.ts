@@ -4,9 +4,10 @@ import { pool } from '../../src/db/connection';
 import { encryptPII } from '../../src/utils/encryption';
 import { buildFeed } from '../../src/services/notificationCenter';
 import {
-  runSpendAlertJob, findDueBills, projectedExhaustionDate, istDate, SpendAlertDeps,
+  runSpendAlertJob, findDueBills, projectedExhaustionDate, istDate,
 } from '../../src/spend/spendAlerts';
 import type { AnalysisTx, BudgetBurn } from '../../src/spend/spendAnalysis';
+import { setAlertDeliveryDepsForTests, AlertDeliveryDeps } from '../../src/accounts/alertDelivery';
 
 // "Today" is injected: 18 Nov 2026, 10:30 IST (day 18 of 30)
 const NOW = new Date('2026-11-18T05:00:00Z');
@@ -49,7 +50,7 @@ async function countLedger(userId: string): Promise<number> {
   return Number((await pool.query('SELECT COUNT(*) FROM spend_alert_log WHERE user_id=$1', [userId])).rows[0].count);
 }
 
-function recordingDeps(): SpendAlertDeps & { sms: string[]; emails: string[]; pushes: string[] } {
+function recordingDeps(): AlertDeliveryDeps & { sms: string[]; emails: string[]; pushes: string[] } {
   const rec = { sms: [] as string[], emails: [] as string[], pushes: [] as string[] };
   return {
     ...rec,
@@ -57,6 +58,13 @@ function recordingDeps(): SpendAlertDeps & { sms: string[]; emails: string[]; pu
     sendEmail: async (o) => { rec.emails.push(o.subject); return true; },
     sendPush: async (_p, _u, t) => { rec.pushes.push(t); return true; },
   };
+}
+
+// Delivery belongs to accounts now: the recorders are installed there (afterAll restores the real ones).
+type JobOpts = { now: Date; deps: AlertDeliveryDeps; userIds: string[] };
+function runJob(opts: JobOpts) {
+  setAlertDeliveryDepsForTests(opts.deps);
+  return runSpendAlertJob(pool, { now: opts.now, userIds: opts.userIds });
 }
 
 function aTx(id: string, date: string, amountRupees: number, category: string, merchant: string): AnalysisTx {
@@ -115,9 +123,9 @@ export function registerSpendAlertTests() {
 
     it('fires the projected-overspend alert once per month, even when the job runs twice', async () => {
       const deps = recordingDeps();
-      const first = await runSpendAlertJob(pool, { now: NOW, deps, userIds: [spender] });
+      const first = await runJob({ now: NOW, deps, userIds: [spender] });
       expect(first.budgetAlerts).toBe(1);
-      const second = await runSpendAlertJob(pool, { now: NOW, deps, userIds: [spender] });
+      const second = await runJob({ now: NOW, deps, userIds: [spender] });
       expect(second.budgetAlerts).toBe(0);
 
       expect(await countAlerts(spender, 'budget_projected_overspend')).toBe(1);
@@ -131,7 +139,7 @@ export function registerSpendAlertTests() {
 
     it('fires once per band even when runs are concurrent', async () => {
       const deps = recordingDeps();
-      const runs = await Promise.all([1, 2, 3, 4, 5].map(() => runSpendAlertJob(pool, { now: NOW, deps, userIds: [racer] })));
+      const runs = await Promise.all([1, 2, 3, 4, 5].map(() => runJob({ now: NOW, deps, userIds: [racer] })));
       expect(runs.reduce((n, r) => n + r.budgetAlerts, 0)).toBe(1);
       expect(runs.reduce((n, r) => n + r.billReminders, 0)).toBe(1);
       expect(runs.reduce((n, r) => n + r.errors, 0)).toBe(0);
@@ -152,11 +160,11 @@ export function registerSpendAlertTests() {
     it('fires the second band when spending crosses 100%, once', async () => {
       await addTx(spender, '2026-11-17', 3500, 'FOOD', 'Dinner Party');
       const deps = recordingDeps();
-      const r = await runSpendAlertJob(pool, { now: NOW, deps, userIds: [spender] });
+      const r = await runJob({ now: NOW, deps, userIds: [spender] });
       expect(r.budgetAlerts).toBe(1);
       expect(await countAlerts(spender, 'budget_exceeded')).toBe(1);
       expect(await countAlerts(spender, 'budget_projected_overspend')).toBe(1); // not re-sent for the same month
-      const again = await runSpendAlertJob(pool, { now: NOW, deps, userIds: [spender] });
+      const again = await runJob({ now: NOW, deps, userIds: [spender] });
       expect(again.budgetAlerts).toBe(0);
       expect(await countAlerts(spender, 'budget_exceeded')).toBe(1);
     });
@@ -164,7 +172,7 @@ export function registerSpendAlertTests() {
     it('sends one bill reminder per due date, not one per day', async () => {
       // spender's first run (above) already reminded for the 21 Nov due date
       expect(await countAlerts(spender, 'bill_due_soon')).toBe(1);
-      const next = await runSpendAlertJob(pool, { now: NEXT_DAY, deps: recordingDeps(), userIds: [spender] });
+      const next = await runJob({ now: NEXT_DAY, deps: recordingDeps(), userIds: [spender] });
       expect(next.billReminders).toBe(0);
       expect(await countAlerts(spender, 'bill_due_soon')).toBe(1);
       const a = (await pool.query(`SELECT title, body, metadata FROM user_alerts WHERE user_id=$1 AND alert_type='bill_due_soon'`, [spender])).rows[0];
@@ -175,7 +183,7 @@ export function registerSpendAlertTests() {
 
     it('with spend-alert preferences off: no SMS/email/push, but the in-app item is still there', async () => {
       const deps = recordingDeps();
-      const r = await runSpendAlertJob(pool, { now: NOW, deps, userIds: [quiet] });
+      const r = await runJob({ now: NOW, deps, userIds: [quiet] });
       expect(r.budgetAlerts).toBe(1);
       expect(r.billReminders).toBe(1);
       expect(deps.sms).toHaveLength(0);
@@ -192,7 +200,7 @@ export function registerSpendAlertTests() {
 
     it('with preferences on, sends email, push and SMS (SMS only after its own opt-in)', async () => {
       const deps = recordingDeps();
-      await runSpendAlertJob(pool, { now: NOW, deps, userIds: [loud] });
+      await runJob({ now: NOW, deps, userIds: [loud] });
       expect(deps.emails).toHaveLength(2);
       expect(deps.pushes).toHaveLength(2);
       expect(deps.sms).toHaveLength(2);
@@ -201,7 +209,7 @@ export function registerSpendAlertTests() {
       expect(Number(flagged)).toBe(2);
 
       const optOut = recordingDeps();
-      await runSpendAlertJob(pool, { now: NOW, deps: optOut, userIds: [smsOptOut] });
+      await runJob({ now: NOW, deps: optOut, userIds: [smsOptOut] });
       expect(optOut.emails).toHaveLength(2);
       expect(optOut.sms).toHaveLength(0); // spend_alert_sms defaults to false
     });
@@ -218,7 +226,7 @@ export function registerSpendAlertTests() {
     });
 
     it('skips users without Spend Analyser access', async () => {
-      const r = await runSpendAlertJob(pool, { now: NOW, deps: recordingDeps(), userIds: [freeUser] });
+      const r = await runJob({ now: NOW, deps: recordingDeps(), userIds: [freeUser] });
       expect(r.usersSkipped).toBe(1);
       expect(r.usersChecked).toBe(0);
       expect(await countLedger(freeUser)).toBe(0);

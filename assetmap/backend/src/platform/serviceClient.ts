@@ -88,6 +88,20 @@ export function setLocalApp(app: FastifyInstance, services: string[]): void {
 /** Names of services currently served in-process. */
 export const localServices = () => [...localApps.keys()]
 
+/**
+ * Test helper: runs `fn` as if this process hosted no service at all (the test runner hosts
+ * every service in-process, so "unreachable" has to be simulated), then restores the apps.
+ */
+export async function withoutLocalApps<T>(fn: () => Promise<T>): Promise<T> {
+  const saved = [...localApps.entries()]
+  localApps.clear()
+  try {
+    return await fn()
+  } finally {
+    for (const [name, app] of saved) if (!localApps.has(name)) localApps.set(name, app)
+  }
+}
+
 const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 const RETRY_STATUS = new Set([502, 503, 504])
 

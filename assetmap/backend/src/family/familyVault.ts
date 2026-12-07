@@ -1,7 +1,7 @@
 import { Pool, PoolClient } from 'pg'
 import { randomBytes } from 'crypto'
 import { auditLogger } from '../services/auditLogger'
-import { alertService } from '../services/alertService'
+import { sendPush, sendSms } from '../platform/accountsAlertsClient'
 import { decryptPII, encryptPII, hashMobile } from '../utils/encryption'
 import { logger } from '../utils/logger'
 import { getUserContact, getUserContacts, mergeUserContacts } from '../platform/identityClient'
@@ -172,8 +172,8 @@ export const familyVault = {
       { membersRemoved: members.rows.length })
 
     for (const m of members.rows) {
-      await notify(() => alertService.sendPushNotification(pool, m.user_id,
-        'Family vault closed', 'The family vault you were part of has been closed by its owner'), 'push')
+      await notify(() => sendPush(m.user_id,
+        'Family vault closed', 'The family vault you were part of has been closed by its owner', { as: 'family' }), 'push')
     }
   },
 
@@ -311,9 +311,9 @@ export const familyVault = {
     const ownerName = await userName(pool, ownerId)
     const url = inviteLink(token)
     try {
-      return await alertService.sendSMS(ownerId, mobile,
+      return await sendSms(ownerId, mobile,
         `${ownerName} has invited you to their AssetMap Family Vault. ` +
-        `Sign in with this number to accept: ${url} (expires in 7 days)`)
+        `Sign in with this number to accept: ${url} (expires in 7 days)`, { as: 'family' })
     } catch (err) {
       logger.warn('[FamilyVault] Invite SMS failed', { error: (err as Error).message })
       return false
@@ -443,8 +443,8 @@ export const familyVault = {
       meta: { relationship: invite.relationship },
     })
     await auditLogger.log(userId, 'FAMILY_MEMBER_JOINED', 'family_vault_member', invite.id)
-    await notify(() => alertService.sendPushNotification(pool, invite.owner_id,
-      'New family member', `${joinerName} accepted your family vault invitation`), 'push')
+    await notify(() => sendPush(invite.owner_id,
+      'New family member', `${joinerName} accepted your family vault invitation`, { as: 'family' }), 'push')
 
     return { vaultId: invite.vault_id, primaryUserName: safeDecrypt(invite.owner_name_enc) || 'your family' }
   },
@@ -463,8 +463,8 @@ export const familyVault = {
       body: null,
       meta: {},
     })
-    await notify(() => alertService.sendPushNotification(pool, invite.owner_id,
-      'Invitation declined', `${invite.invited_name || 'Your family member'} declined your family vault invitation`), 'push')
+    await notify(() => sendPush(invite.owner_id,
+      'Invitation declined', `${invite.invited_name || 'Your family member'} declined your family vault invitation`, { as: 'family' }), 'push')
   },
 
   async updateVisibility(pool: Pool, userId: string, prefs: SharingPrefs): Promise<void> {
@@ -524,8 +524,8 @@ export const familyVault = {
       undefined, undefined, { wasInvite: m.status === 'invited' })
 
     if (m.user_id) {
-      await notify(() => alertService.sendPushNotification(pool, m.user_id,
-        'Removed from family vault', 'You have been removed from the family vault'), 'push')
+      await notify(() => sendPush(m.user_id,
+        'Removed from family vault', 'You have been removed from the family vault', { as: 'family' }), 'push')
     }
   },
 
@@ -548,8 +548,8 @@ export const familyVault = {
 
     const owner = await pool.query('SELECT primary_user_id FROM family_vaults WHERE id = $1', [membership.vaultId])
     if (owner.rows[0]) {
-      await notify(() => alertService.sendPushNotification(pool, owner.rows[0].primary_user_id,
-        'Family member left', `${name} left your family vault`), 'push')
+      await notify(() => sendPush(owner.rows[0].primary_user_id,
+        'Family member left', `${name} left your family vault`, { as: 'family' }), 'push')
     }
   },
 

@@ -2,6 +2,7 @@ import { pool } from '../../db/connection';
 import { decryptPII } from '../../utils/encryption';
 import { logger } from '../../utils/logger';
 import { nomineeNotifier } from '../notifications/nomineeNotifier';
+import { getNomineeStates } from '../../platform/accountsClient';
 
 /**
  * Nominee Verifier — 30-Day AA Data Re-check
@@ -19,17 +20,29 @@ export const nomineeVerifier = {
       SELECT
         t.id, t.batch_id, t.user_id, t.institution_name,
         t.canonical_asset_id, t.verification_attempts,
-        t.status,
-        ca.has_nominee,
-        ca.nominee_name_enc AS current_nominee_enc
+        t.status
       FROM nominee_update_tasks t
-      LEFT JOIN canonical_assets ca ON ca.id = t.canonical_asset_id AND ca.user_id = t.user_id
       WHERE t.status IN ('auto_submitted', 'user_completed', 'form_sent')
       AND t.next_verify_at <= NOW()
       AND t.verification_attempts < 5
       ORDER BY t.next_verify_at ASC
       LIMIT 200
     `);
+
+    // The nominee flag lives on accounts' canonical assets. If accounts is unreachable this throws
+    // before any task is touched (no attempt is counted, nothing is notified), and the next cron
+    // run retries the same tasks.
+    const states = await getNomineeStates(
+      tasks.rows.map((t: any) => t.canonical_asset_id).filter(Boolean), { as: 'legacy' },
+    );
+    const stateById = new Map(states.map(s => [s.id, s]));
+    for (const task of tasks.rows) {
+      const st = stateById.get(task.canonical_asset_id);
+      // An asset of another user (or a deleted one) never verifies the task
+      const own = st && st.userId === task.user_id ? st : undefined;
+      task.has_nominee = own?.hasNominee ?? null;
+      task.current_nominee_enc = own?.nomineeNameEnc ?? null;
+    }
 
     let verified = 0;
     let retried  = 0;

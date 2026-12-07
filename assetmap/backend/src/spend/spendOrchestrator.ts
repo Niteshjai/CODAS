@@ -8,6 +8,7 @@ import { logger } from '../utils/logger'
 import { runAnalysis, latestDataMonth, AnalysisResult } from './spendAnalysis'
 import { buildFacts, narrateInsights, storeInsights, mapInsightRow, NarrationFn, claudeNarrator } from './spendInsights'
 import { getNeedsProfile } from './needsProfile'
+import { iterateAaTransactions, type AaTransaction } from '../platform/accountsAlertsClient'
 
 // ═══════════════════════════════════════════════════════════════
 // Orchestration: classify → rebuild monthly summary → analyse → insights.
@@ -35,31 +36,48 @@ export interface ClassificationSummary {
   byLayer: Record<ClassificationLayer, number>
 }
 
+/** Ids (of the given AA transactions) spend has already classified. */
+async function classifiedSourceIds(pool: Pool, userId: string, ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set()
+  const r = await pool.query(
+    'SELECT source_txn_id FROM classified_transactions WHERE user_id = $1 AND source_txn_id = ANY($2::uuid[])', [userId, ids])
+  return new Set(r.rows.map((x: any) => x.source_txn_id as string))
+}
+
+/**
+ * AA transactions (accounts' table, read through its internal API) that spend has not classified
+ * yet, oldest first, calling `take` per page of them until it returns false.
+ */
+async function eachUnclassifiedPage(
+  pool: Pool, userId: string, slim: boolean, take: (page: AaTransaction[]) => boolean,
+): Promise<void> {
+  for await (const page of iterateAaTransactions(userId, { as: 'spend', slim, excludeNarrations: SIMULATED_NARRATIONS })) {
+    const done = await classifiedSourceIds(pool, userId, page.map((t) => t.id))
+    if (!take(page.filter((t) => !done.has(t.id)))) return
+  }
+}
+
 export async function countPendingTransactions(pool: Pool, userId: string): Promise<number> {
-  const res = await pool.query(`
-    SELECT COUNT(*)::int AS n FROM transactions t
-     WHERE t.user_id = $1 AND t.narration IS NOT NULL AND t.amount > 0
-       AND NOT (t.narration = ANY($2::text[]))
-       AND NOT EXISTS (SELECT 1 FROM classified_transactions c WHERE c.user_id = $1 AND c.source_txn_id = t.id)
-  `, [userId, SIMULATED_NARRATIONS])
-  return res.rows[0].n
+  let n = 0
+  await eachUnclassifiedPage(pool, userId, true, (page) => { n += page.length; return true })
+  return n
 }
 
 /** Classify AA transactions that haven't been classified yet (idempotent via source_txn_id). */
 export async function classifyPendingTransactions(
   pool: Pool, userId: string, ai: AiBatchClassifier | null = claudeBatchClassifier,
 ): Promise<ClassificationSummary> {
-  const raw = await pool.query(`
-    SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS d, t.narration, t.type, t.amount, t.reference,
-           a.institution_name
-      FROM transactions t
-      LEFT JOIN asset_snapshots_aa a ON a.id = t.account_id
-     WHERE t.user_id = $1 AND t.narration IS NOT NULL AND t.amount > 0
-       AND NOT (t.narration = ANY($2::text[]))
-       AND NOT EXISTS (SELECT 1 FROM classified_transactions c WHERE c.user_id = $1 AND c.source_txn_id = t.id)
-     ORDER BY t.date ASC
-     LIMIT $3
-  `, [userId, SIMULATED_NARRATIONS, MAX_PER_RUN])
+  const pending: AaTransaction[] = []
+  await eachUnclassifiedPage(pool, userId, false, (page) => {
+    pending.push(...page.slice(0, MAX_PER_RUN - pending.length))
+    return pending.length < MAX_PER_RUN
+  })
+  const raw = {
+    rows: pending.map((t) => ({
+      id: t.id, d: t.date, narration: t.narration as string, type: t.type, amount: t.amount,
+      reference: t.reference ?? null, institution_name: t.institutionName ?? null,
+    })),
+  }
 
   const txs: PipelineTx[] = raw.rows.map((r: any) => ({
     key: r.id,

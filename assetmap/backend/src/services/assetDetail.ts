@@ -1,5 +1,7 @@
 import { pool } from '../db/connection';
 import { decryptPII } from '../utils/encryption';
+import { logger } from '../utils/logger';
+import { getNomineeTasksByInstitution } from '../platform/legacyClient';
 
 // ─────────────────────────────────────────────
 // Asset detail — everything the account page shows for one AA-linked asset.
@@ -217,12 +219,17 @@ export async function getAssetDetail(userId: string, assetId: string): Promise<A
     nominee = { status: /^REGISTERED$/i.test(nomineeFlag) ? 'registered' : 'missing', lastCheckedAt: row.fetched_at };
   }
   if (nominee.status !== 'registered') {
-    const tasks = await pool.query(
-      `SELECT status, account_ref_enc FROM nominee_update_tasks
-        WHERE user_id = $1 AND institution_name = $2 ORDER BY created_at DESC LIMIT 20`,
-      [userId, row.institution_name]
-    );
-    const task = tasks.rows.find(t => safeDecrypt(t.account_ref_enc) === accountRef);
+    // Update tasks belong to legacy. They only decorate the status: when legacy is unreachable the
+    // asset still renders with the status computed above (a warning is logged).
+    let taskRows: Array<{ status: string; accountRefEnc: string | null }> = [];
+    try {
+      taskRows = await getNomineeTasksByInstitution(userId, row.institution_name, { as: 'accounts' });
+    } catch (err) {
+      logger.warn('[AssetDetail] Nominee update tasks unavailable; showing the status without them', {
+        error: (err as Error).message,
+      });
+    }
+    const task = taskRows.find(t => safeDecrypt(t.accountRefEnc) === accountRef);
     if (task && NOMINEE_DONE.has(task.status)) nominee.status = 'registered';
     else if (task && !NOMINEE_INACTIVE.has(task.status)) nominee.status = 'in_progress';
   }

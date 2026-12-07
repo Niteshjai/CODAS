@@ -42,6 +42,23 @@ export const config = {
     return { url, key }
   },
 
+  /**
+   * Shared secret that signs the service tokens for the backend's /internal API (the backend's
+   * INTERNAL_SERVICE_SECRET). Without it the unclaimed-assets source and the daily catch-up's
+   * unclaimed signal are unavailable (runs end 'partial'); everything else works.
+   */
+  internalSecret: (env: NodeJS.ProcessEnv = process.env) => env.INTERNAL_SERVICE_SECRET?.trim() || undefined,
+
+  /**
+   * Base URL of the backend service that owns a target's internal routes: SERVICE_URL_<TARGET>
+   * (split topology: legacy / identity run as separate services), else BACKEND_INTERNAL_URL (the
+   * all-in-one backend). No default host.
+   */
+  serviceUrl: (target: string, env: NodeJS.ProcessEnv = process.env): string | undefined => {
+    const v = env[`SERVICE_URL_${target.toUpperCase()}`]?.trim() || env.BACKEND_INTERNAL_URL?.trim()
+    return v || undefined
+  },
+
   pgPoolMax: () => intEnv('AGENT_PG_POOL_MAX', 5),
 
   /**

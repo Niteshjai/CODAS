@@ -1,11 +1,9 @@
 import cron from 'node-cron'
 import { Pool, PoolClient } from 'pg'
-import { alertService } from '../services/alertService'
 import { canAccess } from '../platform/entitlements'
-import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
 import { cronExclusive } from '../runtime/jobLock'
-import { getUserContact } from '../platform/identityClient'
+import { deliverAlert, raiseAlert } from '../platform/accountsAlertsClient'
 import {
   AnalysisTx, BudgetBurn, RecurringSeries, budgetBurn, computeMonthTotals, dayDiff, detectRecurring,
   loadAnalysisTxs, loadBudgets,
@@ -126,94 +124,28 @@ export const billMessage = (b: Pick<DueBill, 'merchant' | 'amountPaise' | 'dueDa
   `${b.merchant} ${rupees(b.amountPaise)} is likely due on ${shortDay(b.dueDate)}`
 
 // ─── delivery ────────────────────────────────────────────────────────────────
+// Alert rows and out-of-app delivery (email / push / SMS per the user's alert preferences) belong
+// to accounts: spend asks for the alert (platform/accountsAlertsClient.ts) and then for delivery.
 
-export interface SpendAlertDeps {
-  sendSMS: (userId: string, mobile: string, message: string) => Promise<boolean>
-  sendEmail: (o: { to: string; subject: string; html: string }) => Promise<boolean>
-  sendPush: (pool: Pool, userId: string, title: string, body: string) => Promise<boolean>
-}
-const defaultDeps: SpendAlertDeps = {
-  sendSMS: (u, m, t) => alertService.sendSMS(u, m, t),
-  sendEmail: (o) => alertService.sendEmail(o),
-  sendPush: (p, u, t, b) => alertService.sendPushNotification(p, u, t, b),
-}
-
-interface UserContact {
-  mobile_encrypted: string | null
-  email_encrypted: string | null
-  sms_enabled: boolean | null
-  email_enabled: boolean | null
-  push_enabled: boolean | null
-  alert_budget_projection: boolean | null
-  alert_bill_reminder: boolean | null
-  spend_alert_sms: boolean | null
-}
-
-async function loadContact(pool: Pool, userId: string): Promise<UserContact> {
-  // Mobile and email belong to identity; the preferences row is read here as before
-  const [contact, prefs] = await Promise.all([
-    getUserContact(userId, { as: 'spend' }),
-    pool.query(`
-      SELECT ap.sms_enabled, ap.email_enabled, ap.push_enabled,
-             ap.alert_budget_projection, ap.alert_bill_reminder, ap.spend_alert_sms
-        FROM alert_preferences ap WHERE ap.user_id = $1`, [userId]),
-  ])
-  // A user that no longer exists had no row before: an empty contact
-  if (!contact) return {} as UserContact
-  return { mobile_encrypted: contact.mobileEnc, email_encrypted: contact.emailEnc, ...(prefs.rows[0] ?? {}) } as UserContact
-}
-
-const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
-/** Out-of-app channels. The in-app alert already exists; this only adds email / push / SMS when allowed. */
-async function deliverExternal(
-  pool: Pool, userId: string, alertId: string, kind: 'budget' | 'bill', title: string, body: string,
-  contact: UserContact, deps: SpendAlertDeps,
-): Promise<void> {
-  const topicOn = kind === 'budget' ? contact.alert_budget_projection !== false : contact.alert_bill_reminder !== false
-  if (!topicOn) return
-
-  if (contact.email_enabled === true && contact.email_encrypted) {
-    try {
-      const to = decryptPII(contact.email_encrypted)
-      const ok = await deps.sendEmail({
-        to, subject: `AssetMap: ${title}`,
-        html: `<p>${escapeHtml(body)}</p><p>Open the Spend Analyser in AssetMap for details. You can change these emails in Account Settings.</p>`,
-      })
-      if (ok) await pool.query('UPDATE user_alerts SET email_sent = true, email_sent_at = NOW() WHERE id = $1', [alertId])
-    } catch (err) { logger.warn('[SpendAlerts] email failed', { error: (err as Error).message }) }
-  }
-
-  if (contact.push_enabled !== false) {
-    try {
-      if (await deps.sendPush(pool, userId, title, body)) {
-        await pool.query('UPDATE user_alerts SET push_sent = true, push_sent_at = NOW() WHERE id = $1', [alertId])
-      }
-    } catch (err) { logger.warn('[SpendAlerts] push failed', { error: (err as Error).message }) }
-  }
-
-  // SMS needs the master SMS switch AND the separate "text me spend alerts" opt-in (off by default)
-  if (contact.sms_enabled !== false && contact.spend_alert_sms === true && contact.mobile_encrypted) {
-    try {
-      if (!(await canAccess(userId, 'sms_alerts', { as: 'spend' })).allowed) return
-      const mobile = decryptPII(contact.mobile_encrypted)
-      if (mobile && await deps.sendSMS(userId, mobile, `AssetMap: ${body} Reply STOP to opt out.`)) {
-        await pool.query('UPDATE user_alerts SET sms_sent = true, sms_sent_at = NOW() WHERE id = $1', [alertId])
-      }
-    } catch (err) { logger.warn('[SpendAlerts] sms failed', { error: (err as Error).message }) }
-  }
+/** Out-of-app channels. The in-app alert already exists; accounts only adds email / push / SMS when allowed. */
+async function deliverExternal(userId: string, alertId: string, topic: 'budget' | 'bill'): Promise<void> {
+  try {
+    await deliverAlert(userId, alertId, topic, { as: 'spend' })
+  } catch (err) { logger.warn('[SpendAlerts] delivery failed', { error: (err as Error).message }) }
 }
 
 // ─── atomic claim ────────────────────────────────────────────────────────────
 
 /**
- * Claims (user, kind, subject, period) in the ledger and writes the in-app alert in the same
- * transaction. Returns the alert id, or null when another run already claimed it. Concurrent
+ * Claims (user, kind, subject, period) in the ledger and has accounts write the in-app alert in the
+ * same transaction. Returns the alert id, or null when another run already claimed it. Concurrent
  * runs serialise on the unique key: the loser waits for the winner's commit, then conflicts.
+ * The alert call carries the ledger key as its dedupe key, so a run that crashed between creating the
+ * alert and committing the claim cannot make a second alert (it links the first and sends nothing).
  */
 async function claimAndCreate(
   pool: Pool, userId: string, kind: string, subjectKey: string, periodKey: string,
-  alert: { severity: 'info' | 'warning'; title: string; body: string; metadata: object },
+  alert: { severity: 'info' | 'warning'; title: string; body: string; metadata: Record<string, unknown> },
 ): Promise<string | null> {
   const client: PoolClient = await pool.connect()
   try {
@@ -223,12 +155,13 @@ async function claimAndCreate(
        ON CONFLICT (user_id, kind, subject_key, period_key) DO NOTHING RETURNING id`,
       [userId, kind, subjectKey, periodKey])
     if (!claim.rows.length) { await client.query('ROLLBACK'); return null }
-    const alertId = await alertService.createAlert(client as unknown as Pool, {
-      userId, type: ALERT_TYPE[kind], severity: alert.severity, title: alert.title, body: alert.body, metadata: alert.metadata,
-    })
+    const { alertId, created } = await raiseAlert(userId, {
+      type: ALERT_TYPE[kind], severity: alert.severity, title: alert.title, body: alert.body, metadata: alert.metadata,
+      dedupeKey: `${kind}|${subjectKey}|${periodKey}`,
+    }, { as: 'spend' })
     await client.query('UPDATE spend_alert_log SET alert_id = $1 WHERE id = $2', [alertId, claim.rows[0].id])
     await client.query('COMMIT')
-    return alertId
+    return created ? alertId : null
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     throw err
@@ -241,7 +174,6 @@ async function claimAndCreate(
 
 export interface SpendAlertRunOptions {
   now?: Date
-  deps?: SpendAlertDeps
   /** Restrict to these users (tests, manual runs). */
   userIds?: string[]
 }
@@ -253,13 +185,11 @@ export interface SpendAlertRunResult {
   errors: number
 }
 
-export async function processUser(pool: Pool, userId: string, now: Date, deps: SpendAlertDeps): Promise<{ budget: number; bills: number }> {
+export async function processUser(pool: Pool, userId: string, now: Date): Promise<{ budget: number; bills: number }> {
   const today = istDate(now)
   const month = today.slice(0, 7)
   const [txs, budgets] = await Promise.all([loadAnalysisTxs(pool, userId, month), loadBudgets(pool, userId)])
   const visible = txs.filter((t) => t.date <= today)
-  let contact: UserContact | null = null
-  const getContact = async () => (contact ??= await loadContact(pool, userId))
   let budgetCount = 0
   let billCount = 0
 
@@ -275,7 +205,7 @@ export async function processUser(pool: Pool, userId: string, now: Date, deps: S
       })
       if (!alertId) continue
       budgetCount++
-      await deliverExternal(pool, userId, alertId, 'budget', c.title, c.body, await getContact(), deps)
+      await deliverExternal(userId, alertId, 'budget')
     }
   }
 
@@ -288,14 +218,13 @@ export async function processUser(pool: Pool, userId: string, now: Date, deps: S
     })
     if (!alertId) continue
     billCount++
-    await deliverExternal(pool, userId, alertId, 'bill', title, body, await getContact(), deps)
+    await deliverExternal(userId, alertId, 'bill')
   }
   return { budget: budgetCount, bills: billCount }
 }
 
 export async function runSpendAlertJob(pool: Pool, opts: SpendAlertRunOptions = {}): Promise<SpendAlertRunResult> {
   const now = opts.now ?? new Date()
-  const deps = opts.deps ?? defaultDeps
   const today = istDate(now)
   const res: SpendAlertRunResult = { usersChecked: 0, usersSkipped: 0, budgetAlerts: 0, billReminders: 0, errors: 0 }
 
@@ -313,7 +242,7 @@ export async function runSpendAlertJob(pool: Pool, opts: SpendAlertRunOptions = 
     try {
       if (!(await canAccess(userId, 'spend_analyser', { as: 'spend' })).allowed) { res.usersSkipped++; continue }
       res.usersChecked++
-      const r = await processUser(pool, userId, now, deps)
+      const r = await processUser(pool, userId, now)
       res.budgetAlerts += r.budget
       res.billReminders += r.bills
     } catch (err) {

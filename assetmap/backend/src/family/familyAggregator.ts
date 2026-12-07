@@ -2,6 +2,8 @@ import { Pool }    from 'pg'
 import { memberName, FamilyError } from './familyVault'
 import { COUNTED_ASSET_CLASSES } from '../shared/assetClasses'
 import { mergeUserContacts } from '../platform/identityClient'
+import { getUserAssets } from '../platform/accountsClient'
+import { getWillStatus } from '../platform/legacyClient'
 
 // Classes whose current_value_paise is a holding. The rest (INSURANCE_* sum assured or
 // surrender value, UNCLAIMED registry money not yet recovered, unverified
@@ -100,21 +102,13 @@ export const familyAggregator = {
         continue
       }
 
-      const placeholders = sharedClasses
-        .map((_, i) => `$${i + 2}`)
-        .join(',')
-
-      const assets = await pool.query(`
-        SELECT
-          asset_class,
-          SUM(current_value_paise) AS total_value
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND is_active = true
-        AND asset_class IN (${placeholders})
-
-        GROUP BY asset_class
-      `, [member.user_id, ...sharedClasses])
+      // Assets belong to accounts. A failed call fails the whole summary: a combined net worth
+      // that silently left a member out would be wrong.
+      const totals = new Map<string, number>()
+      for (const a of await getUserAssets(member.user_id, { as: 'family', activeOnly: true, classes: sharedClasses })) {
+        totals.set(a.asset_class, (totals.get(a.asset_class) ?? 0) + (Number(a.current_value_paise) || 0))
+      }
+      const assets = { rows: [...totals].map(([asset_class, total_value]) => ({ asset_class, total_value })) }
 
       const memberAssets: Record<string, number> = {}
       let memberTotal = 0
@@ -189,15 +183,14 @@ export const familyAggregator = {
       return { member: safeMember, assets: [], summary: {}, sharesNothing: true }
     }
 
-    const placeholders = sharedClasses.map((_, i) => `$${i + 2}`).join(',')
-    // Family sees institution, type and value — never account/folio numbers or nominee names
-    const assets = await pool.query(`
-      SELECT id, asset_class, institution_name, COALESCE(primary_source, source) AS source,
-             current_value_paise, has_nominee, last_synced_at
-        FROM canonical_assets
-       WHERE user_id = $1 AND is_active = true AND asset_class IN (${placeholders})
-       ORDER BY current_value_paise DESC NULLS LAST
-    `, [m.user_id, ...sharedClasses])
+    // Family sees institution, type and value, never account/folio numbers or nominee names
+    // (the accounts API does not return those columns). Sorted by value, largest first, by accounts.
+    const assets = {
+      rows: (await getUserAssets(m.user_id, { as: 'family', activeOnly: true, classes: sharedClasses })).map(a => ({
+        id: a.id, asset_class: a.asset_class, institution_name: a.institution_name, source: a.source,
+        current_value_paise: a.current_value_paise, has_nominee: a.has_nominee, last_synced_at: a.last_synced_at,
+      })),
+    }
 
     const summary: Record<string, number> = {}
     const rows = assets.rows.map((a: any) => {
@@ -276,31 +269,15 @@ export const familyAggregator = {
       }
 
       // has_nominee is tri-state: NULL means the source didn't report it (unverified), not "missing"
-      const nomineeResult = await pool.query(`
-        SELECT
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE has_nominee = true)::int AS with_nominee,
-          COUNT(*) FILTER (WHERE has_nominee = false)::int AS without_nominee
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND asset_class IN (
-          'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
-          'EQUITY','NPS','INSURANCE_LIFE','EPF'
-        )
-        AND is_active = true
-      `, [m.user_id])
-
-      const total       = nomineeResult.rows[0].total
-      const withNominee = nomineeResult.rows[0].with_nominee
+      const ESTATE_CLASSES = ['BANK_ACCOUNT', 'FIXED_DEPOSIT', 'MUTUAL_FUND', 'EQUITY', 'NPS', 'INSURANCE_LIFE', 'EPF']
+      const estateAssets = await getUserAssets(m.user_id, { as: 'family', activeOnly: true, classes: ESTATE_CLASSES })
+      const total       = estateAssets.length
+      const withNominee = estateAssets.filter(a => a.has_nominee === true).length
+      const withoutNominee = estateAssets.filter(a => a.has_nominee === false).length
       const nomineePct  = total > 0 ? Math.round(withNominee / total * 100) : 0
 
-      const willResult = await pool.query(`
-        SELECT status FROM wills
-         WHERE user_id = $1
-         ORDER BY CASE WHEN status IN ('completed','signed') THEN 0 ELSE 1 END, updated_at DESC NULLS LAST
-         LIMIT 1
-      `, [m.user_id])
-      const willStatus = willResult.rows[0]?.status ?? null
+      // The will lives in legacy. No fallback: a missing answer would show a wrong estate score.
+      const willStatus = await getWillStatus(m.user_id, { as: 'family' })
       const hasWill = willStatus === 'completed' || willStatus === 'signed'
 
       // 70% nominee coverage + 30% will. With no linked accounts the nominee part can't be
@@ -320,8 +297,8 @@ export const familyAggregator = {
         estateScore,
         totalAccounts:          total,
         accountsWithNominee:    withNominee,
-        accountsWithoutNominee: nomineeResult.rows[0].without_nominee,
-        accountsUnverified:     total - withNominee - nomineeResult.rows[0].without_nominee,
+        accountsWithoutNominee: withoutNominee,
+        accountsUnverified:     total - withNominee - withoutNominee,
         isPrivate:              false,
       })
     }

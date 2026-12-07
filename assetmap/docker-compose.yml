@@ -157,6 +157,8 @@ services:
   # ENCRYPTION_KEY is deliberately not `${...:?}`: compose interpolates every service before filtering,
   # so that would also block `docker compose up -d postgres redis`. Without it the worker logs
   # "[Startup] Missing required env vars: ENCRYPTION_KEY", exits, and shows as Restarting.
+  # INTERNAL_SERVICE_SECRET (same value as the backend's) lets it read unclaimed findings through the backend's
+  # internal API; with the split topology also set SERVICE_URL_LEGACY / SERVICE_URL_IDENTITY there.
   # Optional tuning there as well: ANTHROPIC_MODEL, ANTHROPIC_ENRICH_MODEL, AGENT_CONCURRENCY,
   # AGENT_PG_POOL_MAX, AGENT_CATCHUP_MAX_USERS (empty = the worker's default).
   agent-worker:
@@ -174,6 +176,13 @@ services:
       REDIS_URL: redis://redis:6379
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Backend internal API (unclaimed-asset findings from legacy, PAN from identity for MCA21 only).
+      # INTERNAL_SERVICE_SECRET must equal the backend's (put the value in assetmap/.env and set the same
+      # one in backend/.env); empty = the unclaimed source fails and runs end 'partial'.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-}
+      BACKEND_INTERNAL_URL: http://backend:3000
+      SERVICE_URL_LEGACY: ${SERVICE_URL_LEGACY:-}
+      SERVICE_URL_IDENTITY: ${SERVICE_URL_IDENTITY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       ANTHROPIC_ENRICH_MODEL: ${ANTHROPIC_ENRICH_MODEL:-}
       AGENT_CONCURRENCY: ${AGENT_CONCURRENCY:-}

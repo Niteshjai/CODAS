@@ -1,16 +1,19 @@
-import crypto from 'crypto'
 import net from 'net'
 import { Pool } from 'pg'
 import { logger } from '../utils/logger'
 import { AUDIT_ACTIONS } from '../utils/constants'
-import { familyVault } from '../family/familyVault'
-import { CATEGORY_BY_ID } from '../classifier/categoryConfig'
-import { canAccessOrDegrade } from '../platform/entitlements'
 import { getTwoFactorStatus, getTwoFactorEvents } from '../platform/identityClient'
-import { budgetBurn, loadAnalysisTxs, MonthTotals } from '../spend/spendAnalysis'
 import {
-  billMessage, findDueBills, istDate, projectedExhaustionDate, rupees as spendRupees, shortDay, SPEND_ANALYSER_URLS,
-} from '../spend/spendAlerts'
+  getAuditActivity, getFamilyFeed, getLegacyFeed, getLegacyNomineeTasks, getSpendFeed, getSupportFeed,
+  markInsightRead, markInsightsRead, dismissInsight,
+} from '../platform/feedClient'
+import {
+  FeedItem, NotificationKind, NotificationSeverity, fingerprint, formatDate, isMissingRelation, listNames, plural,
+  safeInAppPath,
+} from '../shared/feedItem'
+
+export { safeInAppPath, fingerprint }
+export type { NotificationKind, NotificationSeverity }
 
 // ═══════════════════════════════════════════════════════════════
 // Notification Center
@@ -23,9 +26,6 @@ import {
 // error in one source never breaks the feed. Failed sources are reported
 // in `degraded` so the UI can say the list may be incomplete.
 // ═══════════════════════════════════════════════════════════════
-
-export type NotificationKind = 'alert' | 'action' | 'activity'
-export type NotificationSeverity = 'critical' | 'warning' | 'info' | 'success'
 
 export interface NotificationItem {
   id:          string
@@ -52,30 +52,8 @@ export interface NotificationFeed {
   generatedAt: string
 }
 
-/** What a source returns before read/dismiss state is applied. */
-export interface RawNotification {
-  id:          string
-  kind:        NotificationKind
-  severity:    NotificationSeverity
-  title:       string
-  body:        string
-  createdAt:   Date
-  actionLabel?: string | null
-  actionUrl?:   string | null
-  source:      string
-  /** Read flag owned by the source row itself (user_alerts.is_read, spend_insights.is_read). */
-  ownRead?:    boolean
-  /** Read state to assume when the user has never touched the item. */
-  defaultRead?: boolean
-  /** A stored alert type this live item replaces (the live item is the up-to-date version). */
-  supersedesAlertType?: string
-  /** Stored alerts of a "condition" type: only the newest one per type is kept. */
-  alertType?:  string
-  /** Activity entries with the same key close together collapse into one. */
-  collapseKey?: string
-  /** Standing condition without a real event time; createdAt is the evaluation time. */
-  ongoing?:    boolean
-}
+/** What a source returns before read/dismiss state is applied (shared with the services' feed routes). */
+export type RawNotification = FeedItem
 
 export interface SourceContext {
   pool:   Pool
@@ -107,20 +85,6 @@ const SAME_EVENT_MS = 5000
 const MAX_COLLAPSE_SPAN_MS = 6 * 60 * 60 * 1000
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export const NOTIFICATION_ID_RE = /^(alert|insight|recovery|action|activity):[A-Za-z0-9:_.-]{1,180}$/
-
-/** Short, stable fingerprint of a live condition; changes when the condition changes. */
-export function fingerprint(parts: Array<string | number | null | undefined>): string {
-  return crypto.createHash('sha1').update(parts.map(p => String(p ?? '')).join('|')).digest('hex').slice(0, 12)
-}
-
-/** Only in-app paths are ever sent to the client as action targets. */
-export function safeInAppPath(url: unknown): string | null {
-  if (typeof url !== 'string') return null
-  const u = url.trim()
-  if (!u.startsWith('/') || u.startsWith('//') || u.includes('\\') || u.length > 200) return null
-  if (/[\s<>"']/.test(u) || /^\/[a-z]+:/i.test(u)) return null
-  return u
-}
 
 /** Expands an IPv6 address (including `::` and a dotted IPv4 tail) to its 8 hextets. */
 function expandIPv6(v: string): string[] | null {
@@ -169,35 +133,6 @@ export function describeDevice(ua: unknown): string | null {
   return browser ?? os
 }
 
-function formatINR(paise: number | string | null | undefined): string {
-  const rupees = Math.round(Number(paise ?? 0) / 100)
-  return `₹${rupees.toLocaleString('en-IN')}`
-}
-
-function formatDate(d: Date | string): string {
-  return new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })
-}
-
-function listNames(names: string[], max = 2): string {
-  const unique = [...new Set(names.filter(Boolean))]
-  if (unique.length <= max) return unique.join(' and ')
-  return `${unique.slice(0, max).join(', ')} and ${unique.length - max} more`
-}
-
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`
-}
-
-/** A whole table is absent (feature migration not applied) — the source has nothing to say. */
-function isMissingRelation(err: unknown): boolean {
-  return (err as { code?: string })?.code === '42P01' // undefined_table
-}
-
-/** A column is absent — schema drift; the source is broken, not empty, so it is reported as degraded. */
-function isMissingColumn(err: unknown): boolean {
-  return (err as { code?: string })?.code === '42703' // undefined_column
-}
-
 function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout
   return Promise.race([
@@ -216,6 +151,12 @@ const FI_LABELS: Record<string, string> = {
 // ─────────────────────────────────────────────
 // Stored alerts (user_alerts)
 // ─────────────────────────────────────────────
+
+/** Spend Analyser deep links (the same paths spend's own alerts and feed items use). */
+const SPEND_ANALYSER_URLS = {
+  budgets: '/dashboard?tab=analytics&view=budgets',
+  subscriptions: '/dashboard?tab=analytics&view=subscriptions',
+}
 
 const ALERT_ACTIONS: Record<string, { label: string; url: string }> = {
   balance_drop:          { label: 'View balances',     url: '/dashboard?tab=overview' },
@@ -363,12 +304,9 @@ const consentSource: NotificationSource = {
 }
 
 const NOMINEE_CLASSES = ['BANK_ACCOUNT', 'FIXED_DEPOSIT', 'MUTUAL_FUND', 'EQUITY', 'NPS', 'INSURANCE_LIFE', 'INSURANCE_HEALTH', 'EPF', 'PPF']
-/** nominee_update_tasks still moving — those accounts are being fixed, so don't nag about them. */
-const TASK_IN_PROGRESS = ['pending', 'auto_submitted', 'session_opened', 'user_completed', 'form_sent']
-
 const nomineeSource: NotificationSource = {
   name: 'nominees',
-  async load({ pool, userId }) {
+  async load({ pool, userId, now }) {
     const items: RawNotification[] = []
 
     // canonical_assets is the central asset table; older accounts only exist in nominee_status.
@@ -388,31 +326,31 @@ const nomineeSource: NotificationSource = {
       if (!isMissingRelation(err)) throw err
     }
 
-    const taskJoin = `
-      EXISTS (SELECT 1 FROM nominee_update_tasks t
-               WHERE t.user_id = $1 AND t.canonical_asset_id = a.id AND t.status = ANY($2))`
+    // Updates still moving (legacy owns the tasks): those accounts are being fixed, so don't nag about them
+    const tasks = await getLegacyNomineeTasks(userId, FEED_CALL(now))
+    const moving = new Set(tasks.inProgressAssetIds)
 
     if (canonicalCount > 0) {
       // has_nominee: FALSE = the source says no nominee; NULL = the source didn't say (the
       // agent writes NULL rather than guess), so those are "couldn't check", not "missing".
       const r = await pool.query(`
-        SELECT a.id, a.institution_name, a.last_synced_at AS checked_at, a.has_nominee, ${taskJoin} AS in_progress
+        SELECT a.id, a.institution_name, a.last_synced_at AS checked_at, a.has_nominee
           FROM canonical_assets a
          WHERE a.user_id = $1 AND a.is_active = true
            AND a.has_nominee IS NOT TRUE
-           AND a.asset_class = ANY($3)
-      `, [userId, TASK_IN_PROGRESS, NOMINEE_CLASSES])
-      const open = r.rows.filter(x => !x.in_progress)
+           AND a.asset_class = ANY($2)
+      `, [userId, NOMINEE_CLASSES])
+      const open = r.rows.filter(x => !moving.has(String(x.id)))
       missing = open.filter(x => x.has_nominee === false)
       unknown = open.filter(x => x.has_nominee === null)
       inProgress = r.rows.length - open.length
     } else {
       const r = await pool.query(`
-        SELECT a.id, a.institution_name, a.last_checked_at AS checked_at, ${taskJoin} AS in_progress
+        SELECT a.id, a.institution_name, a.last_checked_at AS checked_at
           FROM nominee_status a
          WHERE a.user_id = $1 AND (a.has_nominee = false OR a.has_nominee IS NULL)
-      `, [userId, TASK_IN_PROGRESS])
-      missing = r.rows.filter(x => !x.in_progress)
+      `, [userId])
+      missing = r.rows.filter(x => !moving.has(String(x.id)))
       inProgress = r.rows.length - missing.length
     }
 
@@ -454,29 +392,8 @@ const nomineeSource: NotificationSource = {
       })
     }
 
-    // Updates that are waiting on the user (an OTP step, a signed form or a branch visit)
-    const t = await pool.query(`
-      SELECT id, institution_name, update_method, status, updated_at
-        FROM nominee_update_tasks
-       WHERE user_id = $1
-         AND ((update_method = 'guided_otp'    AND status IN ('pending','session_opened'))
-           OR (update_method = 'form_email'    AND status = 'form_sent')
-           OR (update_method = 'manual_branch' AND status = 'pending'))
-    `, [userId])
-    if (t.rows.length > 0) {
-      const latest = t.rows.reduce((m, x) => Math.max(m, new Date(x.updated_at).getTime()), 0)
-      items.push({
-        id: `action:nominee-input:${fingerprint(t.rows.map(x => `${x.id}:${x.status}`).sort())}`,
-        kind: 'action',
-        severity: 'info',
-        title: `${plural(t.rows.length, 'nominee update')} need${t.rows.length === 1 ? 's' : ''} a step from you`,
-        body: `${listNames(t.rows.map(x => x.institution_name))} — complete the OTP, signed form or branch visit to finish.`,
-        createdAt: new Date(latest),
-        actionLabel: 'Continue',
-        actionUrl: '/nominee',
-        source: 'nominees',
-      })
-    }
+    // Updates that are waiting on the user (an OTP step, a signed form or a branch visit): built by legacy
+    items.push(...tasks.items)
     return items
   },
 }
@@ -571,226 +488,39 @@ const anomalySource: NotificationSource = {
   },
 }
 
+// Sources owned by other services: each service builds its feed-ready items next to its data
+// (its feedRoutes.ts) and accounts only assembles them. A call that fails degrades that source.
+const FEED_CALL = (now: Date) => ({ as: 'accounts', now, timeoutMs: SOURCE_TIMEOUT_MS - 500 })
+
 const willSource: NotificationSource = {
   name: 'will',
-  async load({ pool, userId, now }) {
-    const r = await pool.query(`SELECT status, updated_at FROM wills WHERE user_id = $1 ORDER BY updated_at DESC`, [userId])
-    if (r.rows.some(w => w.status === 'completed' || w.status === 'signed')) return []
-    const draft = r.rows.find(w => w.status === 'draft')
-    if (draft) {
-      return [{
-        id: 'action:will:draft',
-        kind: 'action',
-        severity: 'info',
-        title: 'Finish your will',
-        body: `Your draft was last edited on ${formatDate(draft.updated_at)}. Complete it so your family knows exactly who receives what.`,
-        createdAt: new Date(draft.updated_at),
-        actionLabel: 'Continue will',
-        actionUrl: '/dashboard?tab=will',
-        source: 'will',
-      }]
-    }
-    return [{
-      id: 'action:will:none',
-      kind: 'action',
-      severity: 'info',
-      title: "You don't have a will yet",
-      body: 'Without a will, your assets are divided under succession law, which can take your family longer to claim.',
-      createdAt: now,
-      ongoing: true,
-      actionLabel: 'Start a will',
-      actionUrl: '/dashboard?tab=will',
-      source: 'will',
-    }]
-  },
+  load: ({ userId, now }) => getLegacyFeed(userId, 'will', FEED_CALL(now)),
 }
 
 const familyInviteSource: NotificationSource = {
   name: 'family',
-  async load({ pool, userId }) {
-    const invites = await familyVault.listMyInvitations(pool, userId)
-    return invites.map((inv: any): RawNotification => ({
-      id: `action:family-invite:${fingerprint([inv.inviteId])}`,
-      kind: 'action',
-      severity: 'info',
-      title: `${inv.inviterName} invited you to ${inv.vaultName}`,
-      body: `Join their family vault${inv.relationship ? ` as their ${String(inv.relationship).replace(/_/g, ' ')}` : ''}. The invitation expires on ${formatDate(inv.expiresAt)}.`,
-      createdAt: new Date(inv.invitedAt),
-      actionLabel: 'View invitation',
-      actionUrl: '/dashboard?tab=family',
-      source: 'family',
-    }))
-  },
+  load: ({ userId, now }) => getFamilyFeed(userId, FEED_CALL(now)),
 }
 
 const supportSource: NotificationSource = {
   name: 'support',
-  async load({ pool, userId }) {
-    // A ticket needs the user when support's reply is the latest human message on it
-    const r = await pool.query(`
-      SELECT t.id, t.reference, t.subject, t.status, m.id AS message_id, m.body, m.created_at
-        FROM support_tickets t
-        JOIN LATERAL (
-          SELECT id, sender, body, created_at FROM support_messages
-           WHERE ticket_id = t.id AND sender IN ('user','agent')
-           ORDER BY created_at DESC LIMIT 1
-        ) m ON true
-       WHERE t.user_id = $1 AND t.status <> 'closed'
-         AND (m.sender = 'agent' OR t.status = 'awaiting_user')
-       ORDER BY m.created_at DESC
-       LIMIT 10
-    `, [userId])
-    return r.rows.map((row): RawNotification => {
-      const snippet = String(row.body ?? '').replace(/\s+/g, ' ').trim()
-      return {
-        id: `action:support-reply:${fingerprint([row.message_id])}`,
-        kind: 'action',
-        severity: 'info',
-        title: `Support replied on ${row.reference}`,
-        body: `${row.subject}: “${snippet.length > 110 ? `${snippet.slice(0, 107)}…` : snippet}”`,
-        createdAt: new Date(row.created_at),
-        actionLabel: 'Open ticket',
-        actionUrl: '/help#tickets-heading',
-        source: 'support',
-      }
-    })
-  },
+  load: ({ userId, now }) => getSupportFeed(userId, FEED_CALL(now)),
 }
 
 const budgetSource: NotificationSource = {
   name: 'budgets',
-  async load({ pool, userId, now }) {
-    const r = await pool.query(`
-      SELECT cb.category, cb.budget_paise, COALESCE(ms.total_paise, 0) AS spent_paise,
-             TO_CHAR(DATE_TRUNC('month', CURRENT_DATE), 'YYYY-MM') AS month, ms.updated_at
-        FROM category_budgets cb
-        LEFT JOIN monthly_spend_summary ms
-          ON ms.user_id = cb.user_id AND ms.category = cb.category
-         AND ms.month = DATE_TRUNC('month', CURRENT_DATE)::DATE
-       WHERE cb.user_id = $1 AND cb.is_active = true AND cb.budget_paise > 0
-    `, [userId])
-    const items: RawNotification[] = []
-    const asOf = istDate(now)
-    for (const row of r.rows) {
-      const spent = Number(row.spent_paise)
-      const budget = Number(row.budget_paise)
-      const label = CATEGORY_BY_ID.get(row.category)?.label ?? String(row.category).replace(/_/g, ' ').toLowerCase()
-      const month = String(row.month)
-      // Band from the raw amounts, so ₹995 of ₹1,000 is never called "over budget"
-      const band = spent >= budget ? 100 : spent >= 0.8 * budget ? 80 : 0
-      const pct = Math.floor((spent / budget) * 100)
-      // Not over yet: is the month-to-date pace going to take it over? (same projection as the Spend Analyser)
-      const burn = band === 100 || !asOf.startsWith(month) ? null
-        : budgetBurn(new Map([[row.category, budget]]),
-            { byCategory: new Map([[row.category, { paise: spent, count: 0 }]]) } as unknown as MonthTotals, month, asOf)[0]
-      if (burn?.status === 'at_risk') {
-        items.push({
-          id: `action:budget:${fingerprint([row.category, month, 'projected'])}`,
-          kind: 'action',
-          severity: 'warning',
-          title: `${label} budget at risk`,
-          body: `At this pace you'll exceed your ${label} budget by about ${spendRupees(burn.projectedOverPaise)} around ${shortDay(projectedExhaustionDate(burn, month))}. ${formatINR(spent)} spent of ${formatINR(budget)} so far (${pct}%).`,
-          createdAt: row.updated_at ? new Date(row.updated_at) : now,
-          actionLabel: 'View budgets',
-          actionUrl: SPEND_ANALYSER_URLS.budgets,
-          source: 'budgets',
-          supersedesAlertType: 'budget_projected_overspend',
-        })
-        continue
-      }
-      if (!band) continue
-      items.push({
-        id: `action:budget:${fingerprint([row.category, month, band])}`,
-        kind: 'action',
-        severity: band === 100 ? 'warning' : 'info',
-        title: band === 100 ? `Over budget on ${label}` : `${label} budget ${pct}% used`,
-        body: `${formatINR(row.spent_paise)} spent of your ${formatINR(row.budget_paise)} ${label} budget this month (${pct}%).`,
-        createdAt: row.updated_at ? new Date(row.updated_at) : now,
-        actionLabel: 'View spending',
-        actionUrl: '/dashboard?tab=analytics',
-        source: 'budgets',
-        ...(band === 100 ? { supersedesAlertType: 'budget_exceeded' } : {}),
-      })
-    }
-    return items
-  },
+  load: ({ userId, now }) => getSpendFeed(userId, 'budgets', FEED_CALL(now)),
 }
 
+// Needs the Spend Analyser, so spend plan-gates it (and leaves the card out when commerce is unreachable)
 const billsSource: NotificationSource = {
   name: 'bills',
-  async load({ pool, userId, now }) {
-    // Needs the Spend Analyser (that is where the bill is explained), so plan-gated like it.
-    // The card only decorates the feed, so when commerce is unreachable it is left out (the
-    // gate is not opened: no paid card is shown without a positive answer) instead of failing
-    // the whole notification centre.
-    if (!(await canAccessOrDegrade(userId, 'spend_analyser', { as: 'accounts' }))) return []
-    const asOf = istDate(now)
-    const txs = await loadAnalysisTxs(pool, userId, asOf.slice(0, 7))
-    const due = findDueBills(txs, asOf)
-    if (!due.length) return []
-    const total = due.reduce((sum, b) => sum + b.amountPaise, 0)
-    return [{
-      id: `action:bills-due:${fingerprint(due.map(b => `${b.merchant.toUpperCase()}@${b.dueDate}`).sort())}`,
-      kind: 'action',
-      severity: 'info',
-      title: due.length === 1 ? 'Bill due soon' : `${due.length} bills due soon`,
-      body: due.length === 1
-        ? `${billMessage(due[0])}.`
-        : `${due.slice(0, 3).map(billMessage).join('; ')}${due.length > 3 ? `; and ${due.length - 3} more` : ''}. About ${spendRupees(total)} in all.`,
-      createdAt: new Date(`${asOf}T00:00:00+05:30`),
-      actionLabel: 'View bills',
-      actionUrl: SPEND_ANALYSER_URLS.subscriptions,
-      source: 'bills',
-      supersedesAlertType: 'bill_due_soon',
-    }]
-  },
+  load: ({ userId, now }) => getSpendFeed(userId, 'bills', FEED_CALL(now)),
 }
-
-// savings_opportunity is only emitted when a target is missed, so it is never a "success"
-const INSIGHT_SEVERITY: Record<string, NotificationSeverity> = {
-  overspend: 'warning', income_dip: 'warning', unusual_pattern: 'warning',
-  large_expense: 'info', new_subscription: 'info', recurring_detected: 'info', savings_opportunity: 'info',
-}
-
-/**
- * The Spend Analyser does not read view/category query params yet, so an insight's specific
- * deep link (e.g. "See transaction") would promise a view the page can't show. Every insight
- * links to the analyser itself until it honours those params.
- */
-const SPEND_ANALYSER = { label: 'Open Spend Analyser', url: '/dashboard?tab=analytics' }
 
 const insightSource: NotificationSource = {
   name: 'insights',
-  async load({ pool, userId }) {
-    // Read insights stay listed (as read) like stored alerts; dismissed ones never show.
-    const query = (dismissFilter: string) => pool.query(`
-      SELECT id, insight_type, title, body, is_read, created_at
-        FROM spend_insights
-       WHERE user_id = $1 ${dismissFilter}
-         AND month >= DATE_TRUNC('month', CURRENT_DATE) - INTERVAL '2 months'
-       ORDER BY created_at DESC
-       LIMIT 10
-    `, [userId])
-    let r
-    try {
-      r = await query('AND dismissed_at IS NULL')
-    } catch (err) {
-      if (!isMissingColumn(err)) throw err
-      r = await query('') // 031_spend_ai.sql not applied: no dismissed_at column yet
-    }
-    return r.rows.map((row): RawNotification => ({
-      id: `insight:${row.id}`,
-      kind: 'alert',
-      severity: INSIGHT_SEVERITY[row.insight_type] ?? 'info',
-      title: row.title,
-      body: row.body,
-      createdAt: new Date(row.created_at),
-      actionLabel: SPEND_ANALYSER.label,
-      actionUrl: SPEND_ANALYSER.url,
-      source: 'insights',
-      ownRead: !!row.is_read,
-    }))
-  },
+  load: ({ userId, now }) => getSpendFeed(userId, 'insights', FEED_CALL(now)),
 }
 
 const twoFactorSource: NotificationSource = {
@@ -868,29 +598,7 @@ const landSource: NotificationSource = {
 
 const recoverySource: NotificationSource = {
   name: 'recovery',
-  async load({ pool, userId }) {
-    // The same update goes out on several channels; show it once
-    const r = await pool.query(`
-      SELECT * FROM (
-        SELECT DISTINCT ON (case_id, title) id, case_id, title, body, sent_at
-          FROM recovery_notifications
-         WHERE user_id = $1 AND sent_at > NOW() - INTERVAL '30 days' AND title IS NOT NULL
-         ORDER BY case_id, title, sent_at DESC
-      ) x ORDER BY sent_at DESC LIMIT 10
-    `, [userId])
-    return r.rows.map((row): RawNotification => ({
-      id: `recovery:${row.id}`,
-      kind: 'alert',
-      severity: 'info',
-      title: row.title,
-      body: row.body ?? '',
-      createdAt: new Date(row.sent_at),
-      actionLabel: 'View recovery',
-      actionUrl: '/unclaimed',
-      source: 'recovery',
-      defaultRead: false,
-    }))
-  },
+  load: ({ userId, now }) => getLegacyFeed(userId, 'recovery', FEED_CALL(now)),
 }
 
 // ─────────────────────────────────────────────
@@ -1023,19 +731,13 @@ const SECURITY_UNREAD_DAYS = 7
 
 const activitySource: NotificationSource = {
   name: 'activity',
-  async load({ pool, userId, now }) {
-    const r = await pool.query(`
-      SELECT id, action::text AS action, entity_type, metadata, host(ip_address) AS ip, user_agent, timestamp
-        FROM audit_logs
-       WHERE user_id = $1 AND timestamp > NOW() - INTERVAL '30 days'
-         AND NOT (action::text = ANY($2))
-       ORDER BY timestamp DESC
-       LIMIT 80
-    `, [userId, HIDDEN_ACTIONS])
+  async load({ userId, now }) {
+    // identity owns the audit log and returns the raw entries; the copy and the masking stay here
+    const entries = await getAuditActivity(userId, HIDDEN_ACTIONS, FEED_CALL(now))
     const items: RawNotification[] = []
-    for (const row of r.rows) {
+    for (const row of entries) {
       const entry = (ACTIVITY_COPY as Record<string, ActivityCopy | CopyFn | null>)[row.action] ?? EXTRA_ACTIVITY_COPY[row.action] ?? null
-      const copy = typeof entry === 'function' ? entry(row.metadata ?? {}, row.entity_type) : entry
+      const copy = typeof entry === 'function' ? entry(row.metadata ?? {}, row.entityType) : entry
       if (!copy) continue
       const at = new Date(row.timestamp)
       items.push({
@@ -1043,7 +745,7 @@ const activitySource: NotificationSource = {
         kind: 'activity',
         severity: copy.severity ?? 'info',
         title: copy.title,
-        body: copy.security ? `${copy.body}${securityContext(row.user_agent, row.ip)}` : copy.body,
+        body: copy.security ? `${copy.body}${securityContext(row.userAgent, row.ip)}` : copy.body,
         createdAt: at,
         actionLabel: copy.url ? (copy.label ?? 'Open') : null,
         actionUrl: copy.url ?? null,
@@ -1297,8 +999,14 @@ async function markOwnRead(pool: Pool, userId: string, prefix: string, rest: str
   }
   if (prefix === 'insight') {
     if (!UUID_RE.test(rest)) throw new NotificationError('That notification could not be found.', 404, 'NOTIFICATION_NOT_FOUND')
-    const r = await pool.query(`UPDATE spend_insights SET is_read = true WHERE id = $1 AND user_id = $2 RETURNING id`, [rest, userId])
-    if (!r.rowCount) throw new NotificationError('That notification could not be found.', 404, 'NOTIFICATION_NOT_FOUND')
+    // spend owns the insight rows
+    let found: boolean
+    try {
+      found = await markInsightRead(userId, rest, FEED_CALL(new Date()))
+    } catch (err) {
+      throw spendUnavailable(err)
+    }
+    if (!found) throw new NotificationError('That notification could not be found.', 404, 'NOTIFICATION_NOT_FOUND')
     return true
   }
   return false
@@ -1320,17 +1028,18 @@ async function assertCurrentItem(pool: Pool, userId: string, id: string): Promis
  * state (un-dismissing in the analyser brings it back here too). Returns false when the
  * column doesn't exist yet (031 not applied) and notification_state has to hold it instead.
  */
-async function dismissInsightRow(pool: Pool, userId: string, insightId: string): Promise<boolean> {
+async function dismissInsightRow(userId: string, insightId: string): Promise<boolean> {
   try {
-    await pool.query(
-      `UPDATE spend_insights SET dismissed_at = COALESCE(dismissed_at, NOW()) WHERE id = $1 AND user_id = $2`,
-      [insightId, userId]
-    )
-    return true
+    return await dismissInsight(userId, insightId, FEED_CALL(new Date()))
   } catch (err) {
-    if (isMissingColumn(err)) return false
-    throw err
+    throw spendUnavailable(err)
   }
+}
+
+/** Spend owns the insight rows; when it is unreachable a read/dismiss of one can't be saved. */
+function spendUnavailable(err: unknown): NotificationError {
+  logger.warn('[Notifications] spend unreachable for an insight update', { error: (err as Error).message })
+  return new NotificationError('That notification can’t be updated right now. Try again shortly.', 503, 'NOTIFICATION_SOURCE_UNAVAILABLE')
 }
 
 export const notificationCenter = {
@@ -1347,13 +1056,21 @@ export const notificationCenter = {
     const feed = await buildFeed(pool, userId)
     await pool.query(`UPDATE user_alerts SET is_read = true, read_at = NOW() WHERE user_id = $1 AND is_read = false`, [userId])
     const insightIds = feed.items.filter(i => !i.read && i.id.startsWith('insight:')).map(i => i.id.slice('insight:'.length))
+    // Spend owns the insight rows. If it is unreachable the rest is still marked read, and those
+    // insights stay unread in the returned feed (they were not saved).
+    let unsaved = new Set<string>()
     if (insightIds.length) {
-      await pool.query(`UPDATE spend_insights SET is_read = true WHERE user_id = $1 AND id = ANY($2::uuid[])`, [userId, insightIds])
+      try {
+        await markInsightsRead(userId, insightIds, FEED_CALL(new Date()))
+      } catch (err) {
+        logger.warn('[Notifications] could not mark insights read', { error: (err as Error).message })
+        unsaved = new Set(insightIds.map(x => `insight:${x}`))
+      }
     }
     const stateKeys = feed.items.filter(i => !i.read && !i.id.startsWith('alert:') && !i.id.startsWith('insight:')).map(i => i.id)
     await upsertState(pool, userId, stateKeys, 'read')
-    const items = feed.items.map(i => ({ ...i, read: true }))
-    return { ...feed, items, unreadCount: 0 }
+    const items = feed.items.map(i => (unsaved.has(i.id) ? i : { ...i, read: true }))
+    return { ...feed, items, unreadCount: unsaved.size }
   },
 
   async dismiss(pool: Pool, userId: string, id: string): Promise<void> {
@@ -1362,7 +1079,7 @@ export const notificationCenter = {
       throw new NotificationError('Activity entries stay in your history and can’t be dismissed.', 400, 'NOTIFICATION_NOT_DISMISSIBLE')
     }
     if (!(await markOwnRead(pool, userId, prefix, rest))) await assertCurrentItem(pool, userId, id)
-    if (prefix === 'insight' && await dismissInsightRow(pool, userId, rest)) return
+    if (prefix === 'insight' && await dismissInsightRow(userId, rest)) return
     await upsertState(pool, userId, [id], 'dismiss')
   },
 

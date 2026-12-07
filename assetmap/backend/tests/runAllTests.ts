@@ -38,6 +38,7 @@ import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
+import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
 import { registerBackgroundWorkerTests } from './services/backgroundWorkers.test';
 import { registerRuntimeCatalogTests } from './runtime/catalog.test';
 import { registerJobLockTests } from './runtime/jobLock.test';
@@ -52,6 +53,7 @@ import { registerIdentityApiTests } from './identity/identityApi.test';
 import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
+import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 async function main() {
   const startTime = Date.now();
 
@@ -71,7 +73,7 @@ async function main() {
   // and settings/preferences through accounts and commerce. Host those three services in this
   // process (never listening) so the service client dispatches to them in-process; the other
   // services stay unreachable, as the service-call tests expect.
-  const internalApp = await buildApiApp({ services: ['identity', 'accounts', 'commerce'], logger: false });
+  const internalApp = await buildApiApp({ services: ['identity', 'accounts', 'commerce', 'legacy', 'spend', 'family'], logger: false });
 
   // Register all suites
   registerTotpServiceTests();
@@ -104,6 +106,7 @@ async function main() {
   registerConsentRenewalTests();
   registerInsuranceCoverTests();
   registerSpendAlertTests();
+  registerSpendAccountsSplitTests();
   registerBackgroundWorkerTests();
   registerRuntimeCatalogTests();
   registerJobLockTests();
@@ -117,6 +120,7 @@ async function main() {
   registerIdentityApiTests();
   registerUserErasureTests();
   registerEntitlementsTests();
+  registerLegacyAssetsApiTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

@@ -1,4 +1,5 @@
 import { Pool } from 'pg'
+import { getNetFlowByMonth } from '../platform/spendClient'
 
 export const netWorthTracker = {
 
@@ -127,19 +128,15 @@ export const netWorthTracker = {
         const current = rows[0];
         const history = [{ ...current }];
         
-        const txns = await pool.query(`
-          SELECT transaction_date as date, amount_paise / 100 as amount, transaction_type as type 
-          FROM classified_transactions 
-          WHERE user_id = $1 AND transaction_date >= NOW() - INTERVAL '${intervals[period]}'
-        `, [userId]);
+        // Classified transactions belong to spend: it returns whole-rupee sums per month and type
+        const flows = await getNetFlowByMonth(userId, period, { as: 'accounts' });
 
         const txnsByMonth: Record<string, number> = {};
-        for (const tx of txns.rows) {
-           const d = new Date(tx.date);
-           const monthStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-           const amt = Number(tx.amount);
-           const change = tx.type === 'CREDIT' ? amt : -amt;
-           txnsByMonth[monthStr] = (txnsByMonth[monthStr] || 0) + change;
+        for (const f of flows) {
+           const amt = Number(f.units);
+           // classified_transactions stores 'credit' / 'debit' in lowercase (check constraint)
+           const change = String(f.type).toLowerCase() === 'credit' ? amt : -amt;
+           txnsByMonth[f.month] = (txnsByMonth[f.month] || 0) + change;
         }
 
         let currentTotal = parseInt(current.total_paise);

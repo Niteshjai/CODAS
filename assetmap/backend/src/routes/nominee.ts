@@ -1,11 +1,11 @@
 import { FastifyPluginAsync } from 'fastify';
 import { verifyAccessToken } from '../middleware/auth';
-import { pool } from '../db/connection';
 import { nomineeOrchestrator, NomineeInput } from '../nominee/nomineeOrchestrator';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { requireFeature } from '../platform/entitlements'
 import { requireStepUp } from '../platform/stepUp';
+import { getNomineeCandidates } from '../platform/accountsClient';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Update Routes — "Fill Once, Update Everywhere"
@@ -32,22 +32,10 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const userId = request.user!.id;
 
-      const result = await pool.query(`
-        SELECT
-          id, asset_class, institution_name,
-          has_nominee, current_value_paise,
-          last_synced_at
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND is_active = true
-        AND (has_nominee = false OR has_nominee IS NULL)
-        AND asset_class IN (
-          'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
-          'EQUITY','NPS','INSURANCE_LIFE',
-          'INSURANCE_HEALTH','EPF','PPF'
-        )
-        ORDER BY current_value_paise DESC NULLS LAST
-      `, [userId]);
+      // Assets belong to accounts; if it is unreachable the list fails (500 below) rather than
+      // showing an empty "nothing to update" page.
+      const rows = await getNomineeCandidates(userId, { as: 'legacy', order: 'value' });
+      const result = { rows };
 
       const accounts   = result.rows.filter(r => r.has_nominee === false);
       const unverified = result.rows.filter(r => r.has_nominee === null);

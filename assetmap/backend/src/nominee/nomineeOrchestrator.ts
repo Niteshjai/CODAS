@@ -11,6 +11,7 @@ import { dematHandler } from './handlers/dematHandler';
 import { nomineeNotifier } from './notifications/nomineeNotifier';
 import { snapshotFromCanonical } from './nomineeSnapshot';
 import { getUserContact, getUserIdentifiers } from '../platform/identityClient';
+import { getNomineeCandidates } from '../platform/accountsClient';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Orchestrator — "Fill Once, Update Everywhere"
@@ -219,37 +220,18 @@ export const nomineeOrchestrator = {
     formCount:   number;
     manualCount: number;
   }> {
-    let query = `
-      SELECT
-        id, asset_class, institution_name,
-        account_ref_enc, folio_number_enc,
-        has_nominee, nominee_name_enc
-      FROM canonical_assets
-      WHERE user_id = $1
-      AND is_active = true
-      AND asset_class IN (
-        'BANK_ACCOUNT','FIXED_DEPOSIT',
-        'MUTUAL_FUND','EQUITY',
-        'NPS','INSURANCE_LIFE',
-        'INSURANCE_HEALTH','EPF','PPF'
-      )
-    `;
-    const params: any[] = [userId];
-
     // has_nominee FALSE = the source says there is no nominee; NULL = it couldn't be checked.
     // "Update all" (no assetIds) covers only the confirmed-missing accounts, matching the
     // GET /nominee/missing list. Unverified (NULL) accounts are included only when the user
-    // picks them explicitly by id.
-    if (assetIds && assetIds.length > 0) {
-      query += ` AND (has_nominee = false OR has_nominee IS NULL) AND id = ANY($2)`;
-      params.push(assetIds);
-    } else {
-      query += ` AND has_nominee = false`;
-    }
-
-    query += ` ORDER BY asset_class, institution_name`;
-
-    const accounts = await pool.query(query, params);
+    // picks them explicitly by id. Assets belong to accounts: read them through its internal API
+    // (encrypted references come back as stored; a failure fails the batch, nothing is created).
+    const hasIds = !!(assetIds && assetIds.length > 0);
+    const candidates = await getNomineeCandidates(userId, {
+      as: 'legacy', assetIds: hasIds ? assetIds : undefined, encrypted: true, order: 'class',
+    });
+    const accounts = {
+      rows: hasIds ? candidates : candidates.filter(c => c.has_nominee === false),
+    };
 
     if (!accounts.rows.length) {
       throw new Error('No accounts found missing nominees.');

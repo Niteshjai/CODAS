@@ -92,9 +92,29 @@ export const API_ROUTE_MODULES: Record<string, RouteModule[]> = {
  * httpApp registers them for the services the process serves, next to the health route.
  */
 export const INTERNAL_ROUTE_MODULES: Record<string, Array<(app: FastifyInstance) => Promise<void>>> = {
-  identity: [async (app) => (await import('../identity/internalRoutes')).registerIdentityInternalRoutes(app)],
-  accounts: [async (app) => (await import('../accounts/internalRoutes')).registerAccountsInternalRoutes(app)],
-  commerce: [async (app) => (await import('../commerce/internalRoutes')).registerCommerceInternalRoutes(app)],
+  identity: [
+    async (app) => (await import('../identity/internalRoutes')).registerIdentityInternalRoutes(app),
+    async (app) => (await import('../identity/feedRoutes')).registerIdentityFeedRoutes(app),
+  ],
+  accounts: [
+    async (app) => (await import('../accounts/internalRoutes')).registerAccountsInternalRoutes(app),
+    async (app) => (await import('../accounts/alertRoutes')).registerAccountsAlertRoutes(app),
+    async (app) => (await import('../accounts/aaTransactionRoutes')).registerAccountsAaTransactionRoutes(app),
+  ],
+  commerce: [
+    async (app) => (await import('../commerce/internalRoutes')).registerCommerceInternalRoutes(app),
+    async (app) => (await import('../commerce/feedRoutes')).registerCommerceFeedRoutes(app),
+  ],
+  spend: [
+    async (app) => (await import('../spend/internalRoutes')).registerSpendInternalRoutes(app),
+    async (app) => (await import('../spend/feedRoutes')).registerSpendFeedRoutes(app),
+  ],
+  family: [async (app) => (await import('../family/feedRoutes')).registerFamilyFeedRoutes(app)],
+  legacy: [
+    async (app) => (await import('../legacy/internalRoutes')).registerLegacyInternalRoutes(app),
+    async (app) => (await import('../legacy/agentRoutes')).registerLegacyAgentRoutes(app),
+    async (app) => (await import('../legacy/feedRoutes')).registerLegacyFeedRoutes(app),
+  ],
 }
 
 /** MOCK_MODE startup: makes sure the fixed mock user exists (identity owns the users table). */
