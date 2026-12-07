@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { pool } from '../db/connection'
 import { registerInternalRoutes } from '../platform/internalRoutes'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
+import { PARTNER_DATA_CALLERS } from '../platform/partnerCallers'
 import { evaluateStepUp } from '../auth/twoFactorMiddleware'
 
 /** Services allowed to read PAN and the Aadhaar hash: legacy uses them for nominee-change forms and wills. */
@@ -21,6 +22,7 @@ const StepUpBody = z.object({
   deviceToken: z.string().min(1).max(512).optional(),
   twoFactorVerified: z.boolean().optional(),
 })
+const ExistsBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) })
 const EventsQuery = z.object({ events: z.string().min(1).max(1000) })
 
 const CONTACT_COLUMNS = 'id, name_encrypted, mobile_encrypted, email_encrypted, fcm_token, subscription_tier'
@@ -69,6 +71,30 @@ export async function registerIdentityInternalRoutes(app: FastifyInstance): Prom
       const r = await pool.query('SELECT pan_encrypted, aadhaar_hash FROM users WHERE id = $1', [p.data.id])
       if (!r.rows[0]) return notFound(reply)
       return successResponse({ panEnc: r.rows[0].pan_encrypted ?? null, aadhaarHash: r.rows[0].aadhaar_hash ?? null })
+    })
+
+    // Whether a PAN and an Aadhaar hash are on file (booleans only, nothing encrypted leaves), for
+    // the B2B gateway's law-firm report. Unknown users answer false/false, as the old query did.
+    scope.get('/users/:id/identifier-presence', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return badRequest(reply)
+      if (!PARTNER_DATA_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read user identifiers'))
+      }
+      const r = await pool.query('SELECT aadhaar_hash IS NOT NULL AS has_aadhaar, pan_encrypted IS NOT NULL AS has_pan FROM users WHERE id = $1', [p.data.id])
+      return successResponse({ hasAadhaar: r.rows[0]?.has_aadhaar ?? false, hasPan: r.rows[0]?.has_pan ?? false })
+    })
+
+    // Which of these ids are users (not deleted). The gateway sweeps its own consent rows of
+    // erased users with it. Ids only, no user data.
+    scope.post('/users/exists', async (request, reply) => {
+      const b = ExistsBody.safeParse(request.body)
+      if (!b.success) return badRequest(reply)
+      if (!PARTNER_DATA_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not look up users'))
+      }
+      const r = await pool.query('SELECT id FROM users WHERE id = ANY($1::uuid[])', [[...new Set(b.data.ids)]])
+      return successResponse({ existing: r.rows.map((row: any) => row.id as string) })
     })
 
     // Two-factor status and recent events: what the notification feed shows

@@ -35,7 +35,10 @@ npm run start:console   # /console                                 CONSOLE_PORT 
 npm run start:worker    # job queue, webhooks, deletions; health   WORKER_HEALTH_PORT (3003)
 ```
 
-Only `api` needs `JWT_SECRET` (legacy routes). Without a `worker` (or the all-in-one process),
+Only `api` needs `JWT_SECRET` (legacy routes). The legacy `/b2b/v1` transforms read consumer data
+only through the backend's internal API (`src/internal/backendClient.ts`), so `api` and `all` also need
+`INTERNAL_SERVICE_SECRET` and `BACKEND_INTERNAL_URL` (or `SERVICE_URL_<NAME>`); `worker` needs them for the
+orphan-consent sweep. They never read the backend's tables. Without a `worker` (or the all-in-one process),
 assessments, estate reports, webhook deliveries and deletions are not processed.
 
 The admin console pages live in `assetmap/frontend` under `/console` (`npm run test:e2e` there runs

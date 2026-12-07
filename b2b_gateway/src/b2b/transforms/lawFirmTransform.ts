@@ -1,4 +1,4 @@
-import { Pool }   from 'pg'
+import type { PartnerDataSource } from '../../internal/backendClient.js'
 import { z }      from 'zod'
 
 export const LawFirmResponseSchema = z.object({
@@ -86,39 +86,15 @@ export const LawFirmResponseSchema = z.object({
 export type LawFirmResponse = z.infer<typeof LawFirmResponseSchema>
 
 export async function transformForLawFirm(
-  pool:       Pool,
+  data:       PartnerDataSource,
   userId:     string,
   requestId:  string
 ): Promise<LawFirmResponse> {
 
-  const assets = await pool.query(`
-    SELECT
-      asset_class, institution_name, asset_name,
-      asset_subtype, current_value_paise,
-      has_nominee,
-      title_status, ownership_type,
-      opened_date, maturity_date,
-      last_transaction_date,
-      is_active, is_dormant,
-      document_available,
-      ai_anomaly_flag, ai_anomaly_reason,
-      ai_risk_level, ai_summary,
-      last_synced_at
-    FROM accounts.canonical_assets
-    WHERE user_id = $1 AND is_active = true
-    ORDER BY current_value_paise DESC
-  `, [userId])
-
-  const rows = assets.rows
+  const rows = await data.assets(userId, 'estate')
 
   // Identity documents: report only what the user actually verified, never assume
-  const identity = await pool.query(`
-    SELECT aadhaar_hash IS NOT NULL AS has_aadhaar,
-           pan_encrypted IS NOT NULL AS has_pan
-    FROM identity.users WHERE id = $1
-  `, [userId])
-  const hasAadhaar = identity.rows[0]?.has_aadhaar ?? false
-  const hasPan     = identity.rows[0]?.has_pan ?? false
+  const { hasAadhaar, hasPan } = await data.identifierPresence(userId)
 
   const approxRange = (paise: number): string => {
     const v = paise / 100

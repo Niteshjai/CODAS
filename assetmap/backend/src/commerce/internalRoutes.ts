@@ -7,9 +7,11 @@ import { pool } from '../db/connection'
 import { registerInternalRoutes } from '../platform/internalRoutes'
 import { planEnforcer } from '../plans/planEnforcer'
 import { FEATURE_LABELS, type FeatureKey } from '../plans/planConfig'
+import { PARTNER_DATA_CALLERS } from '../platform/partnerCallers'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 
 const IdParam = z.object({ id: z.string().uuid() })
+const ScorecardParam = z.object({ id: z.string().uuid(), scorecardId: z.string().uuid() })
 const PlanQuery = z.object({ features: z.string().max(500).optional() })
 const FeatureParam = z.object({ id: z.string().uuid(), feature: z.string() })
 const LimitQuery = z.object({ limitField: z.string().max(60).optional() })
@@ -100,6 +102,18 @@ export async function registerCommerceInternalRoutes(app: FastifyInstance): Prom
         if (!/^Invalid limit field/.test((err as Error).message)) throw err
         return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid limit field'))
       }
+    })
+
+    // One loan scorecard of the user, as stored (SELECT *), for the B2B gateway's legacy NBFC
+    // transform (caller `gateway` only). row is null when the user has no such scorecard.
+    scope.get('/users/:id/loan-scorecards/:scorecardId', async (request, reply) => {
+      if (!PARTNER_DATA_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read partner data'))
+      }
+      const p = ScorecardParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      const r = await pool.query('SELECT * FROM loan_scorecards WHERE id = $1 AND user_id = $2', [p.data.scorecardId, p.data.id])
+      return successResponse({ row: r.rows[0] ?? null })
     })
 
     // Development login only: gives the seeded user an active Pro subscription so plan gates can

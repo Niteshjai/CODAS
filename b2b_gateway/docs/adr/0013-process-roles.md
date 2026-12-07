@@ -69,3 +69,7 @@ and worker, which carry little concurrent load, and count every replica.
 - Not isolated: all roles share Postgres and Redis, so a database or Redis outage still affects
   every role. This is process isolation, not infrastructure isolation.
 - The legacy `/b2b/v1` routes stay on the `api` role until they are retired.
+- The `worker` role (and `all`) also runs the account-erasure consumer and the orphan-consent sweep
+  (`src/workers/userErasure.ts`, `orphanConsents.ts`): they delete the gateway-owned
+  `b2b_user_consents` rows of erased users. The sweep needs the backend internal API
+  (`INTERNAL_SERVICE_SECRET`, `BACKEND_INTERNAL_URL`); without it the sweep logs once and skips.

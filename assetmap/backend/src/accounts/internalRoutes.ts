@@ -16,6 +16,11 @@ import {
   listNomineeCandidates, getNomineeStates, getDigilockerUriEnc, addAncestralLandAsset,
 } from './legacyAssetApi'
 import { enqueueAgentRun } from '../agent/agentRuns'
+import { PARTNER_DATA_CALLERS } from '../platform/partnerCallers'
+import {
+  PARTNER_ASSET_VIEWS, partnerAssets, partnerNetworthHistory, partnerInsuranceGap, partnerInsurancePolicies,
+  partnerSalaryCredits, type PartnerAssetView,
+} from './partnerData'
 
 /** Services allowed to read encrypted asset columns (account/folio references, nominee names, DigiLocker URIs) */
 export const ENCRYPTED_ASSET_CALLERS: readonly string[] = ['legacy']
@@ -43,6 +48,7 @@ const AgentRunBody = z.object({
   triggerType: z.enum(['consent_granted', 'data_updated', 'user_refresh']),
   metadata: z.record(z.string(), z.union([z.string().max(200), z.number(), z.boolean()])).default({}),
 })
+const PartnerAssetsQuery = z.object({ view: z.enum(PARTNER_ASSET_VIEWS as [PartnerAssetView, ...PartnerAssetView[]]) })
 const DaysQuery = (def: number) => z.object({ days: z.coerce.number().int().min(1).max(3650).default(def) })
 const PrefsBody = z.object({
   changes: z.object(Object.fromEntries(Object.keys(NOTIFICATION_COLUMNS).map(k => [k, z.boolean().optional()]))),
@@ -170,6 +176,50 @@ export async function registerAccountsInternalRoutes(app: FastifyInstance): Prom
       const p = IdParam.safeParse(request.params)
       if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
       return successResponse(await summariseTransactions(pool, p.data.id))
+    })
+
+    // Partner-facing read models for the B2B gateway's legacy transforms (caller `gateway` only):
+    // same columns, filters and ordering the gateway used to query itself. See partnerData.ts.
+    const partnerGuard = (request: any, reply: any): boolean => {
+      if (PARTNER_DATA_CALLERS.includes(request.serviceCaller?.from ?? '')) return true
+      reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read partner data'))
+      return false
+    }
+
+    scope.get('/users/:id/partner/assets', async (request, reply) => {
+      if (!partnerGuard(request, reply)) return
+      const p = IdParam.safeParse(request.params)
+      const q = PartnerAssetsQuery.safeParse(request.query)
+      if (!p.success || !q.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      return successResponse({ rows: await partnerAssets(pool, p.data.id, q.data.view) })
+    })
+
+    scope.get('/users/:id/partner/networth-history', async (request, reply) => {
+      if (!partnerGuard(request, reply)) return
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      return successResponse({ rows: await partnerNetworthHistory(pool, p.data.id) })
+    })
+
+    scope.get('/users/:id/partner/insurance-gap', async (request, reply) => {
+      if (!partnerGuard(request, reply)) return
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      return successResponse({ row: await partnerInsuranceGap(pool, p.data.id) })
+    })
+
+    scope.get('/users/:id/partner/insurance-policies', async (request, reply) => {
+      if (!partnerGuard(request, reply)) return
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      return successResponse({ rows: await partnerInsurancePolicies(pool, p.data.id) })
+    })
+
+    scope.get('/users/:id/partner/salary-credits', async (request, reply) => {
+      if (!partnerGuard(request, reply)) return
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      return successResponse({ row: await partnerSalaryCredits(pool, p.data.id) })
     })
   })
 }

@@ -1,4 +1,4 @@
-import { Pool } from 'pg'
+import type { PartnerDataSource, Row } from '../../internal/backendClient.js'
 import { z }    from 'zod'
 
 export const HRPayrollResponseSchema = z.object({
@@ -40,52 +40,26 @@ export const HRPayrollResponseSchema = z.object({
 export type HRPayrollResponse = z.infer<typeof HRPayrollResponseSchema>
 
 export async function transformForHRPayroll(
-  pool:      Pool,
+  data:      PartnerDataSource,
   userId:    string,
   requestId: string
 ): Promise<HRPayrollResponse> {
 
-  // AA transactions live in the backend's `transactions` table (migrations 020 + 033):
-  // date TIMESTAMPTZ, narration, type 'CREDIT'/'DEBIT' (older rows may say CR/DR), and
-  // amount DECIMAL in rupees. Salary is summed in integer paise like every other figure here.
-  const [txResult, assetsResult] = await Promise.all([
-    pool.query(`
-      SELECT
-        COUNT(*)            AS months,
-        AVG(monthly_total)  AS avg_salary,
-        MAX(last_credit)    AS last_credit
-      FROM (
-        SELECT
-          DATE_TRUNC('month', t.date)               AS month_date,
-          MAX(t.date)                               AS last_credit,
-          SUM(ROUND(ABS(t.amount) * 100))::BIGINT   AS monthly_total
-        FROM accounts.transactions t
-        WHERE t.user_id = $1
-        AND UPPER(t.type) IN ('CREDIT', 'CR')
-        AND COALESCE(t.narration, '') ILIKE ANY(
-          ARRAY['%salary%','%sal%','%payroll%','%neft%']
-        )
-        AND t.date >= NOW() - INTERVAL '12 months'
-        GROUP BY DATE_TRUNC('month', t.date)
-      ) monthly
-    `, [userId]),
-
-    pool.query(`
-      SELECT asset_class, current_value_paise
-      FROM accounts.canonical_assets
-      WHERE user_id = $1 AND is_active = true
-    `, [userId])
+  // The backend's accounts service owns the AA `transactions` and `canonical_assets` tables and
+  // serves them through its internal API: the salary-credit aggregate (credits whose narration
+  // looks like salary in the last 12 months, per-month sums in integer paise; date, narration,
+  // CREDIT/CR types and rupee amounts are handled there) and the active assets.
+  const [txRow, assets] = await Promise.all([
+    data.salaryCredits(userId),
+    data.assets(userId, 'payroll'),
   ])
-
-  const txRow    = txResult.rows[0]
-  const assets   = assetsResult.rows
 
   const avgSalary    = parseFloat(txRow.avg_salary) || 0
   const monthsHistory= parseInt(txRow.months) || 0
   const hasSalary    = avgSalary > 0
   const lastCredit   = txRow.last_credit ? new Date(txRow.last_credit).toISOString() : undefined
 
-  const valueOf = (a: { current_value_paise: string | null }) =>
+  const valueOf = (a: Row) =>
     parseInt(a.current_value_paise ?? '0', 10) || 0
   const sumClass = (cls: string) =>
     assets.filter(a => a.asset_class === cls).reduce((s, a) => s + valueOf(a), 0)

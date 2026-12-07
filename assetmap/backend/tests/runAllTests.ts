@@ -15,6 +15,7 @@ import { registerSessionStoreTests } from './services/sessionStore.test';
 import { registerAuditLoggerTests } from './services/auditLogger.test';
 import { registerLoanEligibilityTests } from './services/loanEligibility.test';
 import { registerLoanScoringInputsTests } from './services/loanScoringInputs.test';
+import { registerPartnerInternalApiTests } from './services/partnerInternalApi.test';
 import { registerEncryptionAndValidatorsTests } from './utils/encryptionAndValidators.test';
 import { registerNetWorthTrackerTests } from './services/netWorthTracker.test';
 import { registerInsuranceGapFinderTests } from './services/insuranceGapFinder.test';
@@ -126,6 +127,7 @@ async function main() {
   registerUserErasureTests();
   registerEntitlementsTests();
   registerLegacyAssetsApiTests();
+  registerPartnerInternalApiTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();

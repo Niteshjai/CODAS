@@ -301,13 +301,14 @@ export function registerServiceRolesTests() {
       expect(wrong.join('\n')).toBe('');
     });
 
-    it('b2b_user_consents: only identity may delete (the erasure saga, until M8), nobody may read or write it', async () => {
+    it('b2b_user_consents (gateway-owned): no service role may read, write or delete it (migration 060 removed the identity erasure exception)', async () => {
       if (!consentsTable) return;
       for (const s of SERVICES) {
         const c = logins[s].client;
         const del = await rolledBack(s, (cl) => codeInTx(cl, `DELETE FROM public.b2b_user_consents WHERE user_id = $1`, [userId]));
-        expect(del).toBe(s === 'identity' ? 'ok' : '42501');
+        expect(del).toBe('42501');
         expect(await code(c, `SELECT * FROM public.b2b_user_consents LIMIT 1`)).toBe('42501');
+        expect(await code(c, `SELECT user_id FROM public.b2b_user_consents LIMIT 1`)).toBe('42501');
         expect(await code(c, `UPDATE public.b2b_user_consents SET user_id = user_id WHERE false`)).toBe('42501');
         expect(await code(c, `INSERT INTO public.b2b_user_consents (user_id) SELECT $1 WHERE false`, [userId])).toBe('42501');
       }

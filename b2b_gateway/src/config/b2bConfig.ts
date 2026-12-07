@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { internalApiEnvShape } from '../internal/config.js'
 
 // Institution-platform settings. Read lazily (first use) so tests and CLIs can set the
 // environment first. Secrets come only from the environment / secrets manager.
@@ -26,6 +27,10 @@ import { z } from 'zod'
 //                       sent) | smtp | none. MAIL_FROM_ADDRESS is AssetMap's verified sender
 //                       address; an org's sender name changes only the display name
 // SMTP_HOST / SMTP_PORT / SMTP_USER / SMTP_PASS / SMTP_SECURE   for MAIL_TRANSPORT=smtp
+// INTERNAL_SERVICE_SECRET / BACKEND_INTERNAL_URL / SERVICE_URL_<NAME>   the backend's internal API
+//                       (see internal/config.ts); optional at startup
+// CONSENT_ORPHAN_SWEEP_MINUTES  worker role: how often legacy consents of erased users are swept
+//                       (default 360; also runs at startup)
 // LOG_LEVEL             info (default: two lines per request), or warn/error to log problems only
 
 const hex32 = /^[0-9a-fA-F]{64}$/
@@ -57,6 +62,8 @@ const schema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).default('false'),
+  CONSENT_ORPHAN_SWEEP_MINUTES: z.coerce.number().int().min(1).max(10080).default(360),
+  ...internalApiEnvShape,
 }).superRefine((env, ctx) => {
   if (env.B2B_KEY_PROVIDER === 'local' && !env.B2B_DATA_KEYS) {
     ctx.addIssue({ code: 'custom', path: ['B2B_DATA_KEYS'], message: 'required with B2B_KEY_PROVIDER=local' })
@@ -91,6 +98,8 @@ export interface B2BConfig {
   hashKey: Buffer
   llm: { enabled: boolean; apiKey: string | null; model: string; timeoutMs: number }
   jobs: { concurrency: number; perOrgLimit: number }
+  /** How often the worker role deletes legacy consents of users that no longer exist */
+  orphanSweepMinutes: number
   console: { baseUrl: string; origins: string[]; cookieSecure: boolean }
   mail: { transport: 'log' | 'smtp' | 'none'; fromAddress: string; smtp: { host: string; port: number; user: string | null; pass: string | null; secure: boolean } | null }
 }
@@ -130,6 +139,7 @@ export function b2bConfig(): B2BConfig {
     hashKey: Buffer.from(env.B2B_HASH_KEY, 'hex'),
     llm: { enabled: env.B2B_LLM_ENABLED === 'true' && !!env.B2B_ANTHROPIC_API_KEY, apiKey: env.B2B_ANTHROPIC_API_KEY ?? null, model: env.B2B_LLM_MODEL, timeoutMs: env.B2B_LLM_TIMEOUT_MS },
     jobs: { concurrency: env.B2B_JOB_CONCURRENCY, perOrgLimit: env.B2B_JOB_PER_ORG_LIMIT },
+    orphanSweepMinutes: env.CONSENT_ORPHAN_SWEEP_MINUTES,
     console: {
       baseUrl: env.CONSOLE_BASE_URL.replace(/\/+$/, ''),
       origins: env.CONSOLE_ORIGINS.split(',').map(s => s.trim()).filter(Boolean),

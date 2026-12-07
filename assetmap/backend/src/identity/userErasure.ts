@@ -116,8 +116,9 @@ export async function requestUserErasure(userId: string, meta: ErasureRequestMet
 
 // ─── identity's own rows ──────────────────────────────────────────────────────
 
-// b2b_user_consents belongs to the B2B gateway (no FK to users). It stays here as a documented
-// ownership-baseline entry until phase M8 gives the gateway its own erasure consumer.
+// The B2B gateway's b2b_user_consents rows (no FK to users) are not deleted here: the gateway
+// consumes identity.user_erasure_requested itself (b2b_gateway/src/workers/userErasure.ts) and
+// sweeps rows of users that no longer exist through /internal/identity/users/exists.
 const IDENTITY_STEPS = [
   'DELETE FROM sessions WHERE user_id = $1',
   'DELETE FROM refresh_tokens WHERE user_id = $1',
@@ -126,7 +127,6 @@ const IDENTITY_STEPS = [
   'DELETE FROM two_factor_audit_log WHERE user_id = $1',
   'DELETE FROM trusted_devices WHERE user_id = $1',
   'DELETE FROM user_two_factor WHERE user_id = $1',
-  'DELETE FROM b2b_user_consents WHERE user_id = $1',
   'DELETE FROM users WHERE id = $1',
 ]
 

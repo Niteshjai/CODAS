@@ -14,6 +14,10 @@ import { registerTenancyChecks } from './health/tenancyChecks.js'
 import { healthRoutes } from './health/routes.js'
 import { b2bConfig } from './config/b2bConfig.js'
 import './workers/processors.js'
+import { startUserErasureConsumer } from './workers/userErasure.js'
+import { startOrphanConsentSweep } from './workers/orphanConsents.js'
+import { backendClient } from './internal/backendClient.js'
+import { internalApiConfigured } from './internal/config.js'
 import { resolveRole, rolePort, ROLE_TABLE, runShutdown } from './runtime/roles.js'
 
 // GATEWAY_ROLE (or --role=<name>) selects what this process runs: all | api | console | worker.
@@ -76,6 +80,23 @@ const log = {
 const deletionWorker = spec.workers ? await startDeletionWorker(log) : undefined
 // Lending assessments, estate reports and webhook deliveries, claimed fairly across organisations
 const packWorker = spec.workers ? startPackWorker(log) : undefined
+// Account erasure: the backend's identity service publishes an event when a user is deleted, and
+// the gateway deletes its own legacy consent rows. The sweep catches whatever the event missed
+// (gateway down or not yet deployed when it was published, stream trimmed).
+const userErasure = spec.workers
+  ? await startUserErasureConsumer({ redis, pool, log }).catch((err) => {
+      log.error({ error: String(err?.message ?? err).slice(0, 200) }, 'user-erasure consumer failed to start')
+      return undefined
+    })
+  : undefined
+const orphanSweep = spec.workers
+  ? startOrphanConsentSweep({
+      pool, log,
+      existingUsers: ids => backendClient().existingUsers(ids),
+      configured: () => internalApiConfigured(),
+      intervalMs: b2bConfig().orphanSweepMinutes * 60_000,
+    })
+  : undefined
 app.log.info(`role=${role} port=${port} workers=${spec.workers ? 'on' : 'off'}`)
 
 // Graceful shutdown: /health turns 503 first, then stop taking requests, let in-flight jobs
@@ -92,6 +113,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
       app,
       packWorker,
       deletionWorker,
+      orphanSweep,
+      userErasure,
       closeDeletionQueue,
       closeB2BPools,
       endPool: () => pool.end(),

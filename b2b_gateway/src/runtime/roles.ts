@@ -10,7 +10,7 @@ export interface RoleSpec {
   routes: readonly RouteGroup[]
   /** Serve the public /status page from this role */
   statusPage: boolean
-  /** Start the BullMQ deletion worker and the Postgres pack/webhook worker */
+  /** Start the BullMQ deletion worker, the Postgres pack/webhook worker, the account-erasure consumer and the orphan-consent sweep */
   workers: boolean
   /** Whether this role needs JWT_SECRET (only the legacy routes sign tokens) */
   needsJwtSecret: boolean
@@ -51,6 +51,8 @@ export interface ShutdownSteps {
   app?: { close: () => Promise<unknown> }
   packWorker?: { close: () => Promise<void> }
   deletionWorker?: { close: () => Promise<void> }
+  userErasure?: { close: () => Promise<void> }
+  orphanSweep?: { close: () => Promise<void> }
   closeDeletionQueue?: () => Promise<void>
   closeB2BPools?: () => Promise<void>
   endPool?: () => Promise<void>
@@ -72,6 +74,8 @@ export async function runShutdown(s: ShutdownSteps): Promise<string[]> {
   await step('app', s.app && (() => s.app!.close()))
   await step('packWorker', s.packWorker && (() => s.packWorker!.close()))
   await step('deletionWorker', s.deletionWorker && (() => s.deletionWorker!.close()))
+  await step('orphanSweep', s.orphanSweep && (() => s.orphanSweep!.close()))
+  await step('userErasure', s.userErasure && (() => s.userErasure!.close()))
   await step('deletionQueue', s.closeDeletionQueue)
   await step('b2bPools', s.closeB2BPools)
   await step('pool', s.endPool)

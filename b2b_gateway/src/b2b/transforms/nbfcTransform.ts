@@ -1,4 +1,4 @@
-import { Pool } from 'pg'
+import type { PartnerDataSource } from '../../internal/backendClient.js'
 import { z }    from 'zod'
 
 export const NBFCResponseSchema = z.object({
@@ -70,20 +70,15 @@ export const NBFCResponseSchema = z.object({
 export type NBFCResponse = z.infer<typeof NBFCResponseSchema>
 
 export async function transformForNBFC(
-  pool:          Pool,
+  data:          PartnerDataSource,
   userId:        string,
   scorecardId:   string,
   requestId:     string
 ): Promise<NBFCResponse> {
 
-  const result = await pool.query(`
-    SELECT * FROM commerce.loan_scorecards
-    WHERE id = $1 AND user_id = $2
-  `, [scorecardId, userId])
+  const sc = await data.loanScorecard(userId, scorecardId)
 
-  if (!result.rows[0]) throw Object.assign(new Error('Scorecard not found'), { statusCode: 404 })
-
-  const sc = result.rows[0]
+  if (!sc) throw Object.assign(new Error('Scorecard not found'), { statusCode: 404 })
 
   const band = (score: number): string =>
     score >= 80 ? 'excellent' :

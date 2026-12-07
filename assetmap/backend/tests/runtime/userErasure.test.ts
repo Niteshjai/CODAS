@@ -333,10 +333,19 @@ export function registerUserErasureTests() {
       const a = await makeUser();
       const b = await makeUser();
       const bus = await startBus();
+      // The gateway owns public.b2b_user_consents: identity no longer deletes it (the gateway
+      // consumes identity.user_erasure_requested itself, and sweeps rows of users that are gone)
+      const consentsTable = !!(await pool.query(`SELECT to_regclass('public.b2b_user_consents') AS t`)).rows[0].t;
+      if (consentsTable) await pool.query('INSERT INTO public.b2b_user_consents (user_id) VALUES ($1)', [a.userId]);
       try {
         expect((await remainingRows(a.userId)).length > 5).toBe(true);
         expect(await requestUserErasure(a.userId)).toBe('started');
         expect(await waitFor(completed(a.userId))).toBe(true);
+        if (consentsTable) {
+          expect((await pool.query('SELECT 1 FROM public.b2b_user_consents WHERE user_id = $1', [a.userId])).rowCount).toBe(1);
+        }
+        // the trigger the gateway consumes was published
+        expect((await pool.query("SELECT 1 FROM identity.outbox_events WHERE aggregate_id = $1 AND event_type = 'identity.user_erasure_requested'", [a.userId])).rowCount! > 0).toBe(true);
 
         expect(await remainingRows(a.userId)).toEqual([]);
         expect((await pool.query('SELECT 1 FROM identity.users WHERE id = $1', [a.userId])).rowCount).toBe(0);
@@ -361,6 +370,7 @@ export function registerUserErasureTests() {
         expect(await documentStore.get(b.docKey)).toEqual(Buffer.from('secret'));
       } finally {
         await bus.stop();
+        if (consentsTable) await pool.query('DELETE FROM public.b2b_user_consents WHERE user_id = $1', [a.userId]);
         await purge([a.userId, b.userId]);
         await dropStreamEntries([a.userId, b.userId]);
         setDocumentDriverForTests(null);

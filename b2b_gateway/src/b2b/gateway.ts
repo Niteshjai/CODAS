@@ -7,6 +7,7 @@ import { transformForWealthManager }     from './transforms/wealthManagerTransfo
 import { transformForNBFC }              from './transforms/nbfcTransform.js'
 import { transformForInsurance }         from './transforms/insuranceTransform.js'
 import { transformForHRPayroll }         from './transforms/hrPayrollTransform.js'
+import { backendClient }                 from '../internal/backendClient.js'
 import { auditLogger }                   from '../services/auditLogger.js'
 
 export async function b2bMiddleware(
@@ -129,13 +130,13 @@ export async function handleB2BRequest(
   try {
     switch (client.business_type) {
       case 'law_firm':
-        responseData   = await transformForLawFirm(pool, userId, requestId)
+        responseData   = await transformForLawFirm(backendClient(), userId, requestId)
         fieldsReturned = ['estateValue','bankAccounts','landAndProperty',
                           'investments','insurancePolicies','riskFlags']
         break
 
       case 'wealth_manager':
-        responseData   = await transformForWealthManager(pool, userId, requestId)
+        responseData   = await transformForWealthManager(backendClient(), userId, requestId)
         fieldsReturned = ['netWorth','assetAllocation','holdings',
                           'portfolioHealth','netWorthHistory']
         break
@@ -148,19 +149,19 @@ export async function handleB2BRequest(
             error: { code:'MISSING_PARAM', message:'scorecardId is required for NBFC endpoints' }
           })
         }
-        responseData   = await transformForNBFC(pool, userId, scorecardId, requestId)
+        responseData   = await transformForNBFC(backendClient(), userId, scorecardId, requestId)
         fieldsReturned = ['creditProfile','income','assets',
                           'liabilities','dimensionScores']
         break
 
       case 'insurance_company':
-        responseData   = await transformForInsurance(pool, userId, requestId)
+        responseData   = await transformForInsurance(backendClient(), userId, requestId)
         fieldsReturned = ['coverageProfile','gapAnalysis',
                           'underwritingProfile','recommendations']
         break
 
       case 'hr_payroll':
-        responseData   = await transformForHRPayroll(pool, userId, requestId)
+        responseData   = await transformForHRPayroll(backendClient(), userId, requestId)
         fieldsReturned = ['employmentProfile','employerBenefits','financialHealth']
         break
 
