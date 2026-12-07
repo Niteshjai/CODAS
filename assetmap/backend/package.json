@@ -38,6 +38,7 @@
     "@fastify/multipart": "^10.0.0",
     "@fastify/rate-limit": "^11.0.0",
     "@fastify/reply-from": "^12.9.2",
+    "@google-cloud/storage": "^7.22.0",
     "@xmldom/xmldom": "^0.9.10",
     "argon2": "^0.44.0",
     "axios": "^1.18.1",

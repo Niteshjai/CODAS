@@ -1,0 +1,312 @@
+name: Deploy to Google Cloud
+
+# Builds the three images, migrates Cloud SQL, then rolls Cloud Run (backend service, agent worker
+# pool, frontend service). The infrastructure itself is created once by deploy/gcp/setup.sh; this
+# workflow only changes images, so Cloud Run settings and secrets stay as setup.sh/push-secrets.sh
+# left them. Login is keyless (Workload Identity Federation), so there are no Google keys in GitHub.
+#
+# Repository variables (printed by setup.sh): GCP_PROJECT_ID, GCP_REGION, GCP_WIF_PROVIDER,
+# GCP_DEPLOYER_SA, GCP_SQL_INSTANCE, APP_DOMAIN, API_DOMAIN; optional VITE_RAZORPAY_KEY_ID,
+# VITE_MAP_TILE_URL, VITE_MAP_TILE_ATTRIBUTION, VITE_SUPPORT_EMAIL.
+#
+# Roll back: re-run this workflow for an older commit, or
+#   gcloud run services update-traffic assetmap-api --region REGION --to-revisions=REVISION=100
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+# Never run two deploys at once; a newer push waits for the running one to finish
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  REGION: ${{ vars.GCP_REGION }}
+  REGISTRY: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/assetmap
+  # Same names as deploy/gcp/names.sh
+  RUN_API: assetmap-api
+  RUN_WEB: assetmap-web
+  RUN_AGENT: assetmap-agent
+
+jobs:
+  # Gate: nothing deploys unless the code compiles, builds and lints
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          assetmap/backend/package-lock.json
+          assetmap/frontend/package-lock.json
+          assetmap/agent-worker/package-lock.json
+
+    - name: Backend — install, typecheck, build
+      working-directory: assetmap/backend
+      run: |
+        npm ci
+        npm run typecheck
+        npm run build
+
+    - name: Frontend — install, lint, build
+      working-directory: assetmap/frontend
+      run: |
+        npm ci
+        npm run lint
+        npm run build
+
+    - name: Agent worker — install, typecheck, build
+      working-directory: assetmap/agent-worker
+      run: |
+        npm ci
+        npm run typecheck
+        npm run build
+
+    - name: Deployment configuration
+      env:
+        PROJECT: ${{ vars.GCP_PROJECT_ID }}
+        WIF: ${{ vars.GCP_WIF_PROVIDER }}
+        SA: ${{ vars.GCP_DEPLOYER_SA }}
+        SQL: ${{ vars.GCP_SQL_INSTANCE }}
+        APP: ${{ vars.APP_DOMAIN }}
+        API: ${{ vars.API_DOMAIN }}
+      run: |
+        missing=""
+        for v in PROJECT WIF SA SQL APP API REGION; do [ -n "${!v}" ] || missing="$missing $v"; done
+        if [ -n "$missing" ]; then
+          echo "::error::Missing repository variables for:$missing. Run deploy/gcp/setup.sh and set the variables it prints."
+          exit 1
+        fi
+
+  # Backend test suite against throwaway Postgres + Redis. Non-blocking until it has been seen
+  # green in CI (it was only ever run against a local database); then delete continue-on-error.
+  backend-tests:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: assetmap
+          POSTGRES_PASSWORD: assetmap_ci
+          POSTGRES_DB: assetmap
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U assetmap" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://assetmap:assetmap_ci@localhost:5432/assetmap
+      REDIS_URL: redis://localhost:6379
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: assetmap/backend/package-lock.json
+    - name: Install
+      working-directory: assetmap/backend
+      run: npm ci
+    - name: Generate throwaway secrets
+      run: |
+        openssl genrsa -out /tmp/jwt.key 2048
+        openssl rsa -in /tmp/jwt.key -pubout -out /tmp/jwt.pub
+        {
+          echo "JWT_PRIVATE_KEY=$(awk 'NF {printf "%s\\n", $0}' /tmp/jwt.key)"
+          echo "JWT_PUBLIC_KEY=$(awk 'NF {printf "%s\\n", $0}' /tmp/jwt.pub)"
+          echo "COOKIE_SECRET=$(openssl rand -hex 32)"
+          echo "AADHAAR_SALT=$(openssl rand -hex 32)"
+          echo "ENCRYPTION_KEY=$(openssl rand -hex 32)"
+        } >> "$GITHUB_ENV"
+    - name: Create schema
+      working-directory: assetmap/backend
+      run: |
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f src/db/schema.sql
+        MIGRATE_DATABASE_URL="$DATABASE_URL" node migrate_azure.js --from=000 --no-ssl
+    - name: Test
+      working-directory: assetmap/backend
+      run: npm test
+
+  # Build and push all three images, tagged with the commit SHA so any version can be redeployed
+  build-images:
+    runs-on: ubuntu-latest
+    needs: checks
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      matrix:
+        include:
+          - name: backend
+            context: assetmap/backend
+            file: assetmap/backend/Dockerfile
+          - name: agent-worker
+            context: assetmap/agent-worker
+            file: assetmap/agent-worker/Dockerfile
+          - name: frontend
+            context: assetmap/frontend
+            file: assetmap/frontend/Dockerfile.cloudrun
+    steps:
+    - uses: actions/checkout@v4
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Docker login to Artifact Registry
+      run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+    - uses: docker/setup-buildx-action@v3
+    - uses: docker/build-push-action@v6
+      with:
+        context: ${{ matrix.context }}
+        file: ${{ matrix.file }}
+        push: true
+        tags: |
+          ${{ env.REGISTRY }}/${{ matrix.name }}:${{ github.sha }}
+          ${{ env.REGISTRY }}/${{ matrix.name }}:latest
+        cache-from: type=gha,scope=${{ matrix.name }}
+        cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+        # Only the frontend Dockerfile declares these; the others ignore them
+        build-args: |
+          VITE_API_URL=https://${{ vars.API_DOMAIN }}
+          VITE_RAZORPAY_KEY_ID=${{ vars.VITE_RAZORPAY_KEY_ID }}
+          VITE_MAP_TILE_URL=${{ vars.VITE_MAP_TILE_URL }}
+          VITE_MAP_TILE_ATTRIBUTION=${{ vars.VITE_MAP_TILE_ATTRIBUTION }}
+          VITE_SUPPORT_EMAIL=${{ vars.VITE_SUPPORT_EMAIL }}
+
+  # Migrations run BEFORE the new code goes live (they are additive), through the Cloud SQL Auth
+  # Proxy. Each file is transactional; a failure stops the deploy. An empty database (first deploy)
+  # is bootstrapped from schema.sql plus every migration.
+  migrate:
+    runs-on: ubuntu-latest
+    needs: checks
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: actions/checkout@v4
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+    - name: Start Cloud SQL Auth Proxy
+      env:
+        SQL_INSTANCE: ${{ vars.GCP_SQL_INSTANCE }}
+      run: |
+        curl -fsSL -o cloud-sql-proxy \
+          https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/v2.14.1/cloud-sql-proxy.linux.amd64
+        chmod +x cloud-sql-proxy
+        ./cloud-sql-proxy --address 127.0.0.1 --port 5432 "$SQL_INSTANCE" > proxy.log 2>&1 &
+        for i in $(seq 1 30); do
+          if pg_isready -h 127.0.0.1 -p 5432 >/dev/null 2>&1; then echo "proxy up"; exit 0; fi
+          sleep 1
+        done
+        cat proxy.log; echo "::error::Cloud SQL Auth Proxy did not start"; exit 1
+    - name: Apply migrations
+      working-directory: assetmap/backend
+      run: |
+        # DATABASE_URL points at the Cloud Run socket; reuse its credentials through the proxy
+        DB_URL=$(gcloud secrets versions access latest --secret=DATABASE_URL)
+        MIGRATE_DATABASE_URL=$(printf '%s' "$DB_URL" | sed -E 's#@[^/]*/([^?]*)\?.*$#@127.0.0.1:5432/\1#')
+        echo "::add-mask::$MIGRATE_DATABASE_URL"
+        export MIGRATE_DATABASE_URL
+        npm ci --omit=dev --ignore-scripts
+        # Empty = no tables in any user schema (tables moved out of public in migration 056)
+        FRESH=$(psql "$MIGRATE_DATABASE_URL" -tAc "SELECT count(*) = 0 FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')")
+        if [ "$FRESH" = "t" ]; then
+          echo "Empty database: creating the schema and applying every migration"
+          psql "$MIGRATE_DATABASE_URL" -v ON_ERROR_STOP=1 -q -f src/db/schema.sql
+          node migrate_azure.js --from=000 --no-ssl
+        else
+          node migrate_azure.js --no-ssl
+        fi
+
+  deploy-backend:
+    runs-on: ubuntu-latest
+    needs: [build-images, migrate]
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    # Cloud Run only shifts traffic once the new revision has started and is listening
+    - name: Deploy backend
+      run: |
+        gcloud run deploy "$RUN_API" --region "$REGION" --quiet \
+          --image "$REGISTRY/backend:${{ github.sha }}"
+    - name: Health check through the load balancer
+      env:
+        API_DOMAIN: ${{ vars.API_DOMAIN }}
+      run: |
+        for i in $(seq 1 18); do
+          if curl -fsS --max-time 10 "https://$API_DOMAIN/api/health" > /dev/null; then echo "healthy"; exit 0; fi
+          sleep 10
+        done
+        echo "::error::https://$API_DOMAIN/api/health did not answer (DNS/certificate not ready, or the backend is unhealthy)"
+        gcloud run services logs read "$RUN_API" --region "$REGION" --limit 50 || true
+        exit 1
+
+  # Roll the agent worker once the backend (and its migrations) is live. A worker pool has no
+  # health probe, so wait for the worker's ready line in Cloud Logging instead.
+  deploy-agent-worker:
+    runs-on: ubuntu-latest
+    needs: deploy-backend
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Deploy agent worker
+      run: |
+        echo "SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+        gcloud run worker-pools update "$RUN_AGENT" --region "$REGION" --quiet \
+          --image "$REGISTRY/agent-worker:${{ github.sha }}"
+    - name: Wait for the worker to report ready
+      run: |
+        BASE="resource.type=\"cloud_run_workerpool\" AND resource.labels.workerpool_name=\"$RUN_AGENT\" AND timestamp>=\"$SINCE\""
+        for i in $(seq 1 24); do
+          if gcloud logging read "$BASE AND \"AssetMap agent worker running\"" --limit 1 --format='value(timestamp)' | grep -q .; then
+            echo "agent worker ready"; exit 0
+          fi
+          sleep 10
+        done
+        echo "::error::The agent worker did not log its ready line within 4 minutes (bad REDIS_URL/DATABASE_URL, missing migration 032/034, or a crash at startup)"
+        gcloud logging read "$BASE" --limit 50 --format='value(timestamp,severity,textPayload)' || true
+        exit 1
+
+  deploy-frontend:
+    runs-on: ubuntu-latest
+    needs: deploy-backend
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+    - uses: google-github-actions/auth@v2
+      with:
+        workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+        service_account: ${{ vars.GCP_DEPLOYER_SA }}
+    - uses: google-github-actions/setup-gcloud@v2
+    - name: Deploy frontend
+      run: |
+        gcloud run deploy "$RUN_WEB" --region "$REGION" --quiet \
+          --image "$REGISTRY/frontend:${{ github.sha }}"

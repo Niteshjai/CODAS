@@ -23,3 +23,7 @@ dump.sql
 
 # Gateway load-test output (npm run loadtest); results worth keeping go in b2b_gateway/docs/load-test-results.md
 b2b_gateway/loadtest-results/
+
+# Google Cloud deploy settings and secret files (deploy/gcp/README.md)
+deploy/gcp/config.env
+*.secrets.env

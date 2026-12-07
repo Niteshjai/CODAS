@@ -7,12 +7,12 @@ import path from 'path';
 // Every file is AES-256-GCM encrypted here (per-file random IV, key derived from ENCRYPTION_KEY
 // via HKDF, storage key bound as AAD) BEFORE it reaches a driver, so access to the bucket or
 // disk alone never exposes a death certificate or an ID.
-// Driver choice: Azure Blob > S3 > local disk (non-production only; production with nothing
+// Driver choice: Azure Blob > Google Cloud Storage > S3 > local disk (non-production only; production with nothing
 // configured fails with StorageNotConfiguredError so the route can answer 503).
 // ═══════════════════════════════════════════════════════════════
 
 export interface BlobDriver {
-  readonly name: 'azure' | 's3' | 'local';
+  readonly name: 'azure' | 'gcs' | 's3' | 'local';
   put(key: string, data: Buffer): Promise<void>;
   get(key: string): Promise<Buffer>;
   delete(key: string): Promise<void>;
@@ -114,6 +114,32 @@ function azureDriver(connectionString: string, container: string): BlobDriver {
   };
 }
 
+// Google Cloud Storage. Authenticates with Application Default Credentials (on Cloud Run, the
+// service's own service account, which needs roles/storage.objectUser on the bucket). No keys.
+function gcsDriver(bucketName: string): BlobDriver {
+  let client: Promise<import('@google-cloud/storage').Bucket> | null = null;
+  const getBucket = () => (client ??= (async () => {
+    const { Storage } = await import('@google-cloud/storage');
+    return new Storage().bucket(bucketName);
+  })());
+  return {
+    name: 'gcs',
+    async put(key, data) {
+      assertKey(key);
+      await (await getBucket()).file(key).save(data, { resumable: false, contentType: 'application/octet-stream' });
+    },
+    async get(key) {
+      assertKey(key);
+      const [buf] = await (await getBucket()).file(key).download();
+      return buf;
+    },
+    async delete(key) {
+      assertKey(key);
+      await (await getBucket()).file(key).delete({ ignoreNotFound: true });
+    },
+  };
+}
+
 function s3Driver(region: string, bucket: string): BlobDriver {
   type Sdk = typeof import('@aws-sdk/client-s3');
   let client: Promise<{ s3: InstanceType<Sdk['S3Client']>; sdk: Sdk }> | null = null;
@@ -161,6 +187,8 @@ export function getDriver(): BlobDriver {
   const env = process.env;
   if (env.AZURE_STORAGE_CONNECTION_STRING && env.AZURE_STORAGE_CONTAINER) {
     cached = azureDriver(env.AZURE_STORAGE_CONNECTION_STRING, env.AZURE_STORAGE_CONTAINER);
+  } else if (env.GCS_BUCKET_DOCUMENTS) {
+    cached = gcsDriver(env.GCS_BUCKET_DOCUMENTS);
   } else if (env.AWS_REGION && env.S3_BUCKET_DOCUMENTS && (env.NODE_ENV === 'production' || env.AWS_ACCESS_KEY_ID)) {
     // Outside production the example .env ships a region and bucket with no keys: fall to disk then
     cached = s3Driver(env.AWS_REGION, env.S3_BUCKET_DOCUMENTS);

@@ -25,8 +25,11 @@ export function getPool(): pg.Pool {
       ...(process.env.PG_SEARCH_PATH_MODE === 'off'
         ? {}
         : { options: '-c search_path=identity,accounts,spend,legacy,family,commerce,platform,public' }),
-      // Mirrors the backend: Azure Postgres requires TLS with a verified certificate
-      ssl: config.isProduction() ? { rejectUnauthorized: true } : undefined,
+      // Mirrors the backend: TLS with a verified certificate in production, except over a Cloud SQL
+      // unix socket (?host=/cloudsql/...), which the Cloud Run connector already encrypts
+      ssl: config.isProduction() && !/[?&]host=(\/|%2F)/i.test(process.env.DATABASE_URL ?? '')
+        ? { rejectUnauthorized: true }
+        : undefined,
     })
     pool.on('error', err => {
       console.error('[DB] Idle client error:', err.message)

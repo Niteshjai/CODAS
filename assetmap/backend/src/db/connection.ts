@@ -10,6 +10,13 @@ import { SEARCH_PATH } from '../platform/ownership';
 
 const STATEMENT_TIMEOUT_MS = parseInt(process.env.PG_STATEMENT_TIMEOUT_MS ?? '15000', 10);
 
+// A Cloud SQL unix socket (DATABASE_URL ...?host=/cloudsql/PROJECT:REGION:INSTANCE) is already
+// encrypted and IAM-authenticated by the Cloud Run Cloud SQL connector, and Postgres refuses TLS
+// on it. Every other production connection must use TLS with a verified certificate.
+export function usesUnixSocket(url: string | undefined): boolean {
+  return !!url && /[?&]host=(\/|%2F)/i.test(url);
+}
+
 // Every connection resolves unqualified table names against the service schemas first (migration
 // 056 moved the tables there; public only holds temporary compatibility views). Default: sent as a
 // startup option, which works over TCP and Cloud SQL unix sockets and wins over the database
@@ -28,7 +35,9 @@ const pgConfig: PoolConfig = {
   idleTimeoutMillis: 120000, // 2 minutes, prevents reconnect every minute for cron workers
   connectionTimeoutMillis: 5000,
   ...(SEARCH_PATH_MODE === 'options' ? { options: `-c search_path=${SEARCH_PATH.replace(/\s+/g, '')}` } : {}),
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : undefined,
+  ssl: process.env.NODE_ENV === 'production' && !usesUnixSocket(process.env.DATABASE_URL)
+    ? { rejectUnauthorized: true }
+    : undefined,
 };
 
 export const pool = new Pool(pgConfig);
