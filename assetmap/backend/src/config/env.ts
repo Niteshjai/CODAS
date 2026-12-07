@@ -16,6 +16,7 @@ const envSchema = z.object({
   // (+ b2b gateway + agent worker) under ~80% of the server's max_connections.
   PG_POOL_MAX: z.coerce.number().int().min(1).max(200).optional(),
   PG_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).optional(),
+  PG_CONNECT_TIMEOUT_MS: z.coerce.number().int().min(1).optional(),
   SHUTDOWN_TIMEOUT_MS: z.coerce.number().int().min(1000).optional(),
   // Application Insights (src/telemetry.ts); telemetry is off when unset
   APPLICATIONINSIGHTS_CONNECTION_STRING: z.string().optional(),

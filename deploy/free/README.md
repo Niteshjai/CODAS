@@ -9,9 +9,11 @@ GitHub push to main ─> "Migrate demo database" workflow ─> Render deploys on
                    └─> Vercel builds and deploys the frontend
 ```
 
-**Demo only.** The backend runs with `NODE_ENV=development`: Aadhaar OKYC, Setu, DigiLocker and land
-records return mock data, any 6-digit OTP logs in, and uploaded documents live on the container disk
-(lost on every deploy or restart). Do not enter real Aadhaar numbers or bank data. Free-tier limits:
+**Sample-user demo.** The backend runs with `NODE_ENV=development` and `MOCK_MODE=true`: there is no
+sign-in, every visitor is the same sample user ("Arjun Mock User"), and Aadhaar, PAN, Setu,
+DigiLocker and land records return mock data. No integration keys are set, so no SMS, email or paid
+API call is made. Uploaded documents live on the container disk (lost on every deploy or restart).
+Everyone sees and can change the same account: never enter real data. Free-tier limits:
 
 - The Render backend sleeps after 15 minutes without traffic; the next request takes about a minute.
   Background jobs (alerts, sweeps) pause while it sleeps.
@@ -28,8 +30,12 @@ records return mock data, any 6-digit OTP logs in, and uploaded documents live o
    `deploy/free/backend.secrets.env` (gitignored; generated with fresh random keys) and add it as
    the GitHub repository secret `DEMO_DATABASE_URL`
    (Settings → Secrets and variables → Actions → New repository secret).
+   (Done on 2026-12-07 with `neon init` / `neon deploy`: project `twilight-feather-08455447`,
+   branch `production`, Singapore. `neon.ts` is the project config; `.env.local` holds the URLs.)
+   Use the **unpooled** URL: the backend sets `search_path` per connection.
 2. **Create the tables**: run the **Migrate demo database** workflow (Actions tab → Run workflow).
-   On an empty database it creates the schema and applies every migration.
+   On an empty database it creates the schema and applies every migration. (Done for the Neon
+   database above: schema plus migrations 000–061.)
 3. **Render** (backend): sign up at https://render.com with GitHub → **New** → **Blueprint** →
    pick this repository (branch `main`). Render reads `render.yaml` and asks for the six secret
    values: copy each from `backend.secrets.env`. Create it; the first build takes about 5 minutes.

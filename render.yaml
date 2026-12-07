@@ -1,8 +1,10 @@
 # Free demo hosting of the AssetMap backend on Render (see deploy/free/README.md).
-# Runs in DEMO MODE (NODE_ENV=development): Aadhaar OKYC, Setu AA, DigiLocker and land records return
-# mock data and any 6-digit OTP is accepted. Never put real users' data here. The free web service
-# sleeps after 15 minutes without traffic (first request then takes ~1 minute) and background jobs
-# pause while it sleeps. The agent worker is not deployed: agent runs stay "queued".
+# Runs as a SAMPLE-USER DEMO (NODE_ENV=development + MOCK_MODE=true): there is no sign-in, every
+# visitor is the same fixed sample user ("Arjun Mock User", created at startup), and Aadhaar, PAN,
+# Setu AA, DigiLocker and land records return mock data. No integration keys are configured, so no
+# SMS, email or paid API call is ever made. Never put real data here. The free web service sleeps
+# after 15 minutes without traffic (first request then takes ~1 minute) and background jobs pause
+# while it sleeps. The agent worker is not deployed: agent runs stay "queued".
 # The database is Neon (free Postgres), not Render: Render's free Postgres expires after 30 days.
 
 services:
@@ -20,6 +22,9 @@ services:
     envVars:
       - key: NODE_ENV
         value: development
+      # Sample-user demo: bypasses sign-in (refused when NODE_ENV=production)
+      - key: MOCK_MODE
+        value: "true"
       - key: SERVICE
         value: all
       - key: RUN_BACKGROUND_JOBS
@@ -30,6 +35,9 @@ services:
         value: "1"
       - key: PG_POOL_MAX
         value: "5"
+      # Neon's free database sleeps after 5 idle minutes and can take over 5s to wake
+      - key: PG_CONNECT_TIMEOUT_MS
+        value: "20000"
       # SET search_path after connecting instead of a startup option (works through any pooler)
       - key: PG_SEARCH_PATH_MODE
         value: query
