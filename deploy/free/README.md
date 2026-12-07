@@ -1,7 +1,8 @@
 # Free demo hosting (Vercel + Render + Neon)
 
 ```
-browser ── codas.co.in ─────> Vercel        frontend (assetmap/frontend, vercel.json)
+browser ── www.codas.co.in ─> Vercel        frontend (assetmap/frontend, vercel.json;
+                                             codas.co.in redirects to www)
         ── api.codas.co.in ─> Render        backend  (render.yaml: codas-api, Docker, free)
                                  ├─ Render Key Value  codas-redis (free, internal only)
                                  └─ Neon              Postgres (free)
@@ -49,7 +50,10 @@ Everyone sees and can change the same account: never enter real data. Free-tier 
    - `api` → CNAME `codas-api.onrender.com`
 
    Leave MX/TXT (email) records alone. Vercel and Render issue HTTPS certificates by themselves once
-   DNS resolves (minutes to an hour). Login only works on `codas.co.in` + `api.codas.co.in`, not on
+   DNS resolves (minutes to an hour). Vercel serves the site on `www.codas.co.in` and redirects
+   `codas.co.in` there; `FRONTEND_URL` in render.yaml must be that exact origin (CORS). If you make
+   the bare domain the primary one in Vercel instead, change `FRONTEND_URL` to match.
+   Login only works on `www.codas.co.in` + `api.codas.co.in`, not on
    the `vercel.app` / `onrender.com` addresses: the session cookies are `SameSite=Strict`.
 
 After that, every push to `main` migrates the database, then Render and Vercel deploy on their own.

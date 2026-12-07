@@ -29,8 +29,9 @@ services:
         value: all
       - key: RUN_BACKGROUND_JOBS
         value: "true"
+      # The browser origin allowed by CORS: Vercel serves the site on www (codas.co.in redirects there)
       - key: FRONTEND_URL
-        value: https://codas.co.in
+        value: https://www.codas.co.in
       - key: TRUST_PROXY_HOPS
         value: "1"
       - key: PG_POOL_MAX
