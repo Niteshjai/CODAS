@@ -16,7 +16,7 @@ import { logger } from '../utils/logger'
 import { isShuttingDown } from '../utils/lifecycle'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 import { env } from '../config/env'
-import { ALL_API_SERVICES, INTERNAL_ROUTE_MODULES, registerServiceRoutes } from './catalog'
+import { registeredServices, internalRoutesOf, registerServiceRoutes } from './registry'
 import { registerInternalHealth } from '../platform/internalRoutes'
 import { setLocalApp } from '../platform/serviceClient'
 
@@ -222,7 +222,7 @@ export async function buildApiApp(opts: BuildApiAppOptions): Promise<FastifyInst
     app.addHook('onRoute', (route) => cb({ method: route.method, url: route.url }))
   }
 
-  const services = opts.services === 'all' ? ALL_API_SERVICES : opts.services
+  const services = opts.services === 'all' ? registeredServices() : opts.services
 
   // Error handler and onSend hook first, as before: route plugins registered later inherit them
   setErrorHandling(app)
@@ -231,7 +231,7 @@ export async function buildApiApp(opts: BuildApiAppOptions): Promise<FastifyInst
   await registerServiceRoutes(app, services)
   await registerInternalHealth(app, services)
   for (const name of services) {
-    for (const register of INTERNAL_ROUTE_MODULES[name] ?? []) await register(app)
+    for (const register of internalRoutesOf(name)) await register(app)
   }
   setLocalApp(app, services)
   return app

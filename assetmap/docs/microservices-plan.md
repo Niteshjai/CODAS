@@ -1,7 +1,7 @@
 # Microservices: schema per service
 
-Status: in progress (M1-M6 done: one cross-service violation left, the gateway-owned `b2b_user_consents` delete, for M8; next M7). Decided 2026-12-07: schema per service in one Postgres server, each
-service its own package and deploy. Follows the process split in `service-architecture.md`.
+Status: in progress (M1-M6 done, M7 part A done: one cross-service violation left, the gateway-owned `b2b_user_consents` delete, for M8). Decided 2026-12-07: schema per service in one Postgres server, each
+service its own bundle, image and deploy (decided: one package, see M7 part A). Follows the process split in `service-architecture.md`.
 
 ## Goal
 
@@ -11,8 +11,8 @@ Each consumer-backend service owns its data and its code:
   (plus `platform`, below), so another service cannot read or change them;
 - other services get that data only through the owner's internal API (`/internal/*`) or from
   events the owner publishes;
-- its code is its own package with its own image and deploy, and imports no other service's code,
-  only the shared kit.
+- its code ships as its own bundle and image (built from the one package) with its own deploy, and
+  contains no other service's code, only the shared kit.
 
 Postgres stays one server (one bill, one backup), so moving a schema to its own server later is a
 connection-string change. Redis stays shared infrastructure (queues, locks, the event stream).
@@ -82,9 +82,30 @@ in `public`.
   `public.x`. A test fails on an unqualified `CREATE TABLE` in any migration numbered 056 or later,
   and on a table that is not in its owner's schema in the connected database. Runtime SQL that names
   a bookkeeping table qualifies it too (`public._migrations_tracker` in `migrate_azure.js`).
-- **Grants.** Each `svc_<service>` role has ALL on its schema's tables and sequences (and on future
-  ones); every service role may INSERT into `platform.audit_logs`, `svc_identity` may also read it.
-  The login switch itself is M7.
+- **Grants (059, M7 part B).** A login that is a member of `svc_<service>` reaches only: USAGE and
+  ALL on its own schema's tables, views and sequences (and on future ones the migration owner
+  creates); USAGE on schema `public`, on its enum/domain types and EXECUTE on the public trigger
+  functions its tables use; `INSERT` plus `SELECT (id)` on `platform.audit_logs` (the models
+  `INSERT ... RETURNING id`), and whole-table `SELECT` there for `identity` (log viewer, activity
+  feed) and `accounts` (`/api/reports/audit-log`); no UPDATE/DELETE on it. Everything on the other
+  services' schemas, `b2b`, `b2b_legacy` and the public tables is revoked. Known exception until M8:
+  `svc_identity` may DELETE FROM `public.b2b_user_consents` (the erasure saga). The isolation RLS
+  policies key on `app.current_user_id`, which no service sets (the app has always bypassed them as
+  table owner), so 059 adds a permissive `svc_<service>_access` policy (USING true) per RLS table
+  for the service role; a migration that enables RLS on a service table must add the same (a test
+  checks it). The agent worker is part of `accounts`: all its tables are covered by `svc_accounts`.
+- **Logins (operator step).** `npm run db:service-logins -- --print|--apply` creates
+  `svc_<service>_login` (LOGIN, IN ROLE svc_<service>, no superuser/createrole/createdb/bypassrls)
+  with the password from `SVC_<SERVICE>_DB_PASSWORD`, sent as a SCRAM verifier and never echoed.
+  The all-in-one process keeps the owner login. `SPLIT_SERVICE_DB_LOGINS=1` makes the local
+  supervisor give each API service and job group its own login (the edge gets no database URL).
+- **Dropping the compatibility views (operator step, not a migration).** A numbered migration that
+  dropped them would break 056's zero-downtime promise whenever 056 and the drop shipped in one
+  deploy. So: after the first deploy of the release containing 056 has fully rolled out (no old
+  revision serving), run `npm run db:drop-compat-views -- --dry-run`, then `-- --apply`. It drops
+  the 85 `public.<table>` views and `public.user_current_plan` only where the real table exists
+  in its owner's schema and 056-058 are recorded in `public._migrations_tracker`; it is
+  idempotent. `-- --restore` recreates them exactly as 056 did, so the step is reversible.
 
 ## Ratchet
 
@@ -109,8 +130,8 @@ own schema, which enforces the boundary in the database.
 | M3 (done) | `identity`: internal API for user contacts (encrypted as stored), identifiers (allowlisted callers), two-factor status, step-up verification; other services stop reading `users`, sessions and two-factor tables. Account deletion is a saga (migration 057): `identity.user_erasure_requested` in FK-derived stages, each service erases its own rows and acknowledges, identity deletes the user last |
 | M4 (done) | `commerce`: entitlements API (plan, feature, atomic quota) in `src/platform/entitlements.ts` replaces every non-commerce `planEnforcer` import (commerce unreachable = 503, never 402); migration 058 gives commerce its own `commerce.user_current_plan`; loan scoring reads its inputs through accounts (golden-tested, scores unchanged) |
 | M5 (done) | `accounts`: assets, AA transactions, alerts (create + deliver per preferences) and agent-run APIs; the notification feed gets each card from the owning service (`/internal/<svc>/users/:id/feed`), every source degrading on its own |
-| M6 (done, except job regrouping) | `spend`, `legacy` and `family` decoupled (nominee tasks, wills, net flow, unclaimed findings via internal APIs; the agent worker signs its own service token). Moving each job into a job group of the service that owns its data is folded into M7 |
-| M7 | Packages: npm workspaces under `assetmap/` (`packages/service-kit`, `services/<name>`), one image per service, compose and edge updated, each service's login restricted to its schema, and the public compatibility views from M2 dropped (migration with rollback) |
+| M6 (done) | `spend`, `legacy` and `family` decoupled (nominee tasks, wills, net flow, unclaimed findings via internal APIs; the agent worker signs its own service token). Moving each job into a job group of the service that owns its data was folded into M7 part A (done) |
+| M7 (part A done: bundles and images; part B done: migration 059 grants, service-logins script, compatibility-view drop script) | One bundle and one image per service (part A, below; decided: one package, not workspaces), compose and edge updated, each service's login restricted to its schema, and the public compatibility views from M2 dropped (migration with rollback) |
 | M8 | CI: per-service build and deploy (Cloud Run, building on the Google Cloud move in `deploy/gcp/`), edge as the public origin, migrations per service; the gateway's legacy routes call `accounts` |
 
 Each phase: tests and `npm run verify:split` pass, rollback scripts for every migration, a
@@ -122,6 +143,19 @@ commit only when asked.
 - One Postgres server and one Redis.
 - `npm run dev` stays a single process (`SERVICE=all`) until M7, and after M7 a dev supervisor
   starts the services.
+
+## M7 part A: one bundle and image per service
+
+Decision (2026-12-07): the services stay in one package; "own package" means one bundle/image per
+service holding only that service's code plus the shared kit. Done: a code catalog per service
+(`src/runtime/services/<service>.ts`, owned by that service), entries `src/entry/<service>.ts` and
+`edge.ts`, `npm run build:services` (esbuild, `dist/services/<name>.js`), a test that every
+bundled source is the service's, kit or platform (and the edge has no service code), job groups
+regrouped so each holds one service's jobs (`identity-sweepers`, `land-sync`, `accounts-jobs`,
+`spend-jobs`, `legacy-jobs`, `family-jobs`), `backend/Dockerfile.services` (`ARG SERVICE`),
+`docker-compose.split.yml` building one image per service, and `SPLIT_USE_BUNDLES=1` /
+`npm run verify:split:bundles`. Details: `service-architecture.md`, "One bundle per service".
+The all-in-one `backend/Dockerfile` and `dist/index.js` are unchanged.
 
 ## Account deletion saga (M3 part B)
 

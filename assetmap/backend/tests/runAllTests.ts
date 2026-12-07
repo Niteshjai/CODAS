@@ -40,7 +40,9 @@ import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
 import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
 import { registerBackgroundWorkerTests } from './services/backgroundWorkers.test';
+import '../src/runtime/catalog'; // registers every service's code (what index.ts does for SERVICE=all)
 import { registerRuntimeCatalogTests } from './runtime/catalog.test';
+import { registerServiceBundleTests } from './runtime/serviceBundles.test';
 import { registerJobLockTests } from './runtime/jobLock.test';
 import { registerQueueProducerTests } from './runtime/queues.test';
 import { registerAiHealthSharedTests } from './runtime/aiHealthShared.test';
@@ -48,6 +50,7 @@ import { registerHttpAppTests } from './runtime/httpApp.test';
 import { registerEdgeRouterTests } from './runtime/edgeRouter.test';
 import { registerServiceCallTests } from './runtime/serviceCalls.test';
 import { registerDataOwnershipTests } from './runtime/dataOwnership.test';
+import { registerServiceRolesTests } from './runtime/serviceRoles.test';
 import { registerEventBusTests } from './runtime/eventBus.test';
 import { registerIdentityApiTests } from './identity/identityApi.test';
 import { buildApiApp } from '../src/runtime/httpApp';
@@ -109,6 +112,7 @@ async function main() {
   registerSpendAccountsSplitTests();
   registerBackgroundWorkerTests();
   registerRuntimeCatalogTests();
+  registerServiceBundleTests();
   registerJobLockTests();
   registerQueueProducerTests();
   registerAiHealthSharedTests();
@@ -116,6 +120,7 @@ async function main() {
   registerEdgeRouterTests();
   registerServiceCallTests();
   registerDataOwnershipTests();
+  registerServiceRolesTests();
   registerEventBusTests();
   registerIdentityApiTests();
   registerUserErasureTests();

@@ -2,6 +2,8 @@ import { describe, it, expect } from '../testFramework';
 import { API_SERVICES, JOBS, JOB_GROUPS, ownerOf } from '../../src/runtime/serviceMap';
 import { API_ROUTE_MODULES, JOB_STARTERS } from '../../src/runtime/catalog';
 import { buildApiApp } from '../../src/runtime/httpApp';
+import { SERVICE_CATALOGS } from '../../src/runtime/catalog';
+import { ownerOfModule } from '../../src/platform/ownership';
 
 // The 26 route modules index.ts registered before the split. Each must be served by exactly one
 // API service, otherwise a feature silently disappears (or is served twice) in split mode.
@@ -34,7 +36,7 @@ export function registerRuntimeCatalogTests() {
     });
 
     it('the inline admin migration route is served by commerce', () => {
-      expect(API_ROUTE_MODULES.commerce.some(m => m.module === 'runtime/catalog#admin-run-migration')).toBe(true);
+      expect(API_ROUTE_MODULES.commerce.some(m => m.module === 'runtime/services/commerce#admin-run-migration')).toBe(true);
       expect(ownerOf('/api/admin/run-migration')?.name).toBe('commerce');
     });
 
@@ -75,6 +77,24 @@ export function registerRuntimeCatalogTests() {
       }
       for (const g of JOB_GROUPS) for (const id of g.jobs) expect(JOBS.includes(id)).toBe(true);
       expect(Object.keys(JOB_STARTERS).sort()).toEqual([...JOBS].sort());
+    });
+
+    it('every job group holds jobs of exactly one service and the code of those jobs belongs to it', () => {
+      for (const g of JOB_GROUPS) {
+        const catalog = (SERVICE_CATALOGS as Record<string, { jobs: Record<string, { module: string }> }>)[g.service];
+        expect(catalog).toBeDefined();
+        for (const id of g.jobs) {
+          const spec = catalog.jobs[id];
+          if (!spec) throw new Error('job ' + id + ' of group ' + g.name + ' is not in the ' + g.service + ' catalog');
+          expect(ownerOfModule(spec.module)).toBe(g.service);
+        }
+      }
+      // and every catalog job is in a group of its own service
+      for (const [service, c] of Object.entries(SERVICE_CATALOGS)) {
+        for (const id of Object.keys(c.jobs)) {
+          expect(JOB_GROUPS.some(g => g.service === service && g.jobs.includes(id as any))).toBe(true);
+        }
+      }
     });
 
     it('service and group ports are unique', () => {

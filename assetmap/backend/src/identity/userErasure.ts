@@ -272,7 +272,8 @@ export async function reconcileStalledErasures(stalledMs = 10 * 60 * 1000): Prom
  * if Redis arrives later they are replayed and ignored as stale or no-ops).
  */
 export async function runErasureInProcess(userId: string): Promise<void> {
-  const { EVENT_SUBSCRIPTIONS } = await import('../runtime/catalog')
+  // Only services whose code is in this process can be erased in-process (all of them under SERVICE=all)
+  const EVENT_SUBSCRIPTIONS = (await import('../runtime/registry')).eventSubscriptions()
   for (let guard = 0; guard < ERASURE_STAGES.length + 2; guard++) {
     const st = await getErasureStatus(userId)
     if (!st || st.completedAt) return

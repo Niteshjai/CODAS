@@ -11,10 +11,10 @@ import { startOutboxRelay, EVENT_SERVICES, type EventService } from '../platform
 import { successResponse } from '../utils/constants'
 import { env } from '../config/env'
 import { buildApiApp } from './httpApp'
-import { ALL_JOBS, startJobs, EVENT_SUBSCRIPTIONS, ensureMockUser } from './catalog'
+import { startJobs, eventSubscriptions, ensureMockUser } from './registry'
 import { startSubscriptions } from '../platform/subscriptions'
 import type { Role } from './role'
-import type { JobName } from './serviceMap'
+import { JOBS, type JobName } from './serviceMap'
 
 const SHUTDOWN_TIMEOUT_MS = parseInt(process.env.SHUTDOWN_TIMEOUT_MS || '25000', 10)
 
@@ -111,7 +111,7 @@ function startEventRelay(role: Extract<Role, { kind: 'all' | 'api' }>): void {
 }
 
 /**
- * Starts the event consumers (runtime/catalog.ts EVENT_SUBSCRIPTIONS) of the service(s) this
+ * Starts the event consumers (each service catalog in runtime/services/) of the service(s) this
  * process hosts. Same gates as the relay: needs Redis, and `all` follows RUN_BACKGROUND_JOBS so a
  * staging slot never consumes production events. Stopped in graceful shutdown.
  */
@@ -122,7 +122,7 @@ async function startEventSubscriptions(role: Extract<Role, { kind: 'all' | 'api'
   }
   if (role.kind === 'all' && env.RUN_BACKGROUND_JOBS !== 'true') return
   const services: EventService[] = role.kind === 'all' ? [...EVENT_SERVICES] : [role.name as EventService]
-  const { stop } = await startSubscriptions(pool, services, EVENT_SUBSCRIPTIONS)
+  const { stop } = await startSubscriptions(pool, services, eventSubscriptions())
   onShutdown('Event subscriptions', stop)
 }
 
@@ -148,7 +148,7 @@ export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Prom
       // false on the staging slot so the warming-up release, and the old release left there after a
       // swap, never run jobs (duplicate alerts, paid lookups, feed entries) against production data.
       if (env.RUN_BACKGROUND_JOBS === 'true') {
-        await startJobs(ALL_JOBS, pool, (msg, meta) => logger.error(msg, meta));
+        await startJobs(JOBS, pool, (msg, meta) => logger.error(msg, meta));
       } else {
         logger.info('RUN_BACKGROUND_JOBS=false — cron jobs and queue workers are not started on this instance');
       }

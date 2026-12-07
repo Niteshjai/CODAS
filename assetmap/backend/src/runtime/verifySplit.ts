@@ -8,12 +8,15 @@
 //   3. kill the family service: the edge answers its routes with a fast 503 JSON envelope while
 //      identity / accounts / spend routes keep working
 //   4. the family service comes back (the supervisor restarts it) and its routes work again
-//   5. kill the classifier job group: every API service is unaffected, and the group comes back
+//   5. kill the spend job group (spend-alerts + classifier): every API service is unaffected, and the group comes back
 // Prints a PASS/FAIL table; exits 1 if anything failed.
 import { startSupervisor, type Supervisor } from './supervisor'
 import { randomBytes } from 'crypto'
 import { API_SERVICES, JOB_GROUPS, EDGE_PORT } from './serviceMap'
 import { signServiceToken } from '../platform/serviceToken'
+
+// --bundles: run the per-service esbuild bundles (dist/services/*.js) instead of tsx on src/
+if (process.argv.includes('--bundles')) process.env.SPLIT_USE_BUNDLES = '1'
 
 const EDGE = process.env.VERIFY_EDGE_URL || `http://127.0.0.1:${EDGE_PORT}`
 const ATTACH = process.env.VERIFY_ATTACH === '1'
@@ -163,17 +166,17 @@ async function main(): Promise<void> {
 
     // 5. Kill a job group
     if (!sup) {
-      record('kill jobs:classifier -> API services unaffected', 'skip', 'attached')
-      record('jobs:classifier recovers', 'skip', 'attached')
+      record('kill jobs:spend-jobs -> API services unaffected', 'skip', 'attached')
+      record('jobs:spend-jobs recovers', 'skip', 'attached')
     } else {
-      sup.kill('jobs:classifier')
+      sup.kill('jobs:spend-jobs')
       await sleep(300)
       const results = await Promise.all(API_SERVICES.map(async s => ({ s, ok: await healthy(`${apiUrl(s.name)}/api/health`) })))
       const probes = await Promise.all(PROBES.map(async p => ({ p, r: await probeThroughEdge(p) })))
       const bad = [...results.filter(r => !r.ok).map(r => `${r.s.name} health`), ...probes.filter(x => !x.r.ok).map(x => `${x.p.service} via edge: ${x.r.detail}`)]
-      record('kill jobs:classifier -> API services unaffected', bad.length === 0, bad.length ? bad.join('; ') : 'all services healthy, all routes answer')
-      const back = await waitFor('classifier', () => healthy(`${jobUrl('classifier')}/health`), RECOVERY_TIMEOUT_MS)
-      record('jobs:classifier recovers (supervisor restart)', back, back ? 'health endpoint up again' : `still down after ${RECOVERY_TIMEOUT_MS / 1000}s`)
+      record('kill jobs:spend-jobs -> API services unaffected', bad.length === 0, bad.length ? bad.join('; ') : 'all services healthy, all routes answer')
+      const back = await waitFor('spend-jobs', () => healthy(`${jobUrl('spend-jobs')}/health`), RECOVERY_TIMEOUT_MS)
+      record('jobs:spend-jobs recovers (supervisor restart)', back, back ? 'health endpoint up again' : `still down after ${RECOVERY_TIMEOUT_MS / 1000}s`)
     }
   } finally {
     if (sup) await sup.stop()

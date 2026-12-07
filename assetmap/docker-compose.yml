@@ -70,6 +70,7 @@ services:
       - ./backend/src/db/migrations/056_move_tables_to_service_schemas.sql:/docker-entrypoint-initdb.d/56-056_move_tables_to_service_schemas.sql
       - ./backend/src/db/migrations/057_user_erasure_saga.sql:/docker-entrypoint-initdb.d/57-057_user_erasure_saga.sql
       - ./backend/src/db/migrations/058_commerce_current_plan.sql:/docker-entrypoint-initdb.d/58-058_commerce_current_plan.sql
+      - ./backend/src/db/migrations/059_service_role_grants.sql:/docker-entrypoint-initdb.d/59-059_service_role_grants.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

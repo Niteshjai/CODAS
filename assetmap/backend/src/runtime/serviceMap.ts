@@ -6,8 +6,10 @@
 //   all            everything in one process (default; today's deployment)
 //   edge           the public router on PORT (default 3000): /api/* -> the owning API service
 //   api:<name>     one API service (e.g. api:identity), on its own port
-//   jobs:<group>   one group of background jobs (e.g. jobs:alerts), with a small health server
+//   jobs:<group>   one group of background jobs (e.g. jobs:spend-jobs), with a small health server
 // See docs/service-architecture.md.
+
+import type { ServiceName } from '../platform/ownership'
 
 export interface ApiService {
   /** Stable id used in SERVICE=api:<name> and SERVICE_URL_<NAME> */
@@ -64,6 +66,8 @@ export type JobName = typeof JOBS[number]
 
 export interface JobGroup {
   name: string
+  /** The one API service that owns every job in the group (checked by tests against the code's owner) */
+  service: ServiceName
   description: string
   /** Port of the group's health server (/health/live, /health) */
   port: number
@@ -71,14 +75,16 @@ export interface JobGroup {
   pgPoolMax: number
 }
 
+// A group holds jobs of exactly one service, so that service's image/bundle can run it (an entry
+// point has only its own service's code). Jobs of one service are split into groups only for an
+// isolation reason: paid external lookups (land-sync), heavy AI work (classifier).
 export const JOB_GROUPS: readonly JobGroup[] = [
-  { name: 'housekeeping', port: 3201, pgPoolMax: 2, jobs: ['status-sweeper', 'two-factor-sweeper', 'family-snapshot', 'erasure-reconciler'], description: 'Status sweeps, expired 2FA cleanup, month-end family snapshots, stalled account-deletion retries' },
-  { name: 'land-sync', port: 3202, pgPoolMax: 3, jobs: ['land-sync'], description: 'Nightly land-registry sync (paid external lookups)' },
-  { name: 'alerts', port: 3203, pgPoolMax: 3, jobs: ['asset-change', 'spend-alerts', 'nominee-verification'], description: 'Jobs that send SMS, email and push alerts' },
-  { name: 'net-worth', port: 3204, pgPoolMax: 3, jobs: ['net-worth-snapshot'], description: 'Daily net-worth snapshots' },
-  { name: 'unclaimed', port: 3205, pgPoolMax: 3, jobs: ['unclaimed-sync'], description: 'Unclaimed-asset search requests' },
-  { name: 'classifier', port: 3206, pgPoolMax: 3, jobs: ['classifier'], description: 'Transaction classification queue' },
-  { name: 'ancestral', port: 3207, pgPoolMax: 3, jobs: ['ancestral-search'], description: 'Ancestral property search queue' },
+  { name: 'identity-sweepers', service: 'identity', port: 3201, pgPoolMax: 2, jobs: ['two-factor-sweeper', 'erasure-reconciler'], description: 'Expired 2FA cleanup, stalled account-deletion retries' },
+  { name: 'land-sync', service: 'accounts', port: 3202, pgPoolMax: 3, jobs: ['land-sync'], description: 'Nightly land-registry sync (paid external lookups, kept alone)' },
+  { name: 'accounts-jobs', service: 'accounts', port: 3203, pgPoolMax: 3, jobs: ['asset-change', 'net-worth-snapshot'], description: 'Asset-change alerts (SMS, email, push) and daily net-worth snapshots' },
+  { name: 'spend-jobs', service: 'spend', port: 3204, pgPoolMax: 3, jobs: ['spend-alerts', 'classifier'], description: 'Spend alerts and the transaction classification queue' },
+  { name: 'legacy-jobs', service: 'legacy', port: 3205, pgPoolMax: 3, jobs: ['status-sweeper', 'nominee-verification', 'unclaimed-sync'], description: 'Status sweeps, nominee verification alerts, unclaimed-asset search requests' },
+  { name: 'family-jobs', service: 'family', port: 3206, pgPoolMax: 3, jobs: ['family-snapshot', 'ancestral-search'], description: 'Month-end family snapshots and the ancestral property search queue' },
 ]
 
 /** The edge router's own port in split mode (the address the frontend already uses). */

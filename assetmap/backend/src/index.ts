@@ -27,8 +27,10 @@ async function start(): Promise<FastifyInstance | null> {
       return null;
     }
     case 'jobs':
+      await import('./runtime/catalog'); // registers every service's code (the bundles register one)
       return (await import('./runtime/processes')).runJobGroup(role);
     default:
+      await import('./runtime/catalog');
       return (await import('./runtime/processes')).runApi(role);
   }
 }

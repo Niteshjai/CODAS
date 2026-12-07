@@ -1,0 +1,9 @@
+# Build context filter for Dockerfile.services only (BuildKit reads <Dockerfile>.dockerignore)
+node_modules
+dist
+logs
+.uploads
+.env
+.env.*
+tests
+*.md
