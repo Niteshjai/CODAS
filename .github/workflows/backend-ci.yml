@@ -1,0 +1,99 @@
+name: Backend CI
+
+# Runs on every pull request that touches the backend or the agent worker, so problems surface
+# before merging (a merge to main deploys). The test job builds the database from scratch exactly
+# like the first Google Cloud deploy does (schema.sql + every migration), so a migration that
+# only works on an older, hand-grown database fails here instead of in production.
+
+on:
+  pull_request:
+    paths:
+      - 'assetmap/backend/**'
+      - 'assetmap/agent-worker/**'
+      - '.github/workflows/backend-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: |
+          assetmap/backend/package-lock.json
+          assetmap/agent-worker/package-lock.json
+
+    - name: Backend — install, typecheck, build, build per-service bundles
+      working-directory: assetmap/backend
+      run: |
+        npm ci
+        npm run typecheck
+        npm run build
+        npm run build:services
+
+    - name: Agent worker — install, typecheck, test, build
+      working-directory: assetmap/agent-worker
+      run: |
+        npm ci
+        npm run typecheck
+        npm test
+        npm run build
+
+  # Full backend suite against a throwaway Postgres 15 + Redis, schema built from scratch
+  tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: assetmap
+          POSTGRES_PASSWORD: assetmap_ci
+          POSTGRES_DB: assetmap
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U assetmap" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://assetmap:assetmap_ci@localhost:5432/assetmap
+      REDIS_URL: redis://localhost:6379
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: assetmap/backend/package-lock.json
+    - name: Install
+      working-directory: assetmap/backend
+      run: npm ci
+    - name: Generate throwaway secrets
+      run: |
+        openssl genrsa -out /tmp/jwt.key 2048
+        openssl rsa -in /tmp/jwt.key -pubout -out /tmp/jwt.pub
+        {
+          echo "JWT_PRIVATE_KEY=$(awk 'NF {printf "%s\\n", $0}' /tmp/jwt.key)"
+          echo "JWT_PUBLIC_KEY=$(awk 'NF {printf "%s\\n", $0}' /tmp/jwt.pub)"
+          echo "COOKIE_SECRET=$(openssl rand -hex 32)"
+          echo "AADHAAR_SALT=$(openssl rand -hex 32)"
+          echo "ENCRYPTION_KEY=$(openssl rand -hex 32)"
+        } >> "$GITHUB_ENV"
+    - name: Create schema (schema.sql + every migration, like a first deploy)
+      working-directory: assetmap/backend
+      run: |
+        psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f src/db/schema.sql
+        MIGRATE_DATABASE_URL="$DATABASE_URL" node migrate_azure.js --from=000 --no-ssl
+    - name: Test
+      working-directory: assetmap/backend
+      run: npm test

@@ -468,7 +468,33 @@ export function registerServiceRolesTests() {
       if (!wasDropped) {
         const after = await snapshot();
         expect(after.length).toBe(before.length);
-        expect(JSON.stringify(after)).toBe(JSON.stringify(before));
+        // Same views, kinds, options and privileges
+        const shape = (rows: typeof before) => JSON.stringify(rows.map(r => ({ relname: r.relname, relkind: r.relkind, opts: r.opts, acl: r.acl })));
+        expect(shape(after)).toBe(shape(before));
+        // Each single-table view exposes exactly its table's current columns (what 056 creates). A view
+        // made by 056 before a later migration added columns to its table (e.g. 061 on a freshly built
+        // database) lists fewer; restore rebuilds it from the table as it is now, so only views whose
+        // columns already matched must keep an identical definition.
+        const cols = async (schema: string, rel: string) => (await pool.query(
+          `SELECT string_agg(column_name, ',' ORDER BY ordinal_position) AS c FROM information_schema.columns
+            WHERE table_schema = $1 AND table_name = $2`, [schema, rel])).rows[0].c as string;
+        const bases = new Map<string, { schema: string; table: string }[]>();
+        for (const r of (await pool.query(
+          `SELECT view_name, table_schema, table_name FROM information_schema.view_table_usage WHERE view_schema = 'public'`)).rows) {
+          bases.set(r.view_name, [...(bases.get(r.view_name) ?? []), { schema: r.table_schema, table: r.table_name }]);
+        }
+        const beforeDef = new Map(before.map(r => [r.relname, r.def]));
+        for (const r of after) {
+          const base = bases.get(r.relname) ?? [];
+          if (base.length !== 1) { expect(r.def).toBe(beforeDef.get(r.relname)); continue; } // e.g. user_current_plan (a join)
+          const tableCols = await cols(base[0].schema, base[0].table);
+          expect(await cols('public', r.relname)).toBe(tableCols);
+          if (beforeDef.get(r.relname) === r.def) continue;
+          // Only a view that was missing some of its table's columns may come back different
+          const beforeCols = (beforeDef.get(r.relname) ?? '').match(/^\s*SELECT\s+([\s\S]*?)\s+FROM\s/i)?.[1]
+            .split(',').map(s => s.trim()) ?? [];
+          expect(beforeCols.length < tableCols.split(',').length).toBe(true);
+        }
         const c2 = await pool.connect();
         try {
           const again = await restoreCompatViews(c2, { apply: true });
