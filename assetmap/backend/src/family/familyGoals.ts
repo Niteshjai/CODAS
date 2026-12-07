@@ -1,13 +1,44 @@
 import { Pool } from 'pg'
 import { FamilyError, familyVault, memberName } from './familyVault'
+import { getUserContact, mergeUserContacts } from '../platform/identityClient'
 
 export const GOAL_TYPES = [
   'education', 'home_purchase', 'emergency_fund', 'wedding', 'vacation',
   'retirement', 'vehicle', 'medical', 'other',
 ] as const
 
-const MAX_PAISE = 1_000_000_000_00 * 100 // ₹1,000 crore — sanity cap
+export const MAX_GOAL_PAISE = 1_000 * 1_00_00_000 * 100 // ₹1,000 crore — sanity cap
+const MAX_PAISE = MAX_GOAL_PAISE
 const formatINR = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`
+
+function validTargetDate(value: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || isNaN(Date.parse(value))) {
+    throw new FamilyError('Enter a valid target date')
+  }
+  if (value < new Date().toISOString().slice(0, 10)) throw new FamilyError('Target date must be in the future')
+  return value
+}
+
+function validTarget(paise: number): number {
+  if (!Number.isInteger(paise) || paise < 100_00) throw new FamilyError('Target amount must be at least ₹100')
+  if (paise > MAX_PAISE) throw new FamilyError('Target amount is too large (maximum ₹1,000 crore)')
+  return paise
+}
+
+/** The name the family sees for a user in this vault (their display name, else account name). */
+async function familyNameOf(pool: Pool, vaultId: string, userId: string): Promise<string> {
+  const [r, contact] = await Promise.all([
+    pool.query(`
+      SELECT fvm.display_name, fvm.invited_name
+        FROM family_vault_members fvm
+       WHERE fvm.user_id = $2 AND fvm.vault_id = $1 AND fvm.status = 'active'
+    `, [vaultId, userId]),
+    getUserContact(userId, { as: 'family' }),
+  ])
+  // An unknown (deleted) user had no row at all before: nothing to name
+  if (!contact) return memberName({})
+  return memberName({ ...(r.rows[0] ?? {}), user_name_enc: contact.nameEnc })
+}
 
 async function activeMemberUserIds(pool: Pool, vaultId: string): Promise<string[]> {
   const r = await pool.query(
@@ -36,17 +67,8 @@ export const familyGoals = {
     const name = (data.name ?? '').trim().replace(/\s+/g, ' ')
     if (name.length < 2 || name.length > 100) throw new FamilyError('Give the goal a name (2–100 characters)')
     if (!(GOAL_TYPES as readonly string[]).includes(data.goalType)) throw new FamilyError('Choose a goal type')
-    if (!Number.isInteger(data.targetAmountPaise) || data.targetAmountPaise < 100_00 || data.targetAmountPaise > MAX_PAISE) {
-      throw new FamilyError('Target amount must be at least ₹100')
-    }
-    let targetDate: string | null = null
-    if (data.targetDate) {
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(data.targetDate) || isNaN(Date.parse(data.targetDate))) {
-        throw new FamilyError('Enter a valid target date')
-      }
-      if (data.targetDate < new Date().toISOString().slice(0, 10)) throw new FamilyError('Target date must be in the future')
-      targetDate = data.targetDate
-    }
+    validTarget(data.targetAmountPaise)
+    const targetDate = data.targetDate ? validTargetDate(data.targetDate) : null
 
     // Contributors default to everyone; any listed must be active members of this vault
     const members = await activeMemberUserIds(pool, vaultId)
@@ -82,9 +104,9 @@ export const familyGoals = {
     amountPaise:number,
     note?:      string
   ): Promise<{ completed: boolean }> {
-    if (!Number.isInteger(amountPaise) || amountPaise < 1_00 || amountPaise > MAX_PAISE) {
-      throw new FamilyError('Enter an amount of at least ₹1')
-    }
+    if (!Number.isInteger(amountPaise) || amountPaise < 1_00) throw new FamilyError('Enter an amount of at least ₹1')
+    if (amountPaise > MAX_PAISE) throw new FamilyError('That amount is too large')
+    let contributionId = ''
 
     const client = await pool.connect()
     let goal: any
@@ -100,10 +122,12 @@ export const familyGoals = {
       if (!goal) throw new FamilyError('Goal not found', 404, 'NOT_FOUND')
       if (goal.status !== 'active') throw new FamilyError(`This goal is already ${goal.status}`, 409, 'GOAL_CLOSED')
 
-      await client.query(`
+      const ins = await client.query(`
         INSERT INTO family_goal_contributions (goal_id, user_id, amount_paise, note)
         VALUES ($1,$2,$3,$4)
+        RETURNING id
       `, [goalId, userId, amountPaise, note?.trim().slice(0, 200) || null])
+      contributionId = ins.rows[0].id
 
       const newTotal = Number(goal.current_amount_paise) + amountPaise
       completed = newTotal >= Number(goal.target_amount_paise)
@@ -120,13 +144,12 @@ export const familyGoals = {
       client.release()
     }
 
-    const who = await pool.query('SELECT name_encrypted AS user_name_enc FROM users WHERE id = $1', [userId])
-    const name = memberName(who.rows[0] ?? {})
+    const name = await familyNameOf(pool, vaultId, userId)
     await familyVault.logActivity(pool, vaultId, userId, {
       type: 'goal_contribution',
       title: `${name} added ${formatINR(amountPaise)} to ${goal.name}`,
       body: note?.trim().slice(0, 200) || null,
-      meta: { goalId },
+      meta: { goalId, contributionId },
     })
     if (completed) {
       await familyVault.logActivity(pool, vaultId, userId, {
@@ -134,6 +157,97 @@ export const familyGoals = {
       })
     }
     return { completed }
+  },
+
+  /** A member takes back one of their own contributions (e.g. a typo). Reopens a goal that drops below target. */
+  async removeContribution(
+    pool: Pool, vaultId: string, goalId: string, contributionId: string, userId: string
+  ): Promise<{ reopened: boolean }> {
+    const client = await pool.connect()
+    let reopened = false
+    try {
+      await client.query('BEGIN')
+      const g = await client.query(
+        'SELECT id, status, current_amount_paise, target_amount_paise FROM family_goals WHERE id = $1 AND vault_id = $2 FOR UPDATE',
+        [goalId, vaultId]
+      )
+      const goal = g.rows[0]
+      if (!goal || goal.status === 'cancelled') throw new FamilyError('Goal not found', 404, 'NOT_FOUND')
+
+      const c = await client.query(
+        'DELETE FROM family_goal_contributions WHERE id = $1 AND goal_id = $2 AND user_id = $3 RETURNING amount_paise',
+        [contributionId, goalId, userId]
+      )
+      if (!c.rows[0]) throw new FamilyError('You can only undo your own contributions', 404, 'NOT_FOUND')
+
+      const newTotal = Math.max(0, Number(goal.current_amount_paise) - Number(c.rows[0].amount_paise))
+      const status = newTotal >= Number(goal.target_amount_paise) ? 'completed' : 'active'
+      reopened = goal.status === 'completed' && status === 'active'
+      await client.query(
+        'UPDATE family_goals SET current_amount_paise = $2, status = $3, updated_at = NOW() WHERE id = $1',
+        [goalId, newTotal, status]
+      )
+      // The feed should not keep announcing money that was taken back
+      await client.query(
+        `DELETE FROM family_activity_feed WHERE vault_id = $1 AND activity_type = 'goal_contribution' AND metadata->>'contributionId' = $2`,
+        [vaultId, contributionId]
+      )
+      if (reopened) {
+        await client.query(
+          `DELETE FROM family_activity_feed WHERE vault_id = $1 AND activity_type = 'goal_completed' AND metadata->>'goalId' = $2`,
+          [vaultId, goalId]
+        )
+      }
+      await client.query('COMMIT')
+    } catch (err) {
+      await client.query('ROLLBACK')
+      throw err
+    } finally {
+      client.release()
+    }
+    return { reopened }
+  },
+
+  /** Creator or vault owner edits a goal's name, target, date or note. */
+  async updateGoal(
+    pool: Pool, vaultId: string, goalId: string, userId: string,
+    data: { name?: string; description?: string | null; targetAmountPaise?: number; targetDate?: string | null }
+  ): Promise<{ status: string }> {
+    const r = await pool.query(`
+      SELECT g.id, g.status, g.created_by_user_id, g.current_amount_paise, g.target_amount_paise, fv.primary_user_id
+        FROM family_goals g JOIN family_vaults fv ON fv.id = g.vault_id
+       WHERE g.id = $1 AND g.vault_id = $2
+    `, [goalId, vaultId])
+    const g = r.rows[0]
+    if (!g || g.status === 'cancelled') throw new FamilyError('Goal not found', 404, 'NOT_FOUND')
+    if (g.created_by_user_id !== userId && g.primary_user_id !== userId) {
+      throw new FamilyError('Only the person who created this goal or the vault owner can edit it', 403, 'FORBIDDEN')
+    }
+
+    const sets: string[] = []
+    const values: unknown[] = [goalId]
+    const add = (col: string, v: unknown) => { values.push(v); sets.push(`${col} = $${values.length}`) }
+
+    if (data.name !== undefined) {
+      const name = data.name.trim().replace(/\s+/g, ' ')
+      if (name.length < 2 || name.length > 100) throw new FamilyError('Give the goal a name (2–100 characters)')
+      add('name', name)
+    }
+    if (data.description !== undefined) add('description', data.description?.trim().slice(0, 500) || null)
+    if (data.targetDate !== undefined) add('target_date', data.targetDate ? validTargetDate(data.targetDate) : null)
+
+    let status = g.status as string
+    if (data.targetAmountPaise !== undefined) {
+      const target = validTarget(data.targetAmountPaise)
+      add('target_amount_paise', target)
+      // Raising the target above what's saved reopens a reached goal; lowering it can complete one
+      status = Number(g.current_amount_paise) >= target ? 'completed' : 'active'
+      add('status', status)
+    }
+    if (!sets.length) return { status }
+
+    await pool.query(`UPDATE family_goals SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1`, values)
+    return { status }
   },
 
   /** Creator or vault owner can cancel a goal. */
@@ -162,6 +276,7 @@ export const familyGoals = {
         g.created_by_user_id, g.created_at, fv.primary_user_id,
         COALESCE(json_agg(
           json_build_object(
+            'id',          gc.id,
             'amountPaise', gc.amount_paise,
             'note',        gc.note,
             'userId',      gc.user_id,
@@ -179,11 +294,11 @@ export const familyGoals = {
 
     // Resolve contributor names once (only people who are or were in this vault)
     const names = await pool.query(`
-      SELECT fvm.user_id, fvm.display_name, fvm.invited_name, u.name_encrypted AS user_name_enc
+      SELECT fvm.user_id, fvm.display_name, fvm.invited_name
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.user_id IS NOT NULL
     `, [vaultId])
+    await mergeUserContacts(names.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const nameOf = new Map(names.rows.map((r: any) => [r.user_id, memberName(r)]))
 
     return result.rows.map((g: any) => {
@@ -203,8 +318,10 @@ export const familyGoals = {
         targetDate:         g.target_date,
         createdAt:          g.created_at,
         canCancel:          g.created_by_user_id === viewerId || g.primary_user_id === viewerId,
+        canEdit:            g.created_by_user_id === viewerId || g.primary_user_id === viewerId,
         createdBy:          nameOf.get(g.created_by_user_id) ?? 'Former member',
         contributions:      (g.contributions as any[]).slice(0, 20).map(c => ({
+          id:          c.id,
           amountPaise: Number(c.amountPaise) || 0,
           note:        c.note,
           at:          c.at,

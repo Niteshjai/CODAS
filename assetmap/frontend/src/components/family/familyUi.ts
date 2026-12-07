@@ -23,8 +23,16 @@ export const ASSET_CLASS_LABELS: Record<string, string> = {
   PPF:              'PPF',
   INSURANCE_LIFE:   'Life insurance',
   INSURANCE_HEALTH: 'Health insurance',
+  INSURANCE_OTHER:  'Other insurance',
+  LAND:             'Land',
+  PROPERTY:         'Property',
   REAL_ESTATE:      'Property',
-  OTHER:            'Gold & other',
+  AGRICULTURAL_LAND_MANUAL: 'Agricultural land',
+  GOLD:             'Gold',
+  BOND:             'Bonds',
+  VEHICLE:          'Vehicles',
+  UNCLAIMED:        'Unclaimed money',
+  OTHER:            'Other assets',
 };
 export const assetClassLabel = (cls: string) => ASSET_CLASS_LABELS[cls] ?? cls.replace(/_/g, ' ').toLowerCase();
 
@@ -35,9 +43,9 @@ export const SHARING_OPTIONS: { key: keyof SharingKeys; label: string; hint: str
   { key: 'shareEquity',        label: 'Stocks',            hint: 'Demat holdings value' },
   { key: 'shareNps',           label: 'NPS',               hint: 'Pension corpus' },
   { key: 'shareEpf',           label: 'EPF & PPF',         hint: 'Provident fund balances' },
-  { key: 'shareInsurance',     label: 'Insurance',         hint: 'Policy values' },
+  { key: 'shareInsurance',     label: 'Insurance',         hint: 'Policies listed on your card; cover is not added to the total' },
   { key: 'shareLand',          label: 'Property',          hint: 'Land and real-estate records' },
-  { key: 'shareGold',          label: 'Gold & other',      hint: 'Off by default for privacy' },
+  { key: 'shareGold',          label: 'Gold & other',      hint: 'Gold, bonds, vehicles, unclaimed money. Off by default' },
 ];
 export interface SharingKeys {
   shareBankAccounts: boolean; shareFixedDeposits: boolean; shareMutualFunds: boolean; shareEquity: boolean;

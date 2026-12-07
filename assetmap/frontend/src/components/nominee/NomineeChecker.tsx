@@ -7,7 +7,7 @@ interface NomineeStatus {
   id: string;
   institution_name: string;
   fi_type: string;
-  has_nominee: boolean;
+  has_nominee: boolean | null;
   nomineeName: string | null;
   task_status?: string | null;
 }
@@ -16,6 +16,7 @@ interface Summary {
   total: number;
   withNominee: number;
   withoutNominee: number;
+  unverified?: number;   // source didn't report nominee status (not counted as missing)
   completionPct: number;
 }
 
@@ -56,18 +57,21 @@ export default function NomineeChecker({ data }: { data: { accounts: NomineeStat
         </div>
         <div>
           <div style={{ color: 'var(--text-primary)', fontWeight: 600, fontSize: 16 }}>{data.summary.withoutNominee} Missing</div>
-          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>{data.summary.withNominee} of {data.summary.total} accounts secured</div>
+          <div style={{ color: 'var(--text-secondary)', fontSize: 13 }}>
+            {data.summary.withNominee} of {data.summary.total} accounts secured
+            {(data.summary.unverified ?? 0) > 0 && <> · {data.summary.unverified} not verified</>}
+          </div>
         </div>
       </div>
 
-      {data.summary.withoutNominee > 0 && (
+      {(data.summary.withoutNominee > 0 || (data.summary.unverified ?? 0) > 0) && (
         <div className="mt-2 pt-2 border-t border-border flex-shrink-0">
           <Dialog open={showDetails} onOpenChange={setShowDetails}>
             <DialogTrigger asChild>
               <button
                 className="text-xs font-medium text-zinc-700 dark:text-zinc-300 hover:text-foreground hover:bg-muted/50 w-full text-center transition-colors bg-card py-2 rounded-xl border border-border/60 shadow-sm"
               >
-                Show Missing Nominees
+                {data.summary.withoutNominee > 0 ? 'Show Missing Nominees' : 'Show Unverified Nominees'}
               </button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[28rem] bg-card rounded-[28px] p-6 sm:p-8 border-0 shadow-2xl" style={{ minWidth: '350px', width: '90vw', maxWidth: '500px' }}>
@@ -79,7 +83,10 @@ export default function NomineeChecker({ data }: { data: { accounts: NomineeStat
                   <div key={acc.id} className={`flex justify-between items-center p-4 rounded-2xl border-l-[4px] shadow-sm ${acc.task_status ? 'bg-muted/25 border-zinc-400' : 'bg-amber-50/50 dark:bg-amber-950/40 border-amber-400'}`}>
                     <div>
                       <div className="font-semibold text-[15px] text-foreground">{acc.institution_name || 'Unknown'}</div>
-                      <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-widest mt-1.5">{acc.fi_type.replace('_', ' ')}</div>
+                      <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-widest mt-1.5">
+                        {acc.fi_type.replace('_', ' ')}
+                        {acc.has_nominee === null && <span className="ml-2 normal-case tracking-normal font-semibold">Not verified</span>}
+                      </div>
                     </div>
                     {acc.task_status ? (
                       <span className="text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-sm border text-zinc-600 dark:text-zinc-400 bg-muted/80 border-border/50">

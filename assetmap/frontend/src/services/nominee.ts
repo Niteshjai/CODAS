@@ -25,7 +25,7 @@ export interface MissingAccount {
   id:                 string;
   asset_class:        string;
   institution_name:   string;
-  has_nominee:        boolean;
+  has_nominee:        boolean | null;
   current_value_paise: string;
   last_synced_at:     string;
 }
@@ -84,6 +84,9 @@ export interface GuidedSession {
 export async function getMissingNominees(): Promise<{
   accounts: MissingAccount[];
   summary:  MissingSummary;
+  /** has_nominee === null: the source did not report nominee status */
+  unverified: MissingAccount[];
+  unverifiedSummary: { total: number; totalValuePaise: number };
 }> {
   const res = await api.get('/nominee/missing');
   return (res.data as any).data;

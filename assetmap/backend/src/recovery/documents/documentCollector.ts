@@ -5,6 +5,7 @@
 import { Pool } from 'pg'
 import { RECOVERY_CONFIGS, RecoveryType } from '../types/recoveryTypes'
 import { logger } from '../../utils/logger'
+import { getDigilockerUriEnc } from '../../platform/accountsClient'
 
 export const documentCollector = {
 
@@ -64,24 +65,20 @@ export const documentCollector = {
         const digiType = digilockerMap[doc.doc_type]
         if (!digiType) continue
 
-        // Check user's DigiLocker documents
-        const userDocs = await pool.query(`
-          SELECT digilocker_uri FROM canonical_assets
-          WHERE user_id = $1
-          AND primary_source = 'digilocker'
-          AND asset_subtype = $2
-          LIMIT 1
-        `, [userId, digiType])
+        // Check user's DigiLocker documents. The URI is an identifier (it embeds the document
+        // number), stored encrypted; it is copied as ciphertext, never decrypted here.
+        // The assets belong to accounts; a failed lookup is caught below (non-critical)
+        const uriEnc = await getDigilockerUriEnc(userId, digiType, { as: 'legacy' })
 
-        if (userDocs.rows[0]) {
+        if (uriEnc) {
           await pool.query(`
             UPDATE recovery_documents
-            SET digilocker_uri = $2,
+            SET digilocker_uri_enc = $2,
                 is_received    = true,
                 auto_fetched   = true,
                 uploaded_at    = NOW()
             WHERE id = $1
-          `, [doc.id, userDocs.rows[0].digilocker_uri])
+          `, [doc.id, uriEnc])
         }
       }
     } catch (error) {

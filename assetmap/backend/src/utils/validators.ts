@@ -71,7 +71,9 @@ export const ConsentCreateSchema = {
     },
     purpose: { type: 'string', minLength: 10, maxLength: 500 },
     dateRangeStart: { type: 'string', format: 'date' },
-    dateRangeEnd: { type: 'string', format: 'date' }
+    dateRangeEnd: { type: 'string', format: 'date' },
+    // Renewal: the stale consent this one replaces (retired after the new one's first fetch)
+    replacesConsentId: { type: 'string', minLength: 1, maxLength: 255 }
   },
   additionalProperties: false
 };
@@ -432,7 +434,10 @@ export const AlertsPreferencesSchema = {
     marketing: { type: 'boolean' },
     balanceDrop: { type: 'boolean' },
     newAccount: { type: 'boolean' },
-    landChange: { type: 'boolean' }
+    landChange: { type: 'boolean' },
+    budgetAlerts: { type: 'boolean' },
+    billReminders: { type: 'boolean' },
+    spendAlertSms: { type: 'boolean' }
   },
   // Keys are mapped to columns through a whitelist; anything else is rejected outright
   additionalProperties: false

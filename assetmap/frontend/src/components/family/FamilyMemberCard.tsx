@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useFamilyStore, type Member, type MemberSummary } from '../../store/familyStore';
 import { assetClassLabel, cardClass, daysUntil, initials, relationshipLabel, rupeesCompact } from './familyUi';
+import { copyInviteLink, inviteShareText } from './InviteLinkActions';
 
 interface Props {
   member: Member;
@@ -41,7 +42,18 @@ export default function FamilyMemberCard({ member, summary, viewerIsOwner, onOpe
     setBusy(true);
     try {
       const res = await resendInvite(member.id);
-      toast.success(res.smsSent ? `Invitation re-sent to ${member.displayName}` : `Invitation renewed for 7 days. ${member.displayName} will see it when they sign in.`);
+      const url = res.inviteUrl;
+      toast.success(
+        res.smsSent ? `Invitation re-sent to ${member.displayName}` : `Invitation renewed for 7 days. Share the new link with ${member.displayName}.`,
+        url ? {
+          duration: 10000,
+          description: 'The previous link no longer works.',
+          action: {
+            label: 'Copy link',
+            onClick: () => { void copyInviteLink(url).then(ok => ok ? toast.success('Invitation link copied') : window.open(`https://wa.me/?text=${encodeURIComponent(inviteShareText(url))}`, '_blank', 'noopener')); },
+          },
+        } : undefined,
+      );
     } catch (err: any) {
       toast.error(err.message);
     } finally {

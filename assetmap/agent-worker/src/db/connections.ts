@@ -19,8 +19,17 @@ export function getPool(): pg.Pool {
       connectionTimeoutMillis: 5000,
       statement_timeout: 15000,
       idle_in_transaction_session_timeout: 60000,
-      // Mirrors the backend: Azure Postgres requires TLS with a verified certificate
-      ssl: config.isProduction() ? { rejectUnauthorized: true } : undefined,
+      // Tables live in the service schemas since migration 056 (public holds only temporary views).
+      // Keep in sync with SEARCH_PATH in backend/src/platform/ownership.ts. PG_SEARCH_PATH_MODE=off
+      // leaves it to the database default, for a pooler that rejects startup options.
+      ...(process.env.PG_SEARCH_PATH_MODE === 'off'
+        ? {}
+        : { options: '-c search_path=identity,accounts,spend,legacy,family,commerce,platform,public' }),
+      // Mirrors the backend: TLS with a verified certificate in production, except over a Cloud SQL
+      // unix socket (?host=/cloudsql/...), which the Cloud Run connector already encrypts
+      ssl: config.isProduction() && !/[?&]host=(\/|%2F)/i.test(process.env.DATABASE_URL ?? '')
+        ? { rejectUnauthorized: true }
+        : undefined,
     })
     pool.on('error', err => {
       console.error('[DB] Idle client error:', err.message)

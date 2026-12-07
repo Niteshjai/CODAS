@@ -1,15 +1,15 @@
 import cron    from 'node-cron'
 import { Pool } from 'pg'
-import { familyAggregator } from '../family/familyAggregator'
+import { familyAggregator, currentSnapshotMonth } from '../family/familyAggregator'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 export function startFamilySnapshotWorker(pool: Pool): void {
   // Runs at 11:30PM IST on the last day of each month (fires 28th-31st, skips non-last days)
-  cron.schedule('30 23 28-31 * *', async () => {
-    // Only run on actual last day of month
-    const tomorrow = new Date()
-    tomorrow.setDate(tomorrow.getDate() + 1)
-    if (tomorrow.getDate() !== 1) return
+  cron.schedule('30 23 28-31 * *', cronExclusive('family-snapshot', async () => {
+    // Only run on the actual last day of the month (in IST, whatever the server timezone)
+    const tomorrowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000 + 24 * 60 * 60 * 1000)
+    if (tomorrowIST.getUTCDate() !== 1) return
 
     logger.info('[FamilySnapshot] Starting monthly vault snapshot')
 
@@ -30,36 +30,7 @@ export function startFamilySnapshotWorker(pool: Pool): void {
           pool, vault.id, vault.primary_user_id
         )
 
-        const memberBreakdown = Object.fromEntries(
-          data.members.map(m => [m.userId, {
-            name:       m.name,
-            totalPaise: m.totalPaise,
-          }])
-        )
-
-        const snapshotMonth = new Date()
-        snapshotMonth.setDate(1)
-
-        await pool.query(`
-          INSERT INTO family_networth_snapshots (
-            vault_id, snapshot_month,
-            total_paise, member_breakdown,
-            asset_breakdown, member_count
-          ) VALUES ($1,$2,$3,$4,$5,$6)
-          ON CONFLICT (vault_id, snapshot_month)
-          DO UPDATE SET
-            total_paise      = EXCLUDED.total_paise,
-            member_breakdown = EXCLUDED.member_breakdown,
-            asset_breakdown  = EXCLUDED.asset_breakdown,
-            member_count     = EXCLUDED.member_count
-        `, [
-          vault.id,
-          snapshotMonth.toISOString().split('T')[0],
-          data.totalPaise,
-          JSON.stringify(memberBreakdown),
-          JSON.stringify(data.byAssetClass),
-          data.memberCount
-        ])
+        await familyAggregator.recordSnapshot(pool, vault.id, data, currentSnapshotMonth())
 
         // Check for net worth milestone
         await checkMilestones(pool, vault.id, data.totalPaise)
@@ -71,7 +42,7 @@ export function startFamilySnapshotWorker(pool: Pool): void {
     }
 
     logger.info(`[FamilySnapshot] Done — ${vaults.rows.length} vaults`)
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[FamilySnapshot] Worker registered — runs monthly')
 }

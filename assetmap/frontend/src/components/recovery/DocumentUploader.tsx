@@ -2,8 +2,9 @@
 // Document Uploader — Guided document upload with checklist
 // ═══════════════════════════════════════════════════════════════
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { uploadRecoveryDocument } from '../../services/recovery'
+import { validateDocumentFile } from '../../services/documents'
 import { CheckCircle2, Upload, Zap, FileText, AlertCircle } from 'lucide-react'
 
 interface Document {
@@ -27,6 +28,8 @@ interface DocumentUploaderProps {
 export default function DocumentUploader({ caseId, documents, onDocumentUploaded }: DocumentUploaderProps) {
   const [uploading, setUploading] = useState<string | null>(null)
   const [error, setError] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const pending = useRef<Document | null>(null)
 
   const required = documents.filter(d => d.is_required)
   const optional = documents.filter(d => !d.is_required)
@@ -34,29 +37,42 @@ export default function DocumentUploader({ caseId, documents, onDocumentUploaded
   const totalRequired = required.length
   const pctDone = totalRequired > 0 ? Math.round((receivedCount / totalRequired) * 100) : 0
 
-  const handleUpload = async (doc: Document) => {
+  const pickFile = (doc: Document) => {
+    pending.current = doc
+    inputRef.current?.click()
+  }
+
+  const handleUpload = async (doc: Document, file: File) => {
+    const problem = validateDocumentFile(file)
+    if (problem) { setError(problem); return }
     setUploading(doc.doc_type)
     setError('')
 
     try {
-      // Simulate file selection (in production, use file input)
-      const fileName = `${doc.doc_type}_${Date.now()}.pdf`
-      await uploadRecoveryDocument(caseId, {
-        docType:       doc.doc_type,
-        fileName,
-        fileSizeBytes: 1024000,
-        mimeType:      'application/pdf',
-      })
+      await uploadRecoveryDocument(caseId, { docType: doc.doc_type, file })
       onDocumentUploaded()
     } catch (err: any) {
       setError(err.message || 'Upload failed')
     } finally {
       setUploading(null)
+      if (inputRef.current) inputRef.current.value = ''
     }
   }
 
   return (
     <div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        className="sr-only"
+        aria-label="Choose a document to upload"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          const doc = pending.current
+          if (file && doc) void handleUpload(doc, file)
+        }}
+      />
       {/* Progress header */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-[15px] font-semibold text-foreground">Required Documents</h3>
@@ -87,7 +103,7 @@ export default function DocumentUploader({ caseId, documents, onDocumentUploaded
             key={doc.id}
             doc={doc}
             isUploading={uploading === doc.doc_type}
-            onUpload={() => handleUpload(doc)}
+            onUpload={() => pickFile(doc)}
           />
         ))}
       </div>
@@ -104,7 +120,7 @@ export default function DocumentUploader({ caseId, documents, onDocumentUploaded
                 key={doc.id}
                 doc={doc}
                 isUploading={uploading === doc.doc_type}
-                onUpload={() => handleUpload(doc)}
+                onUpload={() => pickFile(doc)}
               />
             ))}
           </div>

@@ -1,10 +1,11 @@
 import cron from 'node-cron';
 import { pool } from '../db/connection';
 import { logger } from '../utils/logger';
+import { cronExclusive } from '../runtime/jobLock'
 
 export function startStatusSweeper() {
   // Run every 6 hours
-  cron.schedule('0 */6 * * *', async () => {
+  cron.schedule('0 */6 * * *', cronExclusive('status-sweeper', async () => {
     logger.info('[Cron Sweeper] Running sweep for stale PENDING_RTA nomination requests');
 
     try {
@@ -46,7 +47,7 @@ export function startStatusSweeper() {
     } catch (error) {
       logger.error('[Cron Sweeper] Failed to run sweeper query', { error: (error as Error).message });
     }
-  }, { timezone: 'Asia/Kolkata' });
+  }), { timezone: 'Asia/Kolkata' });
 
   logger.info('[Cron Sweeper] Registered sweeper for stale PENDING_RTA requests');
 }

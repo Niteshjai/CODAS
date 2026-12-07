@@ -6,6 +6,7 @@ import { loadRunContext } from '../runContext'
 import { getPool, getRedis } from '../../db/connections'
 import { writeAuditLog } from '../../services/auditLogger'
 import { config } from '../../config'
+import type { Queryable } from '../../db/types'
 import { AGENT_QUEUE_NAME } from './agentQueue'
 
 // ─────────────────────────────────────────────
@@ -94,13 +95,40 @@ async function markCompleted(db: pg.PoolClient, data: AgentJobData, outcome: Run
   })
 }
 
+/** Job that must not be retried AND must not touch agent_runs (bad data, unknown or foreign run). */
+class RejectedJobError extends UnrecoverableError {}
+
+/**
+ * Where failure bookkeeping is written: the run's own connection while it is
+ * healthy (no extra pool connection is needed when several runs fail at once),
+ * else the pool. A Postgres error (it has a SQLSTATE `code`, e.g. 23505) means the
+ * connection is fine and is rethrown; anything else (connection lost) marks the
+ * client broken and retries the statement on the pool.
+ */
+class FailureRecorder implements Queryable {
+  broken = false
+  constructor(private readonly pool: pg.Pool, private readonly client: pg.PoolClient | undefined) {}
+
+  async query<R extends pg.QueryResultRow = any>(text: string, values?: unknown[]): Promise<pg.QueryResult<R>> {
+    if (this.client && !this.broken) {
+      try {
+        return await this.client.query<R>(text, values)
+      } catch (err: any) {
+        if (typeof err?.code === 'string' && /^[0-9A-Z]{5}$/.test(err.code)) throw err
+        this.broken = true
+      }
+    }
+    return this.pool.query<R>(text, values)
+  }
+}
+
 /**
  * Attempt failed. With attempts left the run goes back to `queued` (or is
  * cancelled if another run is already queued for the user); otherwise it is
  * marked `failed` and audited. Always throws, so BullMQ records the outcome.
  */
 async function handleAttemptFailure(
-  pool: pg.Pool,
+  db: Queryable,
   data: AgentJobData,
   err: unknown,
   attempt: number,
@@ -111,7 +139,7 @@ async function handleAttemptFailure(
 
   if (!final) {
     try {
-      await pool.query(`
+      await db.query(`
         UPDATE agent_runs
            SET status = 'queued', current_step = NULL, error_message = $2
          WHERE id = $1 AND status IN ('running', 'queued')
@@ -119,71 +147,86 @@ async function handleAttemptFailure(
     } catch (updateErr: any) {
       if (updateErr?.code === '23505') {
         // Another run is already queued for this user and will read the same (newer) data
-        await pool.query(`
+        await db.query(`
           UPDATE agent_runs
              SET status = 'cancelled', completed_at = NOW(), current_step = NULL,
                  error_message = 'Superseded'
            WHERE id = $1 AND status NOT IN ('completed', 'partial', 'failed', 'cancelled')
-        `, [data.runId]).catch(e => console.error(`[Worker] run ${data.runId}: could not cancel: ${e.message}`))
+        `, [data.runId]).catch(e => console.error(`[Worker] run ${data.runId}: could not cancel: ${safeMessage(e)}`))
         console.warn(`[Worker] run ${data.runId}: superseded by a queued run; not retrying`)
         throw new UnrecoverableError('Superseded by a newer queued run')
       }
-      console.error(`[Worker] run ${data.runId}: could not requeue: ${updateErr?.message}`)
+      console.error(`[Worker] run ${data.runId}: could not requeue: ${safeMessage(updateErr)}`)
     }
     console.warn(`[Worker] run ${data.runId}: attempt ${attempt}/${maxAttempts} failed, will retry: ${message}`)
     throw err
   }
 
   try {
-    const res = await pool.query(`
-      UPDATE agent_runs SET
-        status        = 'failed',
-        completed_at  = NOW(),
-        duration_ms   = (EXTRACT(EPOCH FROM (NOW() - COALESCE(started_at, queued_at))) * 1000)::int,
-        error_message = $2,
-        error_stack   = NULL,
-        current_step  = NULL
-      WHERE id = $1 AND status NOT IN ('completed', 'partial', 'cancelled')
-      RETURNING id
-    `, [data.runId, message])
-    if (res.rows.length) {
-      await writeAuditLog(pool, {
-        userId:     data.userId,
-        action:     'AGENT_RUN_FAILED',
-        entityType: 'agent_runs',
-        entityId:   data.runId,
-        metadata:   { triggerType: data.triggerType, attempts: attempt },
-      })
-    }
+    await markRunFailed(db, data.runId, data.userId, message, { triggerType: data.triggerType, attempts: attempt })
   } catch (updateErr: any) {
-    console.error(`[Worker] run ${data.runId}: could not record failure: ${updateErr?.message}`)
+    // worker.on('failed') reconciles the row once BullMQ has recorded the final failure
+    console.error(`[Worker] run ${data.runId}: could not record failure: ${safeMessage(updateErr)}`)
   }
   console.error(`[Worker] run ${data.runId}: failed after ${attempt} attempt(s): ${message}`)
   throw err
 }
 
+/** Mark a non-terminal run failed and audit it. Returns false if it was already terminal. */
+async function markRunFailed(
+  db: Queryable,
+  runId: string,
+  userId: string,
+  message: string,
+  metadata: Record<string, unknown>,
+): Promise<boolean> {
+  const res = await db.query(`
+    UPDATE agent_runs SET
+      status        = 'failed',
+      completed_at  = NOW(),
+      duration_ms   = (EXTRACT(EPOCH FROM (NOW() - COALESCE(started_at, queued_at))) * 1000)::int,
+      error_message = $2,
+      error_stack   = NULL,
+      current_step  = NULL
+    WHERE id = $1 AND status NOT IN ('completed', 'partial', 'failed', 'cancelled')
+    RETURNING id
+  `, [runId, message])
+  if (res.rows.length === 0) return false
+  await writeAuditLog(db, {
+    userId,
+    action:     'AGENT_RUN_FAILED',
+    entityType: 'agent_runs',
+    entityId:   runId,
+    metadata,
+  })
+  return true
+}
+
 async function processAgentJob(pool: pg.Pool, job: Job, token?: string): Promise<unknown> {
   const parsed = AgentJobDataSchema.safeParse(job.data)
-  if (!parsed.success) throw new UnrecoverableError('Invalid job data')
+  if (!parsed.success) throw new RejectedJobError('Invalid job data')
   const data        = parsed.data
   const attempt     = job.attemptsMade + 1
   const maxAttempts = job.opts.attempts ?? 1
 
-  const run = await pool.query<{ status: string; user_id: string; queued_at: Date }>(
-    `SELECT status, user_id, queued_at FROM agent_runs WHERE id = $1`, [data.runId],
-  )
-  const row = run.rows[0]
-  if (!row) throw new UnrecoverableError('Run not found')
-  if (row.user_id !== data.userId) throw new UnrecoverableError('Run does not belong to the job user')
-  if (TERMINAL.has(row.status)) {
-    console.log(`[Worker] run ${data.runId} is already ${row.status}; skipping job`)
-    return { skipped: true, status: row.status }
-  }
-
-  const client = await pool.connect()
+  let client: pg.PoolClient | undefined
   let locked = false
   let destroyClient = false
   try {
+    // Inside the try: a DB blip here (or a pool connect timeout) is a failed attempt
+    // like any other, so the row never stays 'queued' behind a failed job.
+    const run = await pool.query<{ status: string; user_id: string; queued_at: Date }>(
+      `SELECT status, user_id, queued_at FROM agent_runs WHERE id = $1`, [data.runId],
+    )
+    const row = run.rows[0]
+    if (!row) throw new RejectedJobError('Run not found')
+    if (row.user_id !== data.userId) throw new RejectedJobError('Run does not belong to the job user')
+    if (TERMINAL.has(row.status)) {
+      console.log(`[Worker] run ${data.runId} is already ${row.status}; skipping job`)
+      return { skipped: true, status: row.status }
+    }
+
+    client = await pool.connect()
     const lock = await client.query<{ ok: boolean }>(
       `SELECT pg_try_advisory_lock(hashtext($1)) AS ok`, [lockKey(data.userId)],
     )
@@ -232,15 +275,44 @@ async function processAgentJob(pool: pg.Pool, job: Job, token?: string): Promise
     )
     return { status: outcome.status, created: outcome.recordsCreated, updated: outcome.recordsUpdated }
   } catch (err) {
-    if (err instanceof DelayedError) throw err
-    return await handleAttemptFailure(pool, data, err, attempt, maxAttempts)
-  } finally {
-    if (locked) {
-      await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [lockKey(data.userId)])
-        .catch(() => { destroyClient = true }) // dropping the connection releases the lock
+    if (err instanceof DelayedError || err instanceof RejectedJobError) throw err
+    // Recorded on the run's own connection (it still holds the lock); the pool only
+    // if that connection is gone. inject has already rolled back its transaction.
+    const recorder = new FailureRecorder(pool, client)
+    try {
+      return await handleAttemptFailure(recorder, data, err, attempt, maxAttempts)
+    } finally {
+      if (recorder.broken) destroyClient = true
     }
-    client.release(destroyClient || undefined)
+  } finally {
+    if (client) {
+      if (locked && !destroyClient) {
+        await client.query(`SELECT pg_advisory_unlock(hashtext($1))`, [lockKey(data.userId)])
+          .catch(() => { destroyClient = true }) // dropping the connection releases the lock
+      }
+      client.release(destroyClient || undefined)
+    }
   }
+}
+
+/**
+ * Safety net for runs whose job reached a final failure without the processor
+ * recording it: a stalled job past maxStalledCount (BullMQ fails it without calling
+ * the processor), or a failure the processor could not write (DB down). Any
+ * non-terminal row of that job's run is marked failed.
+ */
+async function reconcileFailedJob(pool: pg.Pool, job: Job | undefined, err: Error): Promise<void> {
+  if (!job?.id || err instanceof DelayedError || err instanceof RejectedJobError) return
+  // 'failed' is emitted for every failed attempt; only a job BullMQ has finally failed counts
+  if ((await job.getState()) !== 'failed') return
+  const parsed = AgentJobDataSchema.safeParse(job.data)
+  if (!parsed.success || parsed.data.runId !== job.id) return
+  const recorded = await markRunFailed(
+    pool, parsed.data.runId, parsed.data.userId,
+    `Job failed: ${safeMessage(err)}`,
+    { triggerType: parsed.data.triggerType, attempts: job.attemptsMade, reconciled: true },
+  )
+  if (recorded) console.warn(`[Worker] run ${parsed.data.runId}: job failed outside the processor; marked failed`)
 }
 
 export function startAgentWorker(): Worker {
@@ -261,6 +333,8 @@ export function startAgentWorker(): Worker {
   worker.on('failed', (job, err) => {
     if (err instanceof DelayedError) return
     console.error(`[Worker] job ${job?.id} failed (attempt ${job?.attemptsMade}): ${safeMessage(err)}`)
+    reconcileFailedJob(pool, job, err).catch(e =>
+      console.error(`[Worker] job ${job?.id}: could not reconcile run state: ${safeMessage(e)}`))
   })
 
   worker.on('error', err => {

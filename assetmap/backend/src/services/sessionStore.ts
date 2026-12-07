@@ -1,9 +1,14 @@
 import { kvStore } from '../db/connection'
 import { encryptPII, decryptPII } from '../utils/encryption'
+// The read side of a session (get, isBlocked) is the cross-service contract in platform/sessions.ts
+import {
+  SESSION_PREFIX, BLOCKLIST_PREFIX, REVOKED_BEFORE_PREFIX, SESSION_TTL, readSession, isSessionBlocked,
+  type SessionData,
+} from '../platform/sessions'
 
-const SESSION_PREFIX = 'session:'
+export type { SessionData }
+
 const REFRESH_PREFIX = 'refresh:'
-const BLOCKLIST_PREFIX = 'blocked:'
 // Set when a refresh token is consumed: lets a second use be told apart from a race or a theft
 const REFRESH_USED_PREFIX = 'refresh_used:'
 // For REFRESH_RACE_WINDOW_MS after a rotation: the pair it produced (refresh token encrypted), so a
@@ -11,25 +16,10 @@ const REFRESH_USED_PREFIX = 'refresh_used:'
 const REFRESH_REPLAY_PREFIX = 'refresh_replay:'
 // Latest live session of a login "family" (a login plus every rotation after it)
 const FAMILY_PREFIX = 'session_family:'
-// "Sign out everywhere": every session of this user whose login (authTime) is at or before this
-// time is invalid
-const REVOKED_BEFORE_PREFIX = 'sessions_revoked_before:'
-
-const SESSION_TTL = 60 * 60 * 24 * 7      // matches the refresh token lifetime
 const BLOCKLIST_TTL = 60 * 15              // longest access-token lifetime
 // Two tabs (or a request and a tab) refreshing at the same moment both present the same token.
 // The loser is told to retry with the winner's token instead of being treated as an attacker.
 export const REFRESH_RACE_WINDOW_MS = 30_000
-
-export interface SessionData {
-  userId: string
-  role: string
-  twoFactorVerified?: boolean
-  familyId?: string
-  /** When the login family started. Kept across refreshes, so "sign out everywhere" ends them all. */
-  authTime?: number
-  createdAt?: number
-}
 
 export type RefreshOutcome =
   | { kind: 'ok' }
@@ -58,16 +48,7 @@ export const sessionStore = {
   },
 
   /** Throws if the store is unreachable — callers must not treat that as "no session". */
-  async get(sessionId: string): Promise<SessionData | null> {
-    const data = await kvStore.get(`${SESSION_PREFIX}${sessionId}`)
-    if (!data) return null
-    const parsed = JSON.parse(data) as SessionData
-    const revokedBefore = await kvStore.get(`${REVOKED_BEFORE_PREFIX}${parsed.userId}`)
-    // Sessions written before authTime existed fall back to their own creation time
-    if (revokedBefore && (parsed.authTime ?? parsed.createdAt ?? 0) <= Number(revokedBefore)) return null
-    await kvStore.expire(`${SESSION_PREFIX}${sessionId}`, SESSION_TTL)
-    return parsed
-  },
+  get: (sessionId: string): Promise<SessionData | null> => readSession(sessionId),
 
   async revoke(sessionId: string): Promise<void> {
     await kvStore.del(`${SESSION_PREFIX}${sessionId}`)
@@ -75,10 +56,7 @@ export const sessionStore = {
     await kvStore.setex(`${BLOCKLIST_PREFIX}${sessionId}`, BLOCKLIST_TTL, '1')
   },
 
-  async isBlocked(sessionId: string): Promise<boolean> {
-    const result = await kvStore.get(`${BLOCKLIST_PREFIX}${sessionId}`)
-    return result === '1'
-  },
+  isBlocked: (sessionId: string): Promise<boolean> => isSessionBlocked(sessionId),
 
   /** O(1): no key scan. Every existing session of the user stops validating immediately. */
   async revokeAllForUser(userId: string): Promise<void> {

@@ -1,5 +1,5 @@
 import { FastifyRequest, FastifyReply } from 'fastify'
-import { sessionStore } from '../services/sessionStore'
+import { readSession, isSessionBlocked } from '../platform/sessions'
 
 export async function verifyAccessToken(
   request: FastifyRequest,
@@ -46,8 +46,8 @@ export async function verifyAccessToken(
   let session, blocked
   try {
     ;[session, blocked] = await Promise.all([
-      sessionStore.get(payload.sessionId),
-      sessionStore.isBlocked(payload.sessionId)
+      readSession(payload.sessionId),
+      isSessionBlocked(payload.sessionId)
     ])
   } catch (err) {
     request.log.error({ err: (err as Error).message }, 'Session store unavailable')

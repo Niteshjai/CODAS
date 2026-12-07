@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Target, Plus, Loader2, Trash2, PartyPopper, CalendarDays, ChevronDown } from 'lucide-react';
+import { Target, Plus, Loader2, Trash2, PartyPopper, CalendarDays, ChevronDown, Pencil, Undo2, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
@@ -106,8 +106,103 @@ function NewGoalDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o
   );
 }
 
+const rupeesInput = (paise: number) => String(Math.round(paise / 100));
+
+function EditGoalDialog({ goal, open, onOpenChange }: { goal: Goal; open: boolean; onOpenChange: (o: boolean) => void }) {
+  const updateGoal = useFamilyStore((s) => s.updateGoal);
+  const initial = () => ({
+    name: goal.name,
+    target: rupeesInput(goal.targetAmountPaise),
+    targetDate: goal.targetDate ? String(goal.targetDate).slice(0, 10) : '',
+    description: goal.description ?? '',
+  });
+  const [form, setForm] = useState(initial);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const onOpen = (o: boolean) => { if (o) { setForm(initial()); setErrors({}); } onOpenChange(o); };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const start = initial();
+    const next: Record<string, string> = {};
+    const name = form.name.trim();
+    const target = toPaise(form.target);
+    if (name.length < 2) next.name = 'Give the goal a name';
+    if (!Number.isFinite(target) || target < 100_00) next.target = 'Enter at least ₹100';
+    if (form.targetDate && form.targetDate !== start.targetDate && form.targetDate <= today) next.targetDate = 'Pick a future date';
+    setErrors(next);
+    if (Object.keys(next).length) return;
+
+    // Send only what changed (an unchanged past date must not be re-validated as "in the future")
+    const patch: { name?: string; description?: string | null; targetAmountPaise?: number; targetDate?: string | null } = {};
+    if (name !== goal.name) patch.name = name;
+    if (target !== goal.targetAmountPaise) patch.targetAmountPaise = target;
+    if (form.targetDate !== start.targetDate) patch.targetDate = form.targetDate || null;
+    if (form.description.trim() !== (goal.description ?? '')) patch.description = form.description.trim() || null;
+    if (!Object.keys(patch).length) { onOpenChange(false); return; }
+
+    setSaving(true);
+    try {
+      const res = await updateGoal(goal.id, patch);
+      toast.success(res.status === 'completed' && goal.status !== 'completed' ? `🎉 ${name} has reached its new target` : 'Goal updated');
+      onOpenChange(false);
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpen}>
+      <DialogContent className="max-w-[28rem] max-h-[90dvh] overflow-y-auto rounded-2xl border-border bg-card p-0 gap-0">
+        <DialogHeader className="border-b border-border p-6 pr-14 text-left">
+          <DialogTitle className="text-base font-semibold text-foreground">Edit goal</DialogTitle>
+          <DialogDescription className="text-xs text-muted-foreground">Changes are visible to everyone in the vault.</DialogDescription>
+        </DialogHeader>
+        <form onSubmit={submit} noValidate className="p-6 space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor={`edit-name-${goal.id}`}>Name</Label>
+            <input id={`edit-name-${goal.id}`} maxLength={100} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} className={inputClass} aria-invalid={!!errors.name} />
+            {errors.name && <p className="text-xs text-destructive">{errors.name}</p>}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor={`edit-target-${goal.id}`}>Target amount (₹)</Label>
+              <input id={`edit-target-${goal.id}`} inputMode="decimal" value={form.target} onChange={(e) => setForm({ ...form, target: e.target.value.replace(/[^0-9.,]/g, '') })} className={inputClass} aria-invalid={!!errors.target} />
+              {errors.target && <p className="text-xs text-destructive">{errors.target}</p>}
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor={`edit-date-${goal.id}`}>Target date</Label>
+              <input id={`edit-date-${goal.id}`} type="date" min={today} value={form.targetDate} onChange={(e) => setForm({ ...form, targetDate: e.target.value })} className={inputClass} aria-invalid={!!errors.targetDate} />
+              {errors.targetDate && <p className="text-xs text-destructive">{errors.targetDate}</p>}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`edit-desc-${goal.id}`}>Note <span className="text-muted-foreground font-normal">(optional)</span></Label>
+            <textarea id={`edit-desc-${goal.id}`} maxLength={500} rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className={`${inputClass} h-auto py-2 resize-none`} />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            Already saved: {rupees(goal.currentAmountPaise)}. Raising the target above this reopens a reached goal.
+          </p>
+          <div className="pt-2 grid grid-cols-2 gap-3">
+            <Button type="button" variant="outline" className="h-10 rounded-xl" onClick={() => onOpenChange(false)}>Cancel</Button>
+            <Button type="submit" className="h-10 rounded-xl" disabled={saving}>
+              {saving ? <><Loader2 className="size-4 animate-spin" /> Saving…</> : 'Save changes'}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function GoalCard({ goal }: { goal: Goal }) {
-  const { contribute, cancelGoal } = useFamilyStore();
+  const { contribute, cancelGoal, removeContribution } = useFamilyStore();
+  const [editing, setEditing] = useState(false);
+  const [undoingId, setUndoingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
@@ -118,8 +213,21 @@ function GoalCard({ goal }: { goal: Goal }) {
   const [removing, setRemoving] = useState(false);
   const done = goal.status === 'completed';
 
-  const monthlyNeeded = !done && goal.targetDate && goal.remainingPaise > 0
+  const overdue = !done && !!goal.targetDate && String(goal.targetDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+  const monthlyNeeded = !done && !overdue && goal.targetDate && goal.remainingPaise > 0
     ? goal.remainingPaise / monthsUntil(goal.targetDate) : null;
+
+  const undo = async (contributionId: string, amountPaise: number) => {
+    setUndoingId(contributionId);
+    try {
+      const res = await removeContribution(goal.id, contributionId);
+      toast.success(res.reopened ? `${rupees(amountPaise)} removed — ${goal.name} is open again` : `${rupees(amountPaise)} removed from ${goal.name}`);
+    } catch (err: any) {
+      toast.error(err.message);
+    } finally {
+      setUndoingId(null);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,6 +268,7 @@ function GoalCard({ goal }: { goal: Goal }) {
             <div className="min-w-0">
               <h4 className="font-semibold text-sm text-foreground truncate">{goal.name}</h4>
               <p className="text-[11px] text-muted-foreground">{goalTypeLabel(goal.goalType)} · by {goal.createdBy}</p>
+              {goal.description && <p className="mt-0.5 text-[11px] text-muted-foreground line-clamp-2">{goal.description}</p>}
             </div>
             <div className="text-right shrink-0">
               <p className="font-semibold text-sm text-foreground tabular-nums">{rupeesCompact(goal.currentAmountPaise)}</p>
@@ -176,11 +285,18 @@ function GoalCard({ goal }: { goal: Goal }) {
               {done ? <span className="inline-flex items-center gap-1"><PartyPopper className="size-3" />Goal reached</span> : `${goal.progressPct}% · ${rupeesCompact(goal.remainingPaise)} to go`}
             </span>
             {goal.targetDate && (
-              <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <CalendarDays className="size-3" />
-                {formatDate(goal.targetDate)}
-                {monthlyNeeded ? ` · ~${rupeesCompact(monthlyNeeded)}/month` : ''}
-              </span>
+              overdue ? (
+                <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
+                  <AlertTriangle className="size-3" />
+                  Target date {formatDate(goal.targetDate)} passed
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-muted-foreground">
+                  <CalendarDays className="size-3" />
+                  {formatDate(goal.targetDate)}
+                  {monthlyNeeded ? ` · ~${rupeesCompact(monthlyNeeded)}/month` : ''}
+                </span>
+              )
             )}
           </div>
 
@@ -196,8 +312,13 @@ function GoalCard({ goal }: { goal: Goal }) {
                 <ChevronDown className={`size-3 transition-transform ${showHistory ? 'rotate-180' : ''}`} />
               </button>
             )}
+            {goal.canEdit && (
+              <button type="button" onClick={() => setEditing(true)} className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Edit goal ${goal.name}`}>
+                <Pencil className="size-3" /> {overdue ? 'Change date' : 'Edit'}
+              </button>
+            )}
             {goal.canCancel && (
-              <button type="button" onClick={() => setConfirmRemove(true)} className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive" aria-label={`Remove goal ${goal.name}`}>
+              <button type="button" onClick={() => setConfirmRemove(true)} className={`${goal.canEdit ? '' : 'ml-auto '}inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:bg-destructive/10 hover:text-destructive`} aria-label={`Remove goal ${goal.name}`}>
                 <Trash2 className="size-3" /> Remove
               </button>
             )}
@@ -231,9 +352,20 @@ function GoalCard({ goal }: { goal: Goal }) {
           {showHistory && (
             <ul className="mt-3 space-y-1.5 border-l-2 border-border pl-3">
               {goal.contributions.map((c, i) => (
-                <li key={i} className="text-[11px]">
+                <li key={c.id ?? i} className="text-[11px]">
                   <span className="font-semibold text-foreground tabular-nums">{rupees(c.amountPaise)}</span>
                   <span className="text-muted-foreground"> · {c.isYou ? 'You' : c.by} · {timeAgo(c.at)}</span>
+                  {c.isYou && c.id && (
+                    <button
+                      type="button"
+                      onClick={() => void undo(c.id, c.amountPaise)}
+                      disabled={undoingId !== null}
+                      className="ml-2 inline-flex items-center gap-0.5 font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline disabled:opacity-50"
+                      aria-label={`Undo your ${rupees(c.amountPaise)} contribution`}
+                    >
+                      {undoingId === c.id ? <Loader2 className="size-3 animate-spin" /> : <Undo2 className="size-3" />} Undo
+                    </button>
+                  )}
                   {c.note && <span className="block text-muted-foreground italic truncate">“{c.note}”</span>}
                 </li>
               ))}
@@ -241,6 +373,8 @@ function GoalCard({ goal }: { goal: Goal }) {
           )}
         </div>
       </div>
+
+      {goal.canEdit && <EditGoalDialog goal={goal} open={editing} onOpenChange={setEditing} />}
 
       <AlertDialog open={confirmRemove} onOpenChange={(o) => { if (!removing) setConfirmRemove(o); }}>
         <AlertDialogContent className="max-w-[26rem] rounded-2xl bg-card border-border">

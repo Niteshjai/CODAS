@@ -1,7 +1,9 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
 
-declare module 'fastify' {
-  interface FastifyRequest {
+// request.user's type is declared through @fastify/jwt's augmentation point; re-declaring it on
+// FastifyRequest conflicts with the plugin's own declaration
+declare module '@fastify/jwt' {
+  interface FastifyJWT {
     user: { id: string; role: string; sessionId: string };
   }
 }
@@ -26,7 +28,7 @@ export async function verifyAccessToken(
     }
 
     request.user = { id: payload.sub, role: payload.role, sessionId: payload.sessionId };
-  } catch (err) {
+  } catch {
     return reply.status(401).send({ success: false, error: { code: 'TOKEN_INVALID', message: 'Invalid or expired token' } });
   }
 }

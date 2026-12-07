@@ -45,7 +45,7 @@ export async function insertLandRecord(
       $13, $14, $15, $16, $17, $18,
       $19, $20, $21, $22, $23, $24,
       $25, $26, $27, $28, $29, $30,
-      $31, $32, $33
+      $31, $32, NOW() + make_interval(days => COALESCE($32::int, 30))
     )
     ON CONFLICT (user_id, source, source_record_id)
     DO UPDATE SET
@@ -56,12 +56,12 @@ export async function insertLandRecord(
       last_synced_at      = NOW(),
       next_sync_at        = NOW() + make_interval(days => COALESCE(EXCLUDED.sync_frequency_days, 30)),
       is_stale            = false,
-      -- updated_at marks a registry change (the asset-change worker alerts on it), so a
-      -- routine re-sync with identical title/mutation data must not bump it
-      updated_at          = CASE
+      -- registry_changed_at marks a real registry change (the asset-change worker alerts on
+      -- it). updated_at can't: a trigger bumps it on every UPDATE, including routine re-syncs.
+      registry_changed_at = CASE
         WHEN land_records.title_status    IS DISTINCT FROM EXCLUDED.title_status
           OR land_records.mutation_status IS DISTINCT FROM EXCLUDED.mutation_status
-        THEN NOW() ELSE land_records.updated_at END
+        THEN NOW() ELSE land_records.registry_changed_at END
     RETURNING id
   `, [
     userId,
@@ -85,7 +85,6 @@ export async function insertLandRecord(
     data.source, data.sourceRecordId,
     encryptField(JSON.stringify(rawResponse)),
     data.syncFrequencyDays ?? 30,
-    `NOW() + INTERVAL '${data.syncFrequencyDays ?? 30} days'`
   ])
   return result.rows[0].id
 }

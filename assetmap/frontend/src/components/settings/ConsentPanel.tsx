@@ -8,6 +8,7 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { api } from '../../services/api';
+import { getConsentHealth, renewConsentPath, type ConsentHealth } from '../../services/consentHealth';
 import { ErrorCard } from '../errors/ErrorCard';
 import { formatDate, settingsErrorMessage, StatusPill } from './settingsUi';
 
@@ -19,6 +20,8 @@ interface Consent {
   dateRangeEnd: string;
   createdAt: string;
   revokedAt: string | null;
+  health?: ConsentHealth;
+  reason?: string;
 }
 
 const FI_LABELS: Record<string, string> = {
@@ -29,6 +32,12 @@ const FI_LABELS: Record<string, string> = {
   NPS: 'NPS',
   GSTN: 'GST records',
   LAND_RECORDS: 'Land records',
+};
+
+const HEALTH_BADGE: Partial<Record<ConsentHealth, { label: string; tone: 'success' | 'warning' | 'danger' }>> = {
+  healthy:       { label: 'Healthy',         tone: 'success' },
+  needs_renewal: { label: 'Renewal needed',  tone: 'danger' },
+  expiring_soon: { label: 'Expiring soon',   tone: 'warning' },
 };
 
 const STATUS: Record<Consent['status'], { label: string; tone: 'success' | 'muted' | 'warning' | 'danger' }> = {
@@ -55,8 +64,13 @@ export default function ConsentPanel() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const res = await api.get('/consent');
-      setConsents(res.data?.data ?? []);
+      try {
+        setConsents((await getConsentHealth()).consents);
+      } catch {
+        // Health is additive: fall back to the plain list so the panel never loses its consents
+        const res = await api.get('/consent');
+        setConsents(res.data?.data ?? []);
+      }
     } catch (err) {
       setError(err);
     }
@@ -137,6 +151,8 @@ export default function ConsentPanel() {
         <ul className="space-y-3">
           {visible.map(c => {
             const s = STATUS[c.status] ?? STATUS.EXPIRED;
+            const badge = c.status === 'ACTIVE' && c.health ? HEALTH_BADGE[c.health] : undefined;
+            const needsRenewal = c.status === 'ACTIVE' && (c.health === 'needs_renewal' || c.health === 'expiring_soon');
             return (
               <li key={c.consentId} className="rounded-2xl border border-border bg-background/60 p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -151,10 +167,21 @@ export default function ConsentPanel() {
                       {c.revokedAt ? ` · revoked ${formatDate(c.revokedAt)}` : ''}
                     </p>
                   </div>
-                  <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                  <div className="flex flex-col items-end gap-1.5 shrink-0">
+                    <StatusPill tone={s.tone}>{s.label}</StatusPill>
+                    {badge && <StatusPill tone={badge.tone}>{badge.label}</StatusPill>}
+                  </div>
                 </div>
+                {badge && c.reason && (
+                  <p className={`mt-2 text-xs leading-relaxed ${needsRenewal ? 'text-foreground' : 'text-muted-foreground'}`}>{c.reason}</p>
+                )}
                 {(c.status === 'ACTIVE' || c.status === 'PENDING') && (
-                  <div className="mt-3 flex justify-end">
+                  <div className="mt-3 flex items-center justify-end gap-4">
+                    {needsRenewal && (
+                      <Button type="button" size="sm" className="rounded-full" onClick={() => navigate(renewConsentPath(c.consentId))}>
+                        <RefreshCw /> Renew
+                      </Button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setRevokeTarget(c)}

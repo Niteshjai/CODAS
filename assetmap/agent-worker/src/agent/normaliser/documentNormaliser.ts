@@ -1,4 +1,5 @@
 import { CanonicalAsset } from '../schemas/canonicalAsset'
+import { opaqueRef } from '../../utils/sanitize'
 
 // ─────────────────────────────────────────────
 // Document Normaliser (DigiLocker)
@@ -28,7 +29,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.issuer ?? 'RTO',
@@ -43,8 +44,8 @@ export function normaliseDocumentData(
         gainLossPaise:      0,
         currency:           'INR',
 
-        assetName:          doc.vehicleNumber ?? doc.registrationNumber ??
-                            doc.name ?? 'Vehicle',
+        // asset_name is plaintext: no registration numbers (they stay in raw_data_enc)
+        assetName:          doc.name ?? 'Vehicle',
         assetSubtype:       doc.vehicleClass ?? doc.vehicleType,
 
         isActive:           true,
@@ -75,7 +76,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.issuer ?? doc.insurerName,
@@ -120,7 +121,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.district ?? 'Land Registry',
@@ -133,8 +134,8 @@ export function normaliseDocumentData(
         gainLossPaise:      0,
         currency:           'INR',
 
-        assetName:          doc.surveyNumber ?? doc.plotNumber ??
-                            doc.name ?? 'Land Document',
+        // asset_name is plaintext: no survey / plot numbers (they stay in raw_data_enc)
+        assetName:          doc.name ?? 'Land Document',
         assetSubtype:       doc.docType ?? 'land_record',
 
         isActive:           true,
@@ -160,7 +161,7 @@ export function normaliseDocumentData(
         primarySource:      'digilocker',
         secondarySources:   [],
         sourceRecordIds:    {
-          digilocker: doc.uri ?? doc.docId ?? doc.id
+          digilocker: opaqueRef(userId, 'digilocker', doc.uri ?? doc.docId ?? doc.id)
         },
 
         institutionName:    doc.issuedBy ?? doc.registrationOffice ?? 'Sub-Registrar',

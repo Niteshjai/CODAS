@@ -7,6 +7,7 @@ import { PLANS }                   from '../plans/planConfig'
 import crypto                      from 'crypto'
 import { pool, kvStore }           from '../db/connection'
 import { errorResponse, ERROR_CODES } from '../utils/constants'
+import { publishEvent } from '../platform/events'
 
 function safeEqualHex(expected: string, received: string): boolean {
   const a = Buffer.from(expected, 'utf8')
@@ -236,11 +237,10 @@ export async function plansRoutes(app: FastifyInstance) {
         [sub.id]
       )
 
-      // Update user tier
-      await pool.query(
-        `UPDATE users SET subscription_tier = 'premium' WHERE id = $1`,
-        [userId]
-      )
+      // Tell identity, which owns users.subscription_tier (the badge shown with the session)
+      await publishEvent(pool, 'commerce', {
+        type: 'commerce.subscription_changed', aggregateId: userId, payload: { userId, tier: 'premium' },
+      })
 
       // Record payment if payment ID exists
       if (razorpayPaymentId) {

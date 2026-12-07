@@ -4,12 +4,13 @@ import { pool } from '../db/connection';
 import { decryptPII, encryptPII } from '../utils/encryption';
 import { nomineeChecker } from './nomineeChecker';
 import { dormantAccountFinder } from './dormantAccountFinder';
+import { insuranceGapFinder } from './insuranceGapFinder';
 import { FIType, FI_TYPE_LABELS } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { auditLogger } from './auditLogger';
-import { enqueueSpendAnalysis } from '../workers/classifierWorker';
+import { enqueueSpendAnalysis } from '../workers/queues';
 import { accountKeyOf, accountObject, flattenFiResponse, nomineeFlagOf, parseTransactions, pendingAccountCount, relinkAccountTransactions, saveAccountTransactions, withoutTransactions } from './aaTransactions';
-import { UserModel } from '../models/user';
+import { getUserContact } from '../platform/identityClient';
 import { CONSENT_DURATION_MONTHS } from '../models/consent';
 import { enqueueAgentRun } from '../agent/agentRuns';
 
@@ -148,7 +149,8 @@ export async function createConsentRequest(
   purpose: string,
   dateRangeStart: string,
   ipAddress: string,
-  userAgent: string
+  userAgent: string,
+  replacesConsentId?: string
 ): Promise<ConsentArtefact> {
   const client = createSetuClient();
   // The server, not the client, decides where the data window ends
@@ -169,8 +171,8 @@ export async function createConsentRequest(
     let redirectUrl: string;
 
     // Look up user's mobile for VUA (Virtual User Address)
-    const user = await UserModel.findById(userId);
-    const mobile = user?.mobile || '9999999999'; // fallback for sandbox
+    const contact = await getUserContact(userId, { as: 'accounts' });
+    const mobile = (contact?.mobileEnc ? decryptPII(contact.mobileEnc) : undefined) || '9999999999'; // fallback for sandbox
 
     // Map our internal FI types to Setu's expected exact strings
     const fiTypeMap: Record<string, string> = {
@@ -220,9 +222,9 @@ export async function createConsentRequest(
 
     // Store consent in database
     await pool.query(
-      `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
-       VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING')`,
-      [userId, consentId, fiTypes, purpose, dateRange.start, dateRange.end]
+      `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
+       VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
+      [userId, consentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
     );
 
     // Audit log
@@ -250,9 +252,9 @@ export async function createConsentRequest(
       const mockConsentId = randomUUID();
       
       await pool.query(
-        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
-         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING')`,
-        [userId, mockConsentId, fiTypes, purpose, dateRange.start, dateRange.end]
+        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
+         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
+        [userId, mockConsentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
       );
       
       return {
@@ -342,6 +344,10 @@ export async function handleConsentCallback(
         error: (error as Error).message,
       });
     });
+  } else if (mappedStatus === 'REVOKED' || mappedStatus === 'EXPIRED') {
+    // The AA accounts behind this consent must leave the agent's canonical view; the agent's
+    // catch-up never selects a user whose only source was AA once the consent is gone.
+    void enqueueAgentRun(userId, 'data_updated', { reason: mappedStatus === 'REVOKED' ? 'consent_revoked' : 'consent_expired' });
   }
 }
 
@@ -589,6 +595,36 @@ export async function fetchFinancialData(
       void enqueueSpendAnalysis(userId);
     }
 
+    // Insurance accounts become insurance_policies rows (cover for the gap analysis)
+    try {
+      const policies = financialData
+        .filter((item) => item.fiType === 'INSURANCE_POLICIES')
+        .map((item) => {
+          const account = accountObject(item.rawJson);
+          const summary = account.summary ?? item.rawJson?.summary ?? item.rawJson ?? {};
+          return {
+            ...account,
+            summary,
+            policyNumber: item.accountRef,
+            insurerName: item.institutionName,
+            // No cover figure in the payload: the snapshot balance is the best figure we have
+            sumAssured: summary.sumAssured ?? item.rawJson?.sumAssured ?? item.rawJson?.coverAmount ?? (item.balance > 0 ? item.balance : undefined),
+          };
+        });
+      // Policies still reported by any of the user's active consents (snapshots are replaced
+      // per consent, so this table holds the current view across all of them)
+      const held = await pool.query(
+        `SELECT s.account_ref_encrypted FROM asset_snapshots_aa s
+           JOIN consents c ON c.id = s.consent_id
+          WHERE s.user_id = $1 AND s.fi_type = 'INSURANCE_POLICIES' AND c.status = 'ACTIVE'`,
+        [userId]
+      );
+      const heldIds = held.rows.map((r) => safeDecrypt(r.account_ref_encrypted).trim()).filter(Boolean);
+      await insuranceGapFinder.processAAInsuranceData(pool, userId, policies, heldIds);
+    } catch (e) {
+      logger.error('Failed to store AA insurance policies', { error: (e as Error).message });
+    }
+
     // Engagement Features: Nominee and Dormant Checks
     try {
       // The nominee flag is in the ReBIT profile (holders.holder[].nominee). Accounts whose payload
@@ -635,6 +671,11 @@ export async function fetchFinancialData(
       itemCount: financialData.length,
     });
 
+    // Renewal: only now that the new consent has delivered data is the one it replaces retired
+    if (financialData.length > 0) {
+      await retireReplacedConsent(consentId, userId);
+    }
+
     return financialData;
   } catch (error) {
     logger.error('Financial data fetch failed', {
@@ -642,6 +683,36 @@ export async function fetchFinancialData(
       error: (error as Error).message,
     });
     throw new Error('Failed to fetch financial data. Please try again.');
+  }
+}
+
+// ─────────────────────────────────────────────
+// Renewal: retire the consent a renewal replaces
+// ─────────────────────────────────────────────
+
+/**
+ * Called after `newConsentId` delivered data. Revokes the still-ACTIVE consent it replaces (same
+ * user only) through revokeConsent, which also triggers the agent run that deactivates stale
+ * assets. Never throws: a failure here must not fail the fetch (the old consent just stays until
+ * the next successful fetch retries it).
+ */
+export async function retireReplacedConsent(newConsentId: string, userId: string): Promise<string | null> {
+  try {
+    const res = await pool.query(
+      `SELECT old.consent_id
+         FROM consents n
+         JOIN consents old ON old.consent_id = n.replaces_consent_id AND old.user_id = n.user_id
+        WHERE n.consent_id = $1 AND n.user_id = $2 AND n.status = 'ACTIVE' AND old.status = 'ACTIVE'`,
+      [newConsentId, userId]
+    );
+    const oldId: string | undefined = res.rows[0]?.consent_id;
+    if (!oldId) return null;
+    await revokeConsent(oldId, userId, '', 'consent-renewal');
+    logger.info('Replaced consent retired after renewal', { userId, newConsentId, oldConsentId: oldId });
+    return oldId;
+  } catch (error) {
+    logger.error('Failed to retire replaced consent', { newConsentId, error: (error as Error).message });
+    return null;
   }
 }
 
@@ -662,7 +733,7 @@ export async function revokeConsent(
       await client.put(`/v2/consents/${consentId}/revoke`);
     }
 
-    await pool.query(
+    const revoked = await pool.query(
       "UPDATE consents SET status = 'REVOKED', revoked_at = NOW() WHERE consent_id = $1 AND user_id = $2",
       [consentId, userId]
     );
@@ -670,6 +741,11 @@ export async function revokeConsent(
     await auditLogger.log(userId, 'CONSENT_REVOKED', 'consents', consentId, ipAddress, userAgent);
 
     logger.info('Consent revoked', { userId, consentId });
+
+    // Deactivate this consent's accounts in the agent's canonical view (never throws)
+    if ((revoked.rowCount ?? 0) > 0) {
+      void enqueueAgentRun(userId, 'data_updated', { reason: 'consent_revoked' });
+    }
   } catch (error) {
     logger.error('Failed to revoke consent', {
       consentId,

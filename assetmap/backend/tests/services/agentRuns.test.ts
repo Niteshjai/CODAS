@@ -9,6 +9,21 @@ import {
 } from '../../src/agent/agentRuns';
 import { agentRoutes } from '../../src/routes/agent';
 import { verifyAccessToken } from '../../src/middleware/auth';
+import { handleConsentCallback, revokeConsent } from '../../src/services/accountAggregator';
+
+// enqueueAgentRun is fire-and-forget on trigger paths: wait for its row to appear
+async function waitForRun(userId: string, reason: string, timeoutMs = 3000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const res = await pool.query(
+      `SELECT id, status, trigger_type, trigger_metadata FROM agent_runs WHERE user_id = $1 AND trigger_metadata->>'reason' = $2`,
+      [userId, reason]
+    );
+    if (res.rows[0]) return res.rows[0];
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+}
 
 // Enqueues go to a throwaway queue (never 'asset-orchestration'), so the real agent worker can't
 // pick up a test job. The queue is obliterated afterwards.
@@ -16,6 +31,7 @@ export function registerAgentRunsTests() {
   describe('agentRuns (asset-orchestration producer + /api/agent)', () => {
     let userId: string;
     let otherUserId: string;
+    let repairUserId: string;
     let testQueue: Queue;
     let previousQueue: AgentQueueLike | null = null;
 
@@ -27,6 +43,7 @@ export function registerAgentRunsTests() {
     beforeAll(async () => {
       userId = await newUser();
       otherUserId = await newUser();
+      repairUserId = await newUser();
       testQueue = new Queue(`asset-orchestration-test-${crypto.randomBytes(4).toString('hex')}`, {
         connection: getRedisConnection(), skipVersionCheck: true,
       } as any);
@@ -39,8 +56,9 @@ export function registerAgentRunsTests() {
         await testQueue.obliterate({ force: true });
       } catch {}
       await testQueue.close().catch(() => {});
-      for (const id of [userId, otherUserId]) {
+      for (const id of [userId, otherUserId, repairUserId]) {
         if (!id) continue;
+        await pool.query('DELETE FROM consents WHERE user_id = $1', [id]);
         await pool.query('DELETE FROM asset_anomalies WHERE user_id = $1', [id]);
         await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [id]);
         await pool.query('DELETE FROM users WHERE id = $1', [id]);
@@ -121,7 +139,8 @@ export function registerAgentRunsTests() {
         'recordsCreated', 'recordsDeduplicated', 'recordsUpdated', 'sourcesFetched', 'startedAt', 'status',
         'stepsFailed', 'triggerType',
       ]);
-      expect(status.latestRun!.status).toBe('queued');
+      // The earlier run is 'running' (picked up) and a newer one is queued: the running one wins
+      expect(status.latestRun!.status).toBe('running');
       expect(status.latestRun!.triggerType).toBe('data_updated');
       expect(Array.isArray(status.latestRun!.sourcesFetched)).toBe(true);
       expect(status.latestRun!.aiUsed).toBe(false);
@@ -176,6 +195,151 @@ export function registerAgentRunsTests() {
       expect((await listOpenAnomalies(otherUserId)).length).toBe(1);
     });
 
+    it('treats an anomaly with is_resolved NULL as open', async () => {
+      const res = await pool.query(
+        `INSERT INTO asset_anomalies (user_id, anomaly_type, severity, description, is_resolved)
+         VALUES ($1, 'large_transaction', 'info', 'Unknown state', NULL) RETURNING id`,
+        [userId]
+      );
+      const items = await listOpenAnomalies(userId);
+      expect(items.map((i) => i.id)).toEqual([res.rows[0].id]);
+      expect((await getAgentStatus(userId)).openAnomalies).toBe(1);
+      await pool.query('DELETE FROM asset_anomalies WHERE id = $1', [res.rows[0].id]);
+    });
+
+    it('re-adds the job of a queued run that has none (orphaned row)', async () => {
+      const orphan = await pool.query(
+        `INSERT INTO agent_runs (user_id, trigger_type, trigger_metadata) VALUES ($1, 'consent_granted', '{}'::jsonb) RETURNING id`,
+        [repairUserId]
+      );
+      const orphanId = orphan.rows[0].id as string;
+      expect(await testQueue.getJob(orphanId)).toBeFalsy();
+
+      const res = await enqueueAgentRun(repairUserId, 'user_refresh', { reason: 'user_rescan' });
+      expect(res).toBeTruthy();
+      expect(res!.deduped).toBe(true);
+      expect(res!.runId).toBe(orphanId);
+      const job = await testQueue.getJob(orphanId);
+      expect(job).toBeTruthy();
+      // The re-added job carries the row's own trigger, with the contract's options
+      expect(job!.data).toEqual({ runId: orphanId, userId: repairUserId, triggerType: 'consent_granted' });
+      expect(job!.opts.attempts).toBe(3);
+
+      // Idempotent: another trigger dedupes into the same run and job
+      const again = await enqueueAgentRun(repairUserId, 'data_updated', { reason: 'aa_refresh' });
+      expect(again!.runId).toBe(orphanId);
+      expect((await pool.query('SELECT id FROM agent_runs WHERE user_id = $1', [repairUserId])).rows.length).toBe(1);
+
+      await testQueue.remove(orphanId);
+      await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+    });
+
+    for (const deadState of ['failed', 'completed']) {
+      it(`closes a queued run whose job is already ${deadState} and starts a fresh run`, async () => {
+        const stuck = await pool.query(
+          `INSERT INTO agent_runs (user_id, trigger_type, trigger_metadata) VALUES ($1, 'data_updated', '{}'::jsonb) RETURNING id`,
+          [repairUserId]
+        );
+        const stuckId = stuck.rows[0].id as string;
+        const real = testQueue as unknown as AgentQueueLike;
+        const stub: AgentQueueLike = {
+          add: (name, data, opts) => real.add(name, data, opts),
+          remove: (id) => testQueue.remove(id),
+          getJob: async (id) => (id === stuckId ? { getState: async () => deadState } : testQueue.getJob(id)),
+        };
+        setAgentQueueForTests(stub);
+        let res;
+        try {
+          res = await enqueueAgentRun(repairUserId, 'user_refresh', { reason: 'user_rescan' });
+        } finally {
+          setAgentQueueForTests(real);
+        }
+        expect(res).toBeTruthy();
+        expect(res!.deduped).toBe(false);
+        expect(res!.runId === stuckId).toBe(false);
+
+        const old = await pool.query('SELECT status, error_message, completed_at FROM agent_runs WHERE id = $1', [stuckId]);
+        expect(old.rows[0].status).toBe('failed');
+        expect(old.rows[0].error_message).toBe('Job lost');
+        expect(old.rows[0].completed_at).toBeTruthy();
+        const fresh = await pool.query('SELECT status, trigger_type FROM agent_runs WHERE id = $1', [res!.runId]);
+        expect(fresh.rows[0].status).toBe('queued');
+        expect(fresh.rows[0].trigger_type).toBe('user_refresh');
+        expect(await testQueue.getJob(res!.runId)).toBeTruthy();
+
+        await testQueue.remove(res!.runId);
+        await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+      });
+    }
+
+    it('keeps the deduped run when the job check fails (Redis error)', async () => {
+      const queued = await pool.query(
+        `INSERT INTO agent_runs (user_id, trigger_type, trigger_metadata) VALUES ($1, 'data_updated', '{}'::jsonb) RETURNING id`,
+        [repairUserId]
+      );
+      const stub: AgentQueueLike = {
+        add: async () => { throw new Error('add must not be called'); },
+        getJob: async () => { throw new Error('redis down'); },
+      };
+      setAgentQueueForTests(stub);
+      let res;
+      try {
+        res = await enqueueAgentRun(repairUserId, 'user_refresh', {});
+      } finally {
+        setAgentQueueForTests(testQueue as unknown as AgentQueueLike);
+      }
+      expect(res).toEqual({ runId: queued.rows[0].id, deduped: true });
+      expect((await pool.query(`SELECT status FROM agent_runs WHERE id = $1`, [queued.rows[0].id])).rows[0].status).toBe('queued');
+      await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+    });
+
+    it('shows the running run as latestRun when a newer run is queued behind it', async () => {
+      const running = await pool.query(
+        `INSERT INTO agent_runs (user_id, trigger_type, status, started_at, current_step, created_at)
+         VALUES ($1, 'data_updated', 'running', NOW(), 'normalise', NOW() - INTERVAL '1 minute') RETURNING id`,
+        [repairUserId]
+      );
+      await pool.query(
+        `INSERT INTO agent_runs (user_id, trigger_type) VALUES ($1, 'user_refresh')`,
+        [repairUserId]
+      );
+      const status = await getAgentStatus(repairUserId);
+      expect(status.latestRun!.id).toBe(running.rows[0].id);
+      expect(status.latestRun!.status).toBe('running');
+      expect(status.latestRun!.currentStep).toBe('normalise');
+      expect(status.inFlight).toBe(true);
+      await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+    });
+
+    it('queues a run when a consent is revoked or expires', async () => {
+      const insertConsent = async (consentId: string) => pool.query(
+        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
+         VALUES ($1, $2, '{DEPOSIT}', 'test', CURRENT_DATE - 30, CURRENT_DATE, 'ACTIVE')`,
+        [repairUserId, consentId]
+      );
+      // Non-uuid consent ids on purpose: the consent audit write (entity_id uuid) is rejected and
+      // only logged, so this test leaves no rows in the append-only audit_logs table.
+      const expiring = `test-consent-${crypto.randomUUID()}`;
+      await insertConsent(expiring);
+      await handleConsentCallback(expiring, 'EXPIRED');
+      const expiredRun = await waitForRun(repairUserId, 'consent_expired');
+      expect(expiredRun).toBeTruthy();
+      expect(expiredRun.trigger_type).toBe('data_updated');
+      expect(expiredRun.status).toBe('queued');
+      await testQueue.remove(expiredRun.id);
+      await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+
+      // The user-facing revoke route goes through revokeConsent (no Setu call outside production)
+      const revoking = `test-consent-${crypto.randomUUID()}`;
+      await insertConsent(revoking);
+      await revokeConsent(revoking, repairUserId, '', '');
+      const revokedRun = await waitForRun(repairUserId, 'consent_revoked');
+      expect(revokedRun).toBeTruthy();
+      expect(revokedRun.trigger_type).toBe('data_updated');
+      await testQueue.remove(revokedRun.id);
+      await pool.query('DELETE FROM agent_runs WHERE user_id = $1', [repairUserId]);
+    });
+
     it('wires the routes: auth on all, rate limit + plan gate on POST /runs, uuid-checked PATCH', async () => {
       const app = Fastify();
       const routes: Array<{ method: string; url: string; preHandler: unknown }> = [];
@@ -207,7 +371,8 @@ export function registerAgentRunsTests() {
         const badBody = await app.inject({ method: 'PATCH', url: `/api/agent/anomalies/${crypto.randomUUID()}`, payload: { resolved: false } });
         expect(badBody.statusCode).toBe(400);
       } finally {
-        process.env.MOCK_MODE = prevMock;
+        if (prevMock === undefined) delete process.env.MOCK_MODE;
+        else process.env.MOCK_MODE = prevMock;
         await app.close();
       }
     });

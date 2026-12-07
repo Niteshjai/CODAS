@@ -14,6 +14,8 @@ import { registerOtpGuardAndStoreTests } from './services/otpGuardAndStore.test'
 import { registerSessionStoreTests } from './services/sessionStore.test';
 import { registerAuditLoggerTests } from './services/auditLogger.test';
 import { registerLoanEligibilityTests } from './services/loanEligibility.test';
+import { registerLoanScoringInputsTests } from './services/loanScoringInputs.test';
+import { registerPartnerInternalApiTests } from './services/partnerInternalApi.test';
 import { registerEncryptionAndValidatorsTests } from './utils/encryptionAndValidators.test';
 import { registerNetWorthTrackerTests } from './services/netWorthTracker.test';
 import { registerInsuranceGapFinderTests } from './services/insuranceGapFinder.test';
@@ -29,9 +31,33 @@ import { registerAccountSettingsTests } from './services/accountSettings.test';
 import { registerNotificationCenterTests } from './services/notificationCenter.test';
 import { registerSpendAiTests } from './services/spendAi.test';
 import { registerAgentRunsTests } from './services/agentRuns.test';
+import { registerAgentDataReaderTests } from './services/agentDataReaders.test';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from '../src/workers/redisConnection';
 import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
+import { registerDocumentVaultTests } from './services/documentVault.test';
+import { registerConsentRenewalTests } from './services/consentRenewal.test';
+import { registerInsuranceCoverTests } from './services/insuranceCover.test';
+import { registerSpendAlertTests } from './services/spendAlerts.test';
+import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
+import { registerBackgroundWorkerTests } from './services/backgroundWorkers.test';
+import '../src/runtime/catalog'; // registers every service's code (what index.ts does for SERVICE=all)
+import { registerRuntimeCatalogTests } from './runtime/catalog.test';
+import { registerServiceBundleTests } from './runtime/serviceBundles.test';
+import { registerJobLockTests } from './runtime/jobLock.test';
+import { registerQueueProducerTests } from './runtime/queues.test';
+import { registerAiHealthSharedTests } from './runtime/aiHealthShared.test';
+import { registerHttpAppTests } from './runtime/httpApp.test';
+import { registerEdgeRouterTests } from './runtime/edgeRouter.test';
+import { registerServiceCallTests } from './runtime/serviceCalls.test';
+import { registerDataOwnershipTests } from './runtime/dataOwnership.test';
+import { registerServiceRolesTests } from './runtime/serviceRoles.test';
+import { registerEventBusTests } from './runtime/eventBus.test';
+import { registerIdentityApiTests } from './identity/identityApi.test';
+import { buildApiApp } from '../src/runtime/httpApp';
+import { registerUserErasureTests } from './runtime/userErasure.test';
+import { registerEntitlementsTests } from './commerce/entitlements.test';
+import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 async function main() {
   const startTime = Date.now();
 
@@ -47,6 +73,12 @@ async function main() {
   agentTestQueue.on('error', () => {});
   setAgentQueueForTests(agentTestQueue as unknown as AgentQueueLike);
 
+  // Code under test reads user data through identity's internal API (platform/identityClient.ts),
+  // and settings/preferences through accounts and commerce. Host those three services in this
+  // process (never listening) so the service client dispatches to them in-process; the other
+  // services stay unreachable, as the service-call tests expect.
+  const internalApp = await buildApiApp({ services: ['identity', 'accounts', 'commerce', 'legacy', 'spend', 'family'], logger: false });
+
   // Register all suites
   registerTotpServiceTests();
   registerOtpServiceTests();
@@ -58,6 +90,7 @@ async function main() {
   registerSessionStoreTests();
   registerAuditLoggerTests();
   registerLoanEligibilityTests();
+  registerLoanScoringInputsTests();
   registerEncryptionAndValidatorsTests();
   registerNetWorthTrackerTests();
   registerInsuranceGapFinderTests();
@@ -72,6 +105,29 @@ async function main() {
   registerNotificationCenterTests();
   registerSpendAiTests();
   registerAgentRunsTests();
+  registerAgentDataReaderTests();
+  registerDocumentVaultTests();
+  registerConsentRenewalTests();
+  registerInsuranceCoverTests();
+  registerSpendAlertTests();
+  registerSpendAccountsSplitTests();
+  registerBackgroundWorkerTests();
+  registerRuntimeCatalogTests();
+  registerServiceBundleTests();
+  registerJobLockTests();
+  registerQueueProducerTests();
+  registerAiHealthSharedTests();
+  registerHttpAppTests();
+  registerEdgeRouterTests();
+  registerServiceCallTests();
+  registerDataOwnershipTests();
+  registerServiceRolesTests();
+  registerEventBusTests();
+  registerIdentityApiTests();
+  registerUserErasureTests();
+  registerEntitlementsTests();
+  registerLegacyAssetsApiTests();
+  registerPartnerInternalApiTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();
@@ -108,6 +164,7 @@ async function main() {
       new Promise((resolve) => setTimeout(resolve, 5000)),
     ]);
   } catch (e) {}
+  try { await internalApp.close(); } catch (e) {}
   try {
     await pool.end();
     if (typeof (kvStore as any).quit === 'function') {

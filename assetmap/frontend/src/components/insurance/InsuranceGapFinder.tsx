@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { ShieldAlert, ShieldCheck, Umbrella, Activity, HeartPulse, Loader2, IndianRupee, Users, CalendarClock, Landmark, Sparkles, ArrowLeft, ArrowUpRight, Minus, Plus } from 'lucide-react';
 import InsuranceCoverageCard from './InsuranceCoverageCard';
+import InsuranceOverview from './InsuranceOverview';
 import { api } from '../../services/api';
 import { toast } from 'sonner';
 
@@ -110,9 +111,10 @@ export default function InsuranceGapFinder() {
       )}
 
       <div className="flex-1 overflow-visible md:overflow-y-auto custom-scrollbar md:pr-2 pb-2 min-h-0">
-        <div className={`w-full ${!analysis ? "max-w-3xl" : "max-w-5xl"}`}>
+        <div className="w-full max-w-5xl">
+        {!analysis && <div className="mb-5"><InsuranceOverview /></div>}
         {!analysis ? (
-          <div className="bg-gradient-to-br from-zinc-200/90 via-zinc-100/90 to-zinc-300/90 dark:from-[#1A1D27]/95 dark:via-[#21253A]/95 dark:to-[#1A1D27]/95 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.2)] backdrop-blur-xl rounded-[28px] p-5 sm:p-6 border border-zinc-300 dark:border-[#2E3148] space-y-4 text-left">
+          <div className="max-w-3xl bg-gradient-to-br from-zinc-200/90 via-zinc-100/90 to-zinc-300/90 dark:from-[#1A1D27]/95 dark:via-[#21253A]/95 dark:to-[#1A1D27]/95 shadow-[inset_0_1px_0_rgba(255,255,255,1),0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_8px_30px_rgba(0,0,0,0.2)] backdrop-blur-xl rounded-[28px] p-5 sm:p-6 border border-zinc-300 dark:border-[#2E3148] space-y-4 text-left">
 
             {/* Card Header */}
             <div className="flex items-center justify-between border-b border-zinc-300/70 dark:border-white/5 pb-2">
@@ -302,10 +304,10 @@ export default function InsuranceGapFinder() {
           <div className="space-y-5 animate-in fade-in slide-in-from-bottom-3 duration-400 text-left">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <InsuranceCoverageCard
-                title="Life & Term Cover"
-                current={analysis.totalLifeCoverPaise + analysis.totalTermCoverPaise}
-                recommended={analysis.recommendedLifePaise + analysis.recommendedTermPaise}
-                gap={analysis.lifeGapPaise + analysis.termGapPaise}
+                title="Life Cover"
+                current={analysis.totalLifeCoverPaise}
+                recommended={analysis.recommendedLifePaise}
+                gap={analysis.lifeGapPaise}
                 icon={<ShieldAlert className="size-5 text-purple-500" />}
               />
               <InsuranceCoverageCard

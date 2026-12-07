@@ -1,11 +1,11 @@
 import { FastifyPluginAsync } from 'fastify';
 import { verifyAccessToken } from '../middleware/auth';
-import { pool } from '../db/connection';
 import { nomineeOrchestrator, NomineeInput } from '../nominee/nomineeOrchestrator';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { logger } from '../utils/logger';
-import { planEnforcer } from '../plans/planEnforcer';
-import { require2FA } from '../auth/twoFactorMiddleware';
+import { requireFeature } from '../platform/entitlements'
+import { requireStepUp } from '../platform/stepUp';
+import { getNomineeCandidates } from '../platform/accountsClient';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Update Routes — "Fill Once, Update Everywhere"
@@ -17,10 +17,14 @@ const VALID_RELATIONSHIPS = [
 ];
 
 export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
-  const auth2FA = [verifyAccessToken, require2FA()]
+  const auth2FA = [verifyAccessToken, requireStepUp({ as: 'legacy' })]
 
   // ─────────────────────────────────────────────
   // GET /missing — Accounts missing nominees
+  //   accounts / summary: has_nominee = FALSE (the source says there is no nominee)
+  //   unverified / unverifiedSummary: has_nominee IS NULL (the source didn't say, so it
+  //   couldn't be checked). Kept apart so the page's counts match the notification bell.
+  //   POST /start with no assetIds updates only `accounts`; unverified ones must be picked by id.
   // ─────────────────────────────────────────────
   fastify.get('/missing', {
     preHandler: auth2FA,
@@ -28,24 +32,13 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
     try {
       const userId = request.user!.id;
 
-      const result = await pool.query(`
-        SELECT
-          id, asset_class, institution_name,
-          has_nominee, current_value_paise,
-          last_synced_at
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND is_active = true
-        AND (has_nominee = false OR has_nominee IS NULL)
-        AND asset_class IN (
-          'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
-          'EQUITY','NPS','INSURANCE_LIFE',
-          'INSURANCE_HEALTH','EPF','PPF'
-        )
-        ORDER BY current_value_paise DESC NULLS LAST
-      `, [userId]);
+      // Assets belong to accounts; if it is unreachable the list fails (500 below) rather than
+      // showing an empty "nothing to update" page.
+      const rows = await getNomineeCandidates(userId, { as: 'legacy', order: 'value' });
+      const result = { rows };
 
-      const accounts = result.rows;
+      const accounts   = result.rows.filter(r => r.has_nominee === false);
+      const unverified = result.rows.filter(r => r.has_nominee === null);
 
       const summary = {
         total: accounts.length,
@@ -62,7 +55,14 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
         ),
       };
 
-      return reply.send(successResponse({ accounts, summary }));
+      const unverifiedSummary = {
+        total: unverified.length,
+        totalValuePaise: unverified.reduce(
+          (s, r) => s + parseInt(r.current_value_paise || '0'), 0
+        ),
+      };
+
+      return reply.send(successResponse({ accounts, summary, unverified, unverifiedSummary }));
     } catch (error: any) {
       logger.error('Failed to fetch missing nominees', { error: error.message });
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to fetch accounts'));
@@ -73,7 +73,7 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
   // POST /start — Save nominees + create batch + auto-run
   // ─────────────────────────────────────────────
   fastify.post('/start', {
-    preHandler: [verifyAccessToken, require2FA(), planEnforcer.requireFeature('nominee_checker', pool)],
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('nominee_checker', { as: 'legacy' })],
   }, async (request, reply) => {
     try {
       const userId   = request.user!.id;

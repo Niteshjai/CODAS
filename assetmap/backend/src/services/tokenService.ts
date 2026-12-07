@@ -2,6 +2,7 @@ import { createHash } from 'crypto'
 import { randomUUID } from 'crypto';
 import { sessionStore, type RefreshOutcome, type SessionData } from './sessionStore'
 import { JWT_CONFIG } from '../config/jwt'
+import { assertNotDeletionPending } from '../identity/userErasure'
 
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
@@ -36,6 +37,8 @@ export async function issueTokenPair(
   reply: any,
   twoFactorVerified: boolean = false
 ): Promise<void> {
+  // An account whose deletion was requested can no longer sign in (throws AccountDeletionPendingError)
+  await assertNotDeletionPending(userId)
   const sessionId = randomUUID()
   const accessToken = signAccessToken(fastify, userId, role, sessionId, twoFactorVerified)
   const refreshToken = signRefreshToken(fastify, userId, sessionId)

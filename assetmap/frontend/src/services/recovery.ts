@@ -131,17 +131,14 @@ export async function acceptFeeAgreement(caseId: string): Promise<void> {
 
 export async function uploadRecoveryDocument(
   caseId:  string,
-  params: {
-    docType:       string
-    fileName:      string
-    fileSizeBytes: number
-    mimeType:      string
-    s3Key?:        string
-  }
+  params: { docType: string; file: File }
 ): Promise<{ allDocumentsComplete: boolean }> {
+  const form = new FormData()
+  form.append('docType', params.docType)
+  form.append('file', params.file)
   const res = await api.post<ApiResponse<{ allDocumentsComplete: boolean }>>(
     `/recovery/cases/${caseId}/documents`,
-    params
+    form
   )
   return res.data.data!
 }

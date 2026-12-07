@@ -1,4 +1,4 @@
-import { Pool } from 'pg'
+import type { PartnerDataSource } from '../../internal/backendClient.js'
 import { z }    from 'zod'
 
 export const InsuranceResponseSchema = z.object({
@@ -65,37 +65,16 @@ export const InsuranceResponseSchema = z.object({
 export type InsuranceResponse = z.infer<typeof InsuranceResponseSchema>
 
 export async function transformForInsurance(
-  pool:      Pool,
+  data:      PartnerDataSource,
   userId:    string,
   requestId: string
 ): Promise<InsuranceResponse> {
 
-  const [assetsResult, gapResult, policiesResult] = await Promise.all([
-    pool.query(`
-      SELECT asset_class, current_value_paise,
-             institution_name
-      FROM canonical_assets
-      WHERE user_id = $1 AND is_active = true
-    `, [userId]),
-
-    pool.query(`
-      SELECT * FROM insurance_gap_analysis
-      WHERE user_id = $1
-      ORDER BY created_at DESC LIMIT 1
-    `, [userId]),
-
-    pool.query(`
-      SELECT policy_type, insurer_name,
-             sum_assured_paise, policy_status,
-             policy_end_date, has_nominee
-      FROM insurance_policies
-      WHERE user_id = $1 AND is_active = true
-    `, [userId])
+  const [assets, gap, policies] = await Promise.all([
+    data.assets(userId, 'insurance'),
+    data.insuranceGap(userId),
+    data.insurancePolicies(userId),
   ])
-
-  const assets   = assetsResult.rows
-  const gap      = gapResult.rows[0]
-  const policies = policiesResult.rows
 
   const approxRange = (paise: number): string => {
     const v = paise / 100
@@ -148,7 +127,6 @@ export async function transformForInsurance(
     })
   }
 
-  const monthlyIncome = 0  // derived from AA tx data (simplified)
   const totalAssets   = assets.reduce(
     (s, a) => s + parseInt(a.current_value_paise ?? '0', 10), 0
   )

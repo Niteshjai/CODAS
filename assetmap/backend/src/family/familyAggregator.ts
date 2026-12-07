@@ -1,5 +1,15 @@
 import { Pool }    from 'pg'
 import { memberName, FamilyError } from './familyVault'
+import { COUNTED_ASSET_CLASSES } from '../shared/assetClasses'
+import { mergeUserContacts } from '../platform/identityClient'
+import { getUserAssets } from '../platform/accountsClient'
+import { getWillStatus } from '../platform/legacyClient'
+
+// Classes whose current_value_paise is a holding. The rest (INSURANCE_* sum assured or
+// surrender value, UNCLAIMED registry money not yet recovered, unverified
+// AGRICULTURAL_LAND_MANUAL claims) are still shown in a member's drill-down when shared, but
+// never added to the combined net worth, matching the scorecard and the b2b transforms.
+const NET_WORTH_CLASSES = new Set<string>(COUNTED_ASSET_CLASSES)
 
 // Asset class → share column mapping. Covers every class in canonical_assets' CHECK list
 // (migration 032); a class missing here is never shown to the family.
@@ -51,17 +61,18 @@ export const familyAggregator = {
     const members = await pool.query(`
       SELECT
         fvm.id AS member_id, fvm.user_id,
-        fvm.display_name, fvm.invited_name, u.name_encrypted AS user_name_enc,
+        fvm.display_name, fvm.invited_name,
         fvm.avatar_color, fvm.relationship,
         fvm.share_bank_accounts, fvm.share_fixed_deposits,
         fvm.share_mutual_funds, fvm.share_equity,
         fvm.share_nps, fvm.share_epf, fvm.share_insurance,
         fvm.share_land, fvm.share_gold, fvm.share_total_networth
       FROM family_vault_members fvm
-      LEFT JOIN users u ON u.id = fvm.user_id
       WHERE fvm.vault_id = $1 AND fvm.status = 'active'
       AND fvm.user_id IS NOT NULL
     `, [vaultId])
+    // The account name belongs to identity: one batched lookup instead of a join
+    await mergeUserContacts(members.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const memberSummaries: MemberSummary[] = []
     const byAssetClass: Record<string, number> = {}
@@ -91,26 +102,19 @@ export const familyAggregator = {
         continue
       }
 
-      const placeholders = sharedClasses
-        .map((_, i) => `$${i + 2}`)
-        .join(',')
-
-      const assets = await pool.query(`
-        SELECT
-          asset_class,
-          SUM(current_value_paise) AS total_value
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND is_active = true
-        AND asset_class IN (${placeholders})
-
-        GROUP BY asset_class
-      `, [member.user_id, ...sharedClasses])
+      // Assets belong to accounts. A failed call fails the whole summary: a combined net worth
+      // that silently left a member out would be wrong.
+      const totals = new Map<string, number>()
+      for (const a of await getUserAssets(member.user_id, { as: 'family', activeOnly: true, classes: sharedClasses })) {
+        totals.set(a.asset_class, (totals.get(a.asset_class) ?? 0) + (Number(a.current_value_paise) || 0))
+      }
+      const assets = { rows: [...totals].map(([asset_class, total_value]) => ({ asset_class, total_value })) }
 
       const memberAssets: Record<string, number> = {}
       let memberTotal = 0
 
       for (const row of assets.rows) {
+        if (!NET_WORTH_CLASSES.has(row.asset_class)) continue
         const value = Number(row.total_value) || 0
         memberAssets[row.asset_class] = value
         memberTotal += value
@@ -155,11 +159,11 @@ export const familyAggregator = {
     await verifyVaultAccess(pool, vaultId, requestingUserId)
 
     const member = await pool.query(`
-      SELECT fvm.*, u.name_encrypted AS user_name_enc
+      SELECT fvm.*
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.id = $2 AND fvm.status = 'active' AND fvm.user_id IS NOT NULL
     `, [vaultId, memberId])
+    await mergeUserContacts(member.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const m = member.rows[0]
     if (!m) throw new FamilyError('Member not found', 404, 'NOT_FOUND')
 
@@ -179,15 +183,14 @@ export const familyAggregator = {
       return { member: safeMember, assets: [], summary: {}, sharesNothing: true }
     }
 
-    const placeholders = sharedClasses.map((_, i) => `$${i + 2}`).join(',')
-    // Family sees institution, type and value — never account/folio numbers or nominee names
-    const assets = await pool.query(`
-      SELECT id, asset_class, institution_name, COALESCE(primary_source, source) AS source,
-             current_value_paise, has_nominee, last_synced_at
-        FROM canonical_assets
-       WHERE user_id = $1 AND is_active = true AND asset_class IN (${placeholders})
-       ORDER BY current_value_paise DESC NULLS LAST
-    `, [m.user_id, ...sharedClasses])
+    // Family sees institution, type and value, never account/folio numbers or nominee names
+    // (the accounts API does not return those columns). Sorted by value, largest first, by accounts.
+    const assets = {
+      rows: (await getUserAssets(m.user_id, { as: 'family', activeOnly: true, classes: sharedClasses })).map(a => ({
+        id: a.id, asset_class: a.asset_class, institution_name: a.institution_name, source: a.source,
+        current_value_paise: a.current_value_paise, has_nominee: a.has_nominee, last_synced_at: a.last_synced_at,
+      })),
+    }
 
     const summary: Record<string, number> = {}
     const rows = assets.rows.map((a: any) => {
@@ -213,7 +216,8 @@ export const familyAggregator = {
 
     const result = await pool.query(`
       SELECT
-        snapshot_month,
+        -- As text: a DATE parsed into a JS Date at local midnight shifts a day in non-UTC timezones
+        to_char(snapshot_month, 'YYYY-MM-DD') AS snapshot_month,
         total_paise,
         member_breakdown
       FROM family_networth_snapshots
@@ -242,40 +246,38 @@ export const familyAggregator = {
 
     const members = await pool.query(`
       SELECT fvm.id AS member_id, fvm.user_id, fvm.display_name, fvm.invited_name, fvm.avatar_color,
-             u.name_encrypted AS user_name_enc
+             fvm.share_total_networth
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status = 'active' AND fvm.user_id IS NOT NULL
        ORDER BY fvm.accepted_at ASC NULLS LAST
     `, [vaultId])
+    await mergeUserContacts(members.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const results: EstateReadinessPerMember[] = []
 
     for (const m of members.rows) {
-      const nomineeResult = await pool.query(`
-        SELECT
-          COUNT(*)::int AS total,
-          COUNT(*) FILTER (WHERE has_nominee = true)::int AS with_nominee
-        FROM canonical_assets
-        WHERE user_id = $1
-        AND asset_class IN (
-          'BANK_ACCOUNT','FIXED_DEPOSIT','MUTUAL_FUND',
-          'EQUITY','NPS','INSURANCE_LIFE','EPF'
-        )
-        AND is_active = true
-      `, [m.user_id])
+      // A member who keeps their assets private shares no estate details either (account
+      // counts, nominee coverage, will status). They still see their own row.
+      if (m.share_total_networth === false && m.user_id !== userId) {
+        results.push({
+          memberId: m.member_id, userId: m.user_id, name: memberName(m), avatarColor: m.avatar_color,
+          nomineePct: 0, hasWill: false, willStatus: null, estateScore: 0,
+          totalAccounts: 0, accountsWithNominee: 0, accountsWithoutNominee: 0, accountsUnverified: 0,
+          isPrivate: true,
+        })
+        continue
+      }
 
-      const total       = nomineeResult.rows[0].total
-      const withNominee = nomineeResult.rows[0].with_nominee
+      // has_nominee is tri-state: NULL means the source didn't report it (unverified), not "missing"
+      const ESTATE_CLASSES = ['BANK_ACCOUNT', 'FIXED_DEPOSIT', 'MUTUAL_FUND', 'EQUITY', 'NPS', 'INSURANCE_LIFE', 'EPF']
+      const estateAssets = await getUserAssets(m.user_id, { as: 'family', activeOnly: true, classes: ESTATE_CLASSES })
+      const total       = estateAssets.length
+      const withNominee = estateAssets.filter(a => a.has_nominee === true).length
+      const withoutNominee = estateAssets.filter(a => a.has_nominee === false).length
       const nomineePct  = total > 0 ? Math.round(withNominee / total * 100) : 0
 
-      const willResult = await pool.query(`
-        SELECT status FROM wills
-         WHERE user_id = $1
-         ORDER BY CASE WHEN status IN ('completed','signed') THEN 0 ELSE 1 END, updated_at DESC NULLS LAST
-         LIMIT 1
-      `, [m.user_id])
-      const willStatus = willResult.rows[0]?.status ?? null
+      // The will lives in legacy. No fallback: a missing answer would show a wrong estate score.
+      const willStatus = await getWillStatus(m.user_id, { as: 'family' })
       const hasWill = willStatus === 'completed' || willStatus === 'signed'
 
       // 70% nominee coverage + 30% will. With no linked accounts the nominee part can't be
@@ -293,17 +295,49 @@ export const familyAggregator = {
         hasWill,
         willStatus,
         estateScore,
-        totalAccounts:       total,
-        accountsWithNominee: withNominee,
+        totalAccounts:          total,
+        accountsWithNominee:    withNominee,
+        accountsWithoutNominee: withoutNominee,
+        accountsUnverified:     total - withNominee - withoutNominee,
+        isPrivate:              false,
       })
     }
 
-    const overallScore = results.length > 0
-      ? Math.round(results.reduce((s, r) => s + r.estateScore, 0) / results.length)
+    // Private members can't be assessed, so they don't pull the family score down
+    const scored = results.filter(r => !r.isPrivate)
+    const overallScore = scored.length > 0
+      ? Math.round(scored.reduce((s, r) => s + r.estateScore, 0) / scored.length)
       : 0
 
     return { overallScore, members: results }
-  }
+  },
+
+  /**
+   * Upsert this month's snapshot from a freshly computed combined net worth. Called whenever the
+   * family views the vault and by the month-end job, so the trend chart doesn't depend on the
+   * cron landing on the exact last evening of the month.
+   */
+  async recordSnapshot(
+    pool:    Pool,
+    vaultId: string,
+    data:    { totalPaise: number; members: MemberSummary[]; byAssetClass: Record<string, number>; memberCount: number },
+    month:   string = currentSnapshotMonth()
+  ): Promise<void> {
+    const memberBreakdown = Object.fromEntries(
+      data.members.map(m => [m.userId, { name: m.name, totalPaise: m.totalPaise }])
+    )
+    await pool.query(`
+      INSERT INTO family_networth_snapshots (
+        vault_id, snapshot_month, total_paise, member_breakdown, asset_breakdown, member_count
+      ) VALUES ($1,$2,$3,$4,$5,$6)
+      ON CONFLICT (vault_id, snapshot_month)
+      DO UPDATE SET
+        total_paise      = EXCLUDED.total_paise,
+        member_breakdown = EXCLUDED.member_breakdown,
+        asset_breakdown  = EXCLUDED.asset_breakdown,
+        member_count     = EXCLUDED.member_count
+    `, [vaultId, month, data.totalPaise, JSON.stringify(memberBreakdown), JSON.stringify(data.byAssetClass), data.memberCount])
+  },
 }
 
 interface MemberSummary {
@@ -328,6 +362,14 @@ interface EstateReadinessPerMember {
   estateScore:         number
   totalAccounts:       number
   accountsWithNominee: number
+  accountsWithoutNominee: number
+  accountsUnverified:  number
+  isPrivate:           boolean
+}
+
+/** First day of the current month in IST (YYYY-MM-01), independent of the server's timezone. */
+export function currentSnapshotMonth(now = Date.now()): string {
+  return new Date(now + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 7) + '-01'
 }
 
 export async function verifyVaultAccess(

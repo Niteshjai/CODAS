@@ -1,6 +1,8 @@
 import { Pool } from 'pg'
 import { encryptPII as encrypt, decryptPII as decrypt } from '../utils/encryption'
 import { alertService } from './alertService'
+import { getOpenNomineeTasks } from '../platform/legacyClient'
+import { logger } from '../utils/logger'
 
 export const nomineeChecker = {
 
@@ -79,35 +81,42 @@ export const nomineeChecker = {
     userId: string
   ): Promise<{
     accounts: any[]
-    summary: { total: number; withNominee: number; withoutNominee: number; completionPct: number }
+    summary: { total: number; withNominee: number; withoutNominee: number; unverified: number; completionPct: number }
   }> {
     const result = await pool.query(`
       SELECT
         ns.id, ns.account_ref, ns.institution_name,
         ns.fi_type, ns.has_nominee,
-        ns.nominee_name_enc, ns.last_checked_at,
-        t.status as task_status
+        ns.nominee_name_enc, ns.last_checked_at
       FROM nominee_status ns
-      LEFT JOIN (
-        SELECT DISTINCT ON (canonical_asset_id) canonical_asset_id, status 
-        FROM nominee_update_tasks 
-        WHERE status NOT IN ('completed', 'failed', 'skipped', 'verified')
-        ORDER BY canonical_asset_id, created_at DESC
-      ) t ON t.canonical_asset_id = ns.id
       WHERE ns.user_id = $1
       ORDER BY ns.has_nominee ASC, ns.institution_name ASC
     `, [userId])
+
+    // Open update tasks belong to legacy. They only decorate each row: when legacy is unreachable
+    // the list still renders, without task_status (a warning is logged).
+    const taskStatus = new Map<string, string>()
+    try {
+      for (const t of await getOpenNomineeTasks(userId, { as: 'accounts' })) taskStatus.set(t.canonicalAssetId, t.status)
+    } catch (err) {
+      logger.warn('[NomineeChecker] Open nominee update tasks unavailable; listing without them', { error: (err as Error).message })
+    }
 
     const accounts = result.rows.map(r => ({
       ...r,
       nomineeName: r.nominee_name_enc ? decrypt(r.nominee_name_enc) : null,
       nominee_name_enc: undefined,
-      task_status: r.task_status
+      task_status: taskStatus.get(r.id) ?? null
     }))
 
-    const withNominee    = accounts.filter(a => a.has_nominee).length
-    const withoutNominee = accounts.filter(a => !a.has_nominee).length
+    // has_nominee is tri-state: true, false (the source said none), or NULL (the source did
+    // not say). "Missing" means confirmed false; unknowns are reported separately, never as
+    // missing, so the headline can't accuse an account the bank simply didn't describe.
+    const withNominee    = accounts.filter(a => a.has_nominee === true).length
+    const withoutNominee = accounts.filter(a => a.has_nominee === false).length
+    const unverified     = accounts.filter(a => a.has_nominee === null || a.has_nominee === undefined).length
     const total          = accounts.length
+    const assessed       = withNominee + withoutNominee
 
     return {
       accounts,
@@ -115,7 +124,8 @@ export const nomineeChecker = {
         total,
         withNominee,
         withoutNominee,
-        completionPct: total > 0 ? Math.round((withNominee / total) * 100) : 0
+        unverified,
+        completionPct: assessed > 0 ? Math.round((withNominee / assessed) * 100) : 0
       }
     }
   }

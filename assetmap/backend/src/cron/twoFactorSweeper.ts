@@ -1,10 +1,11 @@
 import cron from 'node-cron'
 import { pool } from '../db/connection'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 export function startTwoFactorSweeper() {
   // Run daily at 3:00 AM
-  cron.schedule('0 3 * * *', async () => {
+  cron.schedule('0 3 * * *', cronExclusive('two-factor-sweeper', async () => {
     logger.info('Starting two-factor sweeper...')
     try {
       // 1. Delete expired pending sessions
@@ -24,7 +25,7 @@ export function startTwoFactorSweeper() {
     } catch (err) {
       logger.error('Two-factor sweeper failed', { error: (err as Error).message })
     }
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
   
   logger.info('Two-factor sweeper cron initialized.')
 }

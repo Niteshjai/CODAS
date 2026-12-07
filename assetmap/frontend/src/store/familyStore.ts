@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { api } from '../services/api';
 import { AppError } from '../errors/AppError';
+import { useAssetStore } from './assetStore';
 
 // ─────────────────────────────────────────────────────
 // Family Vault store — one owner plus invited members.
@@ -82,8 +83,9 @@ export interface Goal {
   createdAt: string;
   createdBy: string;
   canCancel: boolean;
+  canEdit: boolean;
   contributionCount: number;
-  contributions: { amountPaise: number; note: string | null; at: string; by: string; isYou: boolean }[];
+  contributions: { id: string; amountPaise: number; note: string | null; at: string; by: string; isYou: boolean }[];
 }
 
 export interface EstateMember {
@@ -97,6 +99,11 @@ export interface EstateMember {
   estateScore: number;
   totalAccounts: number;
   accountsWithNominee: number;
+  accountsWithoutNominee: number;
+  /** Accounts whose source didn't report nominee status */
+  accountsUnverified: number;
+  /** The member keeps their assets private, so no estate details are shared */
+  isPrivate: boolean;
 }
 
 export interface Activity {
@@ -146,8 +153,9 @@ interface FamilyStore {
 
   createVault: (name: string) => Promise<void>;
   closeVault: () => Promise<void>;
-  inviteMember: (mobile: string, name: string, relationship: string) => Promise<{ smsSent: boolean; mobileHint: string }>;
-  resendInvite: (memberId: string) => Promise<{ smsSent: boolean }>;
+  inviteMember: (mobile: string, name: string, relationship: string) => Promise<{ smsSent: boolean; mobileHint: string; inviteUrl: string }>;
+  resendInvite: (memberId: string) => Promise<{ smsSent: boolean; inviteUrl: string }>;
+  renameVault: (name: string) => Promise<void>;
   removeMember: (memberId: string) => Promise<void>;
   leaveVault: () => Promise<void>;
   updateVisibility: (prefs: Partial<SharingPrefs> & { displayName?: string }) => Promise<void>;
@@ -160,6 +168,8 @@ interface FamilyStore {
   createGoal: (goal: { name: string; goalType: string; targetAmountPaise: number; targetDate?: string | null; description?: string; emoji?: string }) => Promise<void>;
   contribute: (goalId: string, amountPaise: number, note?: string) => Promise<{ completed: boolean }>;
   cancelGoal: (goalId: string) => Promise<void>;
+  updateGoal: (goalId: string, patch: { name?: string; description?: string | null; targetAmountPaise?: number; targetDate?: string | null }) => Promise<{ status: string }>;
+  removeContribution: (goalId: string, contributionId: string) => Promise<{ reopened: boolean }>;
   reset: () => void;
 }
 
@@ -280,6 +290,15 @@ export const useFamilyStore = create<FamilyStore>((set, get) => ({
     }
   },
 
+  renameVault: async (name) => {
+    try {
+      await api.patch('/family/vault', { vaultName: name });
+      await get().fetchVault();
+    } catch (err) {
+      throw new Error(familyErrorMessage(err, "We couldn't rename the vault. Please try again."));
+    }
+  },
+
   removeMember: async (memberId) => {
     try {
       await api.delete(`/family/members/${memberId}`);
@@ -381,5 +400,35 @@ export const useFamilyStore = create<FamilyStore>((set, get) => ({
     }
   },
 
-  reset: () => set({ vault: null, netWorth: null, history: [], goals: [], estate: null, activities: [], loadError: null }),
+  updateGoal: async (goalId, patch) => {
+    const { vault } = get();
+    if (!vault) throw new Error('No family vault');
+    try {
+      const res = await api.patch(`/family/vault/${vault.id}/goals/${goalId}`, patch);
+      await get().fetchDetails();
+      return unwrap(res);
+    } catch (err) {
+      throw new Error(familyErrorMessage(err, "We couldn't update the goal. Please try again."));
+    }
+  },
+
+  removeContribution: async (goalId, contributionId) => {
+    const { vault } = get();
+    if (!vault) throw new Error('No family vault');
+    try {
+      const res = await api.delete(`/family/vault/${vault.id}/goals/${goalId}/contributions/${contributionId}`);
+      await get().fetchDetails();
+      return unwrap(res);
+    } catch (err) {
+      throw new Error(familyErrorMessage(err, "We couldn't undo the contribution. Please try again."));
+    }
+  },
+
+  reset: () => set({ vault: null, netWorth: null, history: [], goals: [], estate: null, activities: [], invitations: [], loadError: null, isLoading: false }),
 }));
+
+// Sign-out or a different account signing in (no page reload in the SPA): drop the old account's
+// vault, which holds other family members' balances, instead of showing it to the next user
+useAssetStore.subscribe((state, prev) => {
+  if ((state.user?.id ?? null) !== (prev.user?.id ?? null)) useFamilyStore.getState().reset();
+});

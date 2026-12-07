@@ -8,6 +8,8 @@ import { deepLinkGenerator }from './deepLinkGenerator'
 import { offlineGuideGenerator } from './offlineGuideGenerator'
 // Assuming an auditLogger exists. If not it will throw an error and we can mock it, but user prompt says it's in `../services/auditLogger`.
 import { auditLogger }      from '../services/auditLogger'
+import { consumeQuota, releaseQuota } from '../platform/entitlements'
+import { addAncestralLandAsset } from '../platform/accountsClient'
 
 export const ancestralSearch = {
 
@@ -27,76 +29,65 @@ export const ancestralSearch = {
       additionalClues?:  string
     }
   ): Promise<string> {
+    let ancestorVariants: string[] = []
 
-    // Check plan limit (1 per year free, unlimited Plus+)
-    const planResult = await pool.query(
-      'SELECT plan_id FROM user_current_plan WHERE user_id = $1',
-      [userId]
-    )
-    const planId = planResult.rows[0]?.plan_id ?? 'free'
+    // Plan limit (1 per year on free, unlimited on Plus+) is commerce's rule: consume one unit of
+    // the 'ancestral_search' quota atomically BEFORE doing the work, so concurrent searches cannot
+    // both slip under the limit. If anything fails before the search is queued the unit is
+    // released again, so a failed search never costs quota. Commerce unreachable: the error
+    // propagates (fail closed), nothing is created.
+    const quota = await consumeQuota(userId, 'ancestral_search', { as: 'family', period: 'year' })
+    if (!quota.allowed) {
+      throw new Error(
+        'FREE_PLAN_LIMIT: Free plan allows 1 ancestral property search per year. ' +
+        'Upgrade to Plus for unlimited searches.'
+      )
+    }
+    const planId = quota.plan
 
-    if (planId === 'free') {
-      const usageResult = await pool.query(`
-        SELECT usage_count FROM feature_usage
-        WHERE user_id = $1
-        AND feature_key = 'ancestral_search'
-        AND period = DATE_TRUNC('year', CURRENT_DATE)::DATE
-      `, [userId])
+    let searchId: string
+    try {
+      // Generate name variants upfront
+      const nameData = generateNameVariants(input.ancestorName)
+      const variants = [nameData.original, ...nameData.variants].slice(0, 10)
 
-      const used = parseInt(usageResult.rows[0]?.usage_count ?? '0')
-      if (used >= 1) {
-        throw new Error(
-          'FREE_PLAN_LIMIT: Free plan allows 1 ancestral property search per year. ' +
-          'Upgrade to Plus for unlimited searches.'
-        )
-      }
+      // Create search record
+      const result = await pool.query(`
+        INSERT INTO ancestral_searches (
+          user_id, ancestor_name, ancestor_name_variants,
+          relationship, relationship_label,
+          state, district, taluka, village,
+          survey_number, approximate_decade,
+          additional_clues, status, plan_at_search
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13)
+        RETURNING id
+      `, [
+        userId,
+        input.ancestorName,
+        variants,
+        input.relationship,
+        input.relationshipLabel ?? null,
+        input.state,
+        input.district  ?? null,
+        input.taluka    ?? null,
+        input.village   ?? null,
+        input.surveyNumber ?? null,
+        input.approximateDecade ?? null,
+        input.additionalClues ?? null,
+        planId
+      ])
+      searchId = result.rows[0].id
+      ancestorVariants = variants
+    } catch (err) {
+      await releaseQuota(userId, 'ancestral_search', { as: 'family', period: 'year' }).catch(() => {})
+      throw err
     }
 
-    // Generate name variants upfront
-    const nameData = generateNameVariants(input.ancestorName)
-    const variants = [nameData.original, ...nameData.variants].slice(0, 10)
-
-    // Create search record
-    const result = await pool.query(`
-      INSERT INTO ancestral_searches (
-        user_id, ancestor_name, ancestor_name_variants,
-        relationship, relationship_label,
-        state, district, taluka, village,
-        survey_number, approximate_decade,
-        additional_clues, status, plan_at_search
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'pending',$13)
-      RETURNING id
-    `, [
-      userId,
-      input.ancestorName,
-      variants,
-      input.relationship,
-      input.relationshipLabel ?? null,
-      input.state,
-      input.district  ?? null,
-      input.taluka    ?? null,
-      input.village   ?? null,
-      input.surveyNumber ?? null,
-      input.approximateDecade ?? null,
-      input.additionalClues ?? null,
-      planId
-    ])
-
-    const searchId = result.rows[0].id
-
-    // Increment usage counter
-    await pool.query(`
-      INSERT INTO feature_usage (user_id, feature_key, period, usage_count, last_used_at)
-      VALUES ($1,'ancestral_search', DATE_TRUNC('year', CURRENT_DATE)::DATE, 1, NOW())
-      ON CONFLICT (user_id, feature_key, period)
-      DO UPDATE SET usage_count = feature_usage.usage_count + 1, last_used_at = NOW()
-    `, [userId])
-
     // Queue async search worker
-    const { ancestralSearchQueue } = await import('../workers/ancestralSearchWorker')
-    await ancestralSearchQueue.add('search', {
+    const { addAncestralSearchJob } = await import('../workers/queues')
+    await addAncestralSearchJob({
       searchId, userId,
-      input, variants
+      input, variants: ancestorVariants
     })
 
     await auditLogger.log(
@@ -279,61 +270,18 @@ export const ancestralSearch = {
     const r = result.rows[0]
     if (!r) throw new Error('Search result not found')
 
-    // Add to canonical_assets as AGRICULTURAL_LAND_MANUAL
-    // (user still needs to legally verify — this is a lead, not proof)
-    const { encryptPII } = await import('../utils/encryption')
-    const { createHash } = await import('crypto')
-
-    const dedupHash = createHash('sha256')
-      .update(`ancestral:${userId}:${resultId}`)
-      .digest('hex').slice(0, 32)
-
-    const canonicalResult = await pool.query(`
-      INSERT INTO canonical_assets (
-        user_id, asset_class, primary_source,
-        institution_name, asset_name, asset_subtype,
-        current_value_paise, currency,
-        quantity, unit,
-        is_active,
-        ai_category_label, ai_risk_level, ai_liquidity_score,
-        ai_summary,
-        raw_data_enc, dedup_hash,
-        last_synced_at
-      ) VALUES (
-        $1,'AGRICULTURAL_LAND_MANUAL','ancestral_search',
-        $2,$3,'ancestral_land',
-        0,'INR',
-        $4,'acres',
-        true,
-        $5,'medium',15,
-        $6,
-        $7,$8,NOW()
-      )
-      ON CONFLICT (dedup_hash) DO NOTHING
-      RETURNING id
-    `, [
-      userId,
-      `${r.village}, ${r.district} (Ancestral)`,
-      `${r.raw_owner_name} — ${r.village}`,
-      r.land_area_acres,
-      `Ancestral land — ${r.village}, ${r.district}, ${r.state}`,
-      `Possible ancestral property (${r.confidence_score}% confidence). ` +
-      `Survey: ${r.survey_number}. Verify ownership before claiming.`,
-      encryptPII(JSON.stringify({
-        surveyNumber:     r.survey_number,
-        ownerName:        r.raw_owner_name,
-        village:          r.village,
-        district:         r.district,
-        state:            r.state,
-        confidence:       r.confidence_score,
-        portalUrl:        r.portal_url,
-        needsVerification:true,
-        ancestralSearchId:r.search_id,
-      })),
-      dedupHash
-    ])
-
-    const canonicalId = canonicalResult.rows[0]?.id
+    // Add to the user's assets as AGRICULTURAL_LAND_MANUAL (user still needs to legally verify:
+    // this is a lead, not proof). Assets belong to accounts, so this is a synchronous command: the
+    // caller needs the asset id, and a failure surfaces as an error (the result stays confirmed;
+    // confirming again is safe, accounts dedupes per result and returns the same asset).
+    const { assetId: canonicalId } = await addAncestralLandAsset(userId, {
+      resultId,
+      village: r.village ?? '', district: r.district ?? '', state: r.state ?? '',
+      surveyNumber: r.survey_number ?? null, ownerName: r.raw_owner_name ?? null,
+      landAreaAcres: r.land_area_acres === null || r.land_area_acres === undefined ? null : Number(r.land_area_acres),
+      confidence: r.confidence_score === null || r.confidence_score === undefined ? null : Number(r.confidence_score),
+      portalUrl: r.portal_url ?? null, searchId: r.search_id ?? null,
+    }, { as: 'family' })
 
     if (canonicalId) {
       await pool.query(`
@@ -355,7 +303,7 @@ export const ancestralSearch = {
       )
     `, [resultId])
 
-    return canonicalId ?? ''
+    return canonicalId || ''
   },
 
   async getSearchStatus(

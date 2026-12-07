@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getAgentStatus, type AgentStatus } from '../../services/agent';
+import { getAgentStatus, isRunInFlight, pollDelayMs, type AgentStatus } from '../../services/agent';
 
-const POLL_MS = 5_000;
 const VISIBLE_REFRESH_AFTER_MS = 60_000;
 
 const isAbort = (err: unknown) => (err as { name?: string } | null)?.name === 'AbortError';
 
 /**
- * Status of the asset organiser. Polls every 5s only while a run is queued/running and the tab
- * is visible; when the tab comes back it refreshes at once (or, when idle, if the data is stale).
+ * Status of the asset organiser. Polls only while a run is queued/running (same rule the card
+ * renders with) and the tab is visible, backing off from 5s to 15s, 1 min and 5 min the longer the
+ * run takes, so a run that never starts doesn't keep polling every 5s. When the tab comes back it
+ * refreshes at once (or, when idle, if the data is stale).
  */
 export function useAgentStatus() {
   const [status, setStatus] = useState<AgentStatus | null>(null);
@@ -16,6 +17,8 @@ export function useAgentStatus() {
   const [loading, setLoading] = useState(true);
   const controller = useRef<AbortController | null>(null);
   const lastFetchedAt = useRef(0);
+  /** Newest fetched status, readable by the poll timer without re-subscribing. */
+  const latest = useRef<AgentStatus | null>(null);
 
   const refresh = useCallback(async (): Promise<AgentStatus | null> => {
     controller.current?.abort();
@@ -25,6 +28,7 @@ export function useAgentStatus() {
       const next = await getAgentStatus(ctrl.signal);
       if (ctrl.signal.aborted) return null;
       lastFetchedAt.current = Date.now();
+      latest.current = next;
       setStatus(next);
       setError(null);
       return next;
@@ -46,16 +50,16 @@ export function useAgentStatus() {
     return () => controller.current?.abort();
   }, [refresh]);
 
-  const inFlight = status?.inFlight ?? false;
+  const inFlight = isRunInFlight(status);
 
-  // Poll while a run is queued/running, only while the tab is visible
+  // Poll while a run is queued/running, only while the tab is visible; the delay grows with the run's age
   useEffect(() => {
     if (!inFlight) return;
     let cancelled = false;
     let timer: number | undefined;
     const schedule = () => {
       window.clearTimeout(timer);
-      if (!cancelled && document.visibilityState === 'visible') timer = window.setTimeout(tick, POLL_MS);
+      if (!cancelled && document.visibilityState === 'visible') timer = window.setTimeout(tick, pollDelayMs(latest.current));
     };
     const tick = async () => {
       await refresh();

@@ -1,10 +1,12 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { verifyAccessToken }  from '../middleware/auth'
-import { planEnforcer }       from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { pool }               from '../db/connection'
 import { familyVault, FamilyError, RELATIONSHIPS, safeDecrypt } from '../family/familyVault'
 import { familyAggregator, verifyVaultAccess } from '../family/familyAggregator'
-import { familyGoals, GOAL_TYPES } from '../family/familyGoals'
+import { familyGoals, GOAL_TYPES, MAX_GOAL_PAISE } from '../family/familyGoals'
+import { logger }             from '../utils/logger'
+import { mergeUserContacts }  from '../platform/identityClient'
 
 // Rejects with 403 unless the caller is the vault owner or an active member
 async function requireVaultAccess(req: FastifyRequest, reply: FastifyReply) {
@@ -37,7 +39,7 @@ export async function familyRoutes(app: FastifyInstance) {
   // Members never need their own plan — only creating a vault and inviting are Pro features
   const authed      = [verifyAccessToken]
   const vaultMember = [verifyAccessToken, requireVaultAccess]
-  const proOnly     = [verifyAccessToken, planEnforcer.requireFeature('family_vault', pool)]
+  const proOnly     = [verifyAccessToken, requireFeature('family_vault', { as: 'family' })]
 
   // ── Vault
   app.post('/vault', {
@@ -66,6 +68,26 @@ export async function familyRoutes(app: FastifyInstance) {
         success:false, error:{ code:'NO_VAULT', message:"You're not part of a family vault yet" }
       })
       return { success:true, data:vault }
+    }
+  })
+
+  // Owner renames the vault
+  app.patch('/vault', {
+    preHandler: authed,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['vaultName'],
+        properties: { vaultName: { type:'string', minLength:2, maxLength:100 } },
+        additionalProperties: false,
+      }
+    },
+    handler: async (req, reply) => {
+      try {
+        const { vaultName } = req.body as { vaultName: string }
+        const name = await familyVault.renameVault(pool, req.user!.id, vaultName)
+        return { success:true, data:{ vaultName: name } }
+      } catch (err) { return handleError(reply, err) }
     }
   })
 
@@ -241,6 +263,9 @@ export async function familyRoutes(app: FastifyInstance) {
     handler: async (req) => {
       const { vaultId } = req.params as { vaultId:string }
       const data = await familyAggregator.getCombinedNetWorth(pool, vaultId, req.user!.id)
+      // Keep this month's trend point current; the chart must not wait for the month-end job
+      familyAggregator.recordSnapshot(pool, vaultId, data).catch(err =>
+        logger.warn('[FamilyVault] snapshot upsert failed', { error: (err as Error).message }))
       return { success:true, data }
     }
   })
@@ -290,14 +315,13 @@ export async function familyRoutes(app: FastifyInstance) {
     handler: async (req) => {
       const { vaultId } = req.params as { vaultId:string }
       const result = await pool.query(`
-        SELECT fa.id, fa.activity_type, fa.title, fa.body, fa.created_at, fa.user_id,
-               u.name_encrypted
+        SELECT fa.id, fa.activity_type, fa.title, fa.body, fa.created_at, fa.user_id
           FROM family_activity_feed fa
-          LEFT JOIN users u ON u.id = fa.user_id
          WHERE fa.vault_id = $1 AND fa.is_visible_to_all = true
          ORDER BY fa.created_at DESC
          LIMIT 30
       `, [vaultId])
+      await mergeUserContacts(result.rows, 'user_id', 'family', { name_encrypted: 'nameEnc' })
 
       const activities = result.rows.map((r: any) => ({
         id:           r.id,
@@ -334,7 +358,7 @@ export async function familyRoutes(app: FastifyInstance) {
           description:         { type: 'string', maxLength: 500 },
           goalType:            { type: 'string', enum: [...GOAL_TYPES] },
           emoji:               { type: 'string', maxLength: 8 },
-          targetAmountPaise:   { type: 'integer', minimum: 10000 },
+          targetAmountPaise:   { type: 'integer', minimum: 10000, maximum: MAX_GOAL_PAISE },
           targetDate:          { type: ['string', 'null'], maxLength: 10 },
           contributingMembers: { type: 'array', maxItems: 20, items: { type: 'string', format: 'uuid' } }
         },
@@ -370,6 +394,44 @@ export async function familyRoutes(app: FastifyInstance) {
         const body = req.body as { amountPaise: number; note?: string }
         const data = await familyGoals.addContribution(pool, vaultId, goalId, req.user!.id, body.amountPaise, body.note)
         return reply.status(201).send({ success: true, data })
+      } catch (err) { return handleError(reply, err) }
+    }
+  })
+
+  app.patch('/vault/:vaultId/goals/:goalId', {
+    preHandler: vaultMember,
+    schema: {
+      params: uuidParam('vaultId', 'goalId'),
+      body: {
+        type: 'object',
+        minProperties: 1,
+        properties: {
+          name:              { type: 'string', minLength: 2, maxLength: 100 },
+          description:       { type: ['string', 'null'], maxLength: 500 },
+          targetAmountPaise: { type: 'integer', minimum: 10000, maximum: MAX_GOAL_PAISE },
+          targetDate:        { type: ['string', 'null'], maxLength: 10 },
+        },
+        additionalProperties: false
+      }
+    },
+    handler: async (req, reply) => {
+      try {
+        const { vaultId, goalId } = req.params as { vaultId: string; goalId: string }
+        const data = await familyGoals.updateGoal(pool, vaultId, goalId, req.user!.id, req.body as any)
+        return { success: true, data }
+      } catch (err) { return handleError(reply, err) }
+    }
+  })
+
+  // A member takes back one of their own contributions
+  app.delete('/vault/:vaultId/goals/:goalId/contributions/:contributionId', {
+    preHandler: vaultMember,
+    schema: { params: uuidParam('vaultId', 'goalId', 'contributionId') },
+    handler: async (req, reply) => {
+      try {
+        const { vaultId, goalId, contributionId } = req.params as { vaultId: string; goalId: string; contributionId: string }
+        const data = await familyGoals.removeContribution(pool, vaultId, goalId, contributionId, req.user!.id)
+        return { success: true, data }
       } catch (err) { return handleError(reply, err) }
     }
   })

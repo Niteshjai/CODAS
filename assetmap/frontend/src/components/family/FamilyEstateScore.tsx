@@ -1,4 +1,4 @@
-import { ShieldCheck, ShieldAlert, Shield, ArrowRight, FileText } from 'lucide-react';
+import { ShieldCheck, ShieldAlert, Shield, ArrowRight, FileText, EyeOff, ShieldQuestion } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useFamilyStore } from '../../store/familyStore';
 import { MemberAvatar } from './FamilyMemberCard';
@@ -43,8 +43,13 @@ export default function FamilyEstateScore() {
   }
 
   const score = estate.overallScore || 0;
-  const withoutWill = estate.members.filter(m => !m.hasWill).length;
+  // Members who keep their details private can't be assessed and aren't counted
+  const assessed = estate.members.filter(m => !m.isPrivate);
+  const privateCount = estate.members.length - assessed.length;
+  const withoutWill = assessed.filter(m => !m.hasWill).length;
   const me = estate.members.find(m => m.userId === vault?.viewer.userId);
+  const meMissing = me ? me.accountsWithoutNominee ?? 0 : 0;
+  const meUnverified = me ? me.accountsUnverified ?? 0 : 0;
   const headline = score >= 70 ? 'Your family is well protected'
     : score >= 40 ? 'A few gaps to close'
     : 'Action needed to protect your family';
@@ -61,9 +66,12 @@ export default function FamilyEstateScore() {
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground text-balance">{headline}</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {withoutWill > 0
-              ? `${withoutWill} of ${estate.members.length} ${estate.members.length === 1 ? 'member has' : 'members have'} no completed will.`
-              : 'Everyone has a completed will.'}
+            {assessed.length === 0
+              ? 'No one is sharing estate details yet.'
+              : withoutWill > 0
+                ? `${withoutWill} of ${assessed.length} ${assessed.length === 1 ? 'member has' : 'members have'} no completed will.`
+                : assessed.length === 1 ? 'Has a completed will.' : 'Everyone sharing has a completed will.'}
+            {privateCount > 0 && ` ${privateCount} private.`}
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">Score: 70% nominees on accounts, 30% a completed will.</p>
         </div>
@@ -72,16 +80,26 @@ export default function FamilyEstateScore() {
       <ul className="mt-5 space-y-2">
         {estate.members.map(m => {
           const isMe = m.userId === vault?.viewer.userId;
+          if (m.isPrivate) {
+            return (
+              <li key={m.userId} className="flex items-center gap-3 rounded-xl border border-dashed border-border p-3">
+                <MemberAvatar name={m.name} color={m.avatarColor} size="sm" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-foreground truncate">{m.name}</p>
+                  <p className="text-[11px] text-muted-foreground flex items-center gap-1"><EyeOff className="size-3" />Keeps estate details private</p>
+                </div>
+              </li>
+            );
+          }
+          const nomineeLine = m.totalAccounts === 0
+            ? 'No accounts linked yet'
+            : `${m.accountsWithNominee}/${m.totalAccounts} accounts have a nominee${m.accountsUnverified > 0 ? ` · ${m.accountsUnverified} unverified` : ''}`;
           return (
             <li key={m.userId} className="flex items-center gap-3 rounded-xl border border-border bg-muted/30 p-3">
               <MemberAvatar name={m.name} color={m.avatarColor} size="sm" />
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-foreground truncate">{m.name}{isMe ? ' (you)' : ''}</p>
-                <p className="text-[11px] text-muted-foreground">
-                  {m.totalAccounts === 0
-                    ? 'No accounts linked yet'
-                    : `${m.accountsWithNominee}/${m.totalAccounts} accounts have a nominee`}
-                </p>
+                <p className="text-[11px] text-muted-foreground">{nomineeLine}</p>
               </div>
               <div className="flex flex-col items-end gap-0.5 shrink-0">
                 <span className={`inline-flex items-center gap-1 text-[11px] font-semibold ${m.hasWill ? 'text-emerald-600 dark:text-emerald-400' : m.willStatus === 'draft' ? 'text-amber-600 dark:text-amber-400' : 'text-rose-600 dark:text-rose-400'}`}>
@@ -95,7 +113,7 @@ export default function FamilyEstateScore() {
         })}
       </ul>
 
-      {me && (!me.hasWill || (me.totalAccounts > 0 && me.accountsWithNominee < me.totalAccounts)) && (
+      {me && (!me.hasWill || meMissing > 0 || meUnverified > 0) && (
         <div className="mt-auto pt-5 grid gap-2">
           {!me.hasWill && (
             <button
@@ -107,13 +125,17 @@ export default function FamilyEstateScore() {
               <ArrowRight className="size-4" />
             </button>
           )}
-          {me.totalAccounts > 0 && me.accountsWithNominee < me.totalAccounts && (
+          {(meMissing > 0 || meUnverified > 0) && (
             <button
               type="button"
               onClick={() => navigate('/nominee')}
               className="flex items-center justify-between gap-2 rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-foreground hover:bg-muted"
             >
-              <span className="flex items-center gap-2"><ShieldAlert className="size-4" />Add missing nominees</span>
+              <span className="flex items-center gap-2">
+                {meMissing > 0
+                  ? <><ShieldAlert className="size-4" />Add {meMissing} missing nominee{meMissing === 1 ? '' : 's'}</>
+                  : <><ShieldQuestion className="size-4" />Check {meUnverified} unverified nominee{meUnverified === 1 ? '' : 's'}</>}
+              </span>
               <ArrowRight className="size-4" />
             </button>
           )}

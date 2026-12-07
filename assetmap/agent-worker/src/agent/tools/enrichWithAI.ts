@@ -9,15 +9,21 @@ import { aiAvailable, anthropic, noteAiError } from '../ai'
 const BATCH_SIZE = 25
 const MAX_TOKENS = 16000
 
+/**
+ * An asset after the enrich step. Real AI enrichment sets every ai_* field and
+ * ai_enriched_at; the fallback (no Claude) sets only a display label and leaves the
+ * rest undefined (written as NULL), and the inject step then keeps any earlier real
+ * enrichment of an existing row instead of overwriting it.
+ */
 export type EnrichedAsset = CanonicalAsset & {
   ai_category_label:  string
-  ai_risk_level:      CanonicalAsset['ai_risk_level']
-  ai_liquidity_score: number
-  ai_anomaly_flag:    boolean
-  ai_anomaly_reason:  string | null
-  ai_recommendations: string[]
-  ai_summary:         string
-  ai_enriched_at:     string
+  ai_risk_level?:     CanonicalAsset['ai_risk_level']
+  ai_liquidity_score?: number
+  ai_anomaly_flag?:   boolean
+  ai_anomaly_reason?: string | null
+  ai_recommendations?: string[]
+  ai_summary?:        string
+  ai_enriched_at?:    string
 }
 
 export interface EnrichResult {
@@ -28,17 +34,22 @@ export interface EnrichResult {
   usedFallback:      boolean
 }
 
+/**
+ * Fallback when Claude is unavailable: no made-up risk, liquidity or anomaly values,
+ * and no ai_enriched_at, so the asset is not mistaken for an AI-enriched one and the
+ * backend's class-based defaults apply (e.g. scoring's effectiveLiquidity).
+ */
 function defaultEnrichment(asset: CanonicalAsset): EnrichedAsset {
   return {
     ...asset,
     ai_category_label:  asset.assetName ?? asset.assetClass,
-    ai_risk_level:      'medium',
-    ai_liquidity_score: 50,
-    ai_anomaly_flag:    false,
-    ai_anomaly_reason:  null,
-    ai_recommendations: [],
-    ai_summary:         `${asset.assetClass} at ${asset.institutionName ?? 'unknown institution'}`,
-    ai_enriched_at:     new Date().toISOString(),
+    ai_risk_level:      undefined,
+    ai_liquidity_score: undefined,
+    ai_anomaly_flag:    undefined,
+    ai_anomaly_reason:  undefined,
+    ai_recommendations: undefined,
+    ai_summary:         undefined,
+    ai_enriched_at:     undefined,
   }
 }
 
@@ -237,7 +248,9 @@ export async function enrichWithAITool(
 
   // Without anomaly detection the flags are cleared, so nothing downstream acts on them
   if (!detectAnomalies) {
-    for (const a of enriched) { a.ai_anomaly_flag = false; a.ai_anomaly_reason = null }
+    for (const a of enriched) {
+      if (a.ai_enriched_at) { a.ai_anomaly_flag = false; a.ai_anomaly_reason = null }
+    }
   }
   const anomalies = enriched.filter(a => a.ai_anomaly_flag)
 

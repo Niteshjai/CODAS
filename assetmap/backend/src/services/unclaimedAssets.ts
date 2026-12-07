@@ -4,7 +4,7 @@ import { Pool } from 'pg'
 import { encryptPII as encrypt, decryptPII as decrypt } from '../utils/encryption'
 import { auditLogger } from './auditLogger'
 import { logger } from '../utils/logger'
-import { enqueueAgentRun } from '../agent/agentRuns'
+import { requestAgentRun } from '../platform/accountsClient'
 
 // IEPF, EPFO, IRDAI portals — public data
 const IEPF_SEARCH_URL =
@@ -126,7 +126,7 @@ export const unclaimedAssets = {
 
     // Found unclaimed assets feed the asset-orchestration agent (never throws)
     if (completed && results.length > 0) {
-      void enqueueAgentRun(userId, 'data_updated', { reason: 'unclaimed_search' })
+      void requestAgentRun(userId, 'data_updated', { as: 'legacy', metadata: { reason: 'unclaimed_search' } })
     }
   },
 

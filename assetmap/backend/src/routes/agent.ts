@@ -1,7 +1,7 @@
 import { FastifyPluginAsync } from 'fastify'
 import { verifyAccessToken } from '../middleware/auth'
 import { userRateLimit } from '../middleware/userRateLimit'
-import { planEnforcer } from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { pool } from '../db/connection'
 import { auditLogger } from '../services/auditLogger'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
@@ -54,7 +54,7 @@ export const agentRoutes: FastifyPluginAsync = async (fastify) => {
     preHandler: [
       verifyAccessToken,
       userRateLimit('agent_rescan', 3, 3600),
-      planEnforcer.requireFeature('asset_dashboard', pool),
+      requireFeature('asset_dashboard', { as: 'accounts' }),
     ],
   }, async (request, reply) => {
     if (isMock()) return reply.status(202).send(successResponse({ runId: '00000000-0000-4000-a000-0000000000a1', deduped: false }))

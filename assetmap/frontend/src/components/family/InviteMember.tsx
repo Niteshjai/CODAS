@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { useFamilyStore, type Vault } from '../../store/familyStore';
 import { RELATIONSHIP_OPTIONS, inputClass, selectClass } from './familyUi';
+import InviteLinkActions from './InviteLinkActions';
 
 interface Props {
   vault: Vault | null;
@@ -22,7 +23,7 @@ export default function InviteMember({ vault, trigger, className }: Props) {
   const [form, setForm] = useState(emptyForm);
   const [errors, setErrors] = useState<Partial<Record<keyof typeof emptyForm, string>>>({});
   const [submitting, setSubmitting] = useState(false);
-  const [sent, setSent] = useState<{ name: string; smsSent: boolean; mobileHint: string } | null>(null);
+  const [sent, setSent] = useState<{ name: string; smsSent: boolean; mobileHint: string; inviteUrl: string | null } | null>(null);
 
   if (!vault?.viewer?.isOwner) return null;
 
@@ -58,7 +59,7 @@ export default function InviteMember({ vault, trigger, className }: Props) {
     try {
       const name = form.name.trim().replace(/\s+/g, ' ');
       const res = await inviteMember(form.mobile, name, form.relationship);
-      setSent({ name, smsSent: !!res?.smsSent, mobileHint: res?.mobileHint ?? `••••${form.mobile.slice(-4)}` });
+      setSent({ name, smsSent: !!res?.smsSent, mobileHint: res?.mobileHint ?? `••••${form.mobile.slice(-4)}`, inviteUrl: res?.inviteUrl ?? null });
     } catch (err: any) {
       toast.error(err.message);
     } finally {
@@ -102,8 +103,17 @@ export default function InviteMember({ vault, trigger, className }: Props) {
               <DialogDescription className="mt-2 text-sm text-muted-foreground text-balance">
                 {sent.smsSent
                   ? <>We've sent a joining link by SMS to <span className="font-medium text-foreground">+91 {sent.mobileHint}</span>.</>
-                  : <>Ask {sent.name.split(' ')[0]} to sign in to AssetMap with <span className="font-medium text-foreground">+91 {sent.mobileHint}</span>.</>}
+                  : <>Share the link below with {sent.name.split(' ')[0]}, or ask them to sign in to AssetMap with <span className="font-medium text-foreground">+91 {sent.mobileHint}</span>.</>}
               </DialogDescription>
+
+              {sent.inviteUrl && (
+                <div className="mt-5 text-left">
+                  <p className="mb-2 text-xs font-medium text-muted-foreground">
+                    {sent.smsSent ? 'Or send the link yourself' : 'Send the joining link'}
+                  </p>
+                  <InviteLinkActions url={sent.inviteUrl} />
+                </div>
+              )}
 
               <div className="mt-5 rounded-xl border border-border bg-muted/40 p-4 text-left space-y-3">
                 <div className="flex gap-3">

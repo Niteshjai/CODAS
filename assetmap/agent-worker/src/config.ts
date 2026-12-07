@@ -25,6 +25,40 @@ export const config = {
   /** DigiLocker and MCA21 call external APIs directly; off unless explicitly enabled. */
   externalSourcesEnabled: () => process.env.AGENT_ENABLE_EXTERNAL_SOURCES === 'true',
 
+  /**
+   * MCA21 search endpoint and API key. The user's PAN is sent there, so MCA21 is
+   * skipped unless both are configured with a real https endpoint (no default host).
+   */
+  mcaApi: (): { url: string; key: string } | undefined => {
+    const url = process.env.MCA_API_URL?.trim()
+    const key = process.env.MCA_API_KEY?.trim()
+    if (!url || !key) return undefined
+    try {
+      const parsed = new URL(url)
+      if (parsed.protocol !== 'https:' || /(^|\.)example\.(com|org|net)$/i.test(parsed.hostname)) return undefined
+    } catch {
+      return undefined
+    }
+    return { url, key }
+  },
+
+  /**
+   * Shared secret that signs the service tokens for the backend's /internal API (the backend's
+   * INTERNAL_SERVICE_SECRET). Without it the unclaimed-assets source and the daily catch-up's
+   * unclaimed signal are unavailable (runs end 'partial'); everything else works.
+   */
+  internalSecret: (env: NodeJS.ProcessEnv = process.env) => env.INTERNAL_SERVICE_SECRET?.trim() || undefined,
+
+  /**
+   * Base URL of the backend service that owns a target's internal routes: SERVICE_URL_<TARGET>
+   * (split topology: legacy / identity run as separate services), else BACKEND_INTERNAL_URL (the
+   * all-in-one backend). No default host.
+   */
+  serviceUrl: (target: string, env: NodeJS.ProcessEnv = process.env): string | undefined => {
+    const v = env[`SERVICE_URL_${target.toUpperCase()}`]?.trim() || env.BACKEND_INTERNAL_URL?.trim()
+    return v || undefined
+  },
+
   pgPoolMax: () => intEnv('AGENT_PG_POOL_MAX', 5),
 
   /**

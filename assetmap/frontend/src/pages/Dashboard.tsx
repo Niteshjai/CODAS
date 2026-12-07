@@ -14,6 +14,7 @@ import DormantAccounts from '../components/dormant/DormantAccounts';
 import NetWorthContainer from '../components/networth/NetWorthContainer';
 import UnclaimedAssets from './UnclaimedAssets';
 import WillBuilder from '../components/will/WillBuilder';
+import DocumentVault from '../components/documents/DocumentVault';
 import FinancialShield from '../components/FinancialShield';
 import InsuranceGapFinder from '../components/insurance/InsuranceGapFinder';
 import LoanEligibility from '../components/loan/LoanEligibility';
@@ -22,13 +23,11 @@ import {
   Search, SlidersHorizontal, Plus, Archive,
   LayoutGrid, Wallet, Shield, PieChart, LineChart, Layers,
   ChevronDown, Settings, LogOut, UserRound, HelpCircle,
-  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, Lock, Users, CornerDownRight, Landmark
+  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, Landmark
 } from 'lucide-react';
 
 import { usePlanStore } from '../store/planStore';
-import { useFamilyStore } from '../store/familyStore';
 import FamilyVaultPage from '../components/family/FamilyVaultPage';
-import InviteMember from '../components/family/InviteMember';
 import { toast } from 'sonner';
 import advisor1 from '../assets/advisor-1.jpg';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
@@ -38,6 +37,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ErrorCard } from '../components/errors/ErrorCard';
 import NotificationCenter from '../components/notifications/NotificationCenter';
 import AssetScanCard from '../components/agent/AssetScanCard';
+import ConsentRenewalBanner from '../components/consent/ConsentRenewalBanner';
 
 /* ═══════════════════════════════════════════════════
    AssetMap Dashboard — Lovable-inspired Design
@@ -102,8 +102,8 @@ export default function Dashboard() {
   const activeConsent = consents?.find(c => c.status === 'ACTIVE');
   const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') || false;
 
-  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral';
-  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral'].includes(tabParam || '');
+  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
+  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');
   const activeTab = isValidTab ? tabParam : 'overview';
 
   const setActiveTab = (tab: typeof activeTab) => {
@@ -112,10 +112,8 @@ export default function Dashboard() {
   const [showAddManualAsset, setShowAddManualAsset] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isPrivacyMode, setIsPrivacyMode] = useState(false);
-  const [isFamilyMenuOpen, setIsFamilyMenuOpen] = useState(false);
   const hasFetched = useRef(false);
   const { hasFeature, fetchPlanStatus } = usePlanStore();
-  const { vault } = useFamilyStore();
   // Core-data load failure: shown inline with a retry (not thrown to the app-wide ErrorBoundary)
   const [loadError, setLoadError] = useState<Error | null>(null);
 
@@ -235,6 +233,7 @@ export default function Dashboard() {
     { key: 'family' as const, label: 'Family Vault', icon: <Users className="size-4" strokeWidth={1.75} /> },
     { key: 'ancestral' as const, label: 'Ancestral Property', icon: <Building2 className="size-4" strokeWidth={1.75} />, featureKey: 'ancestral_search' },
     { key: 'will' as const, label: 'Digital Will', icon: <FileText className="size-4" strokeWidth={1.75} />, featureKey: 'will_builder' },
+    { key: 'documents' as const, label: 'Documents', icon: <FolderLock className="size-4" strokeWidth={1.75} /> },
   ];
 
   const firstName = (user?.name || 'User').split(' ')[0];
@@ -363,8 +362,6 @@ export default function Dashboard() {
                 <div
                   key={t.key}
                   className="w-full flex flex-col mt-0.5 relative"
-                  onMouseEnter={t.key === 'family' && isSidebarOpen ? () => setIsFamilyMenuOpen(true) : undefined}
-                  onMouseLeave={t.key === 'family' && isSidebarOpen ? () => setIsFamilyMenuOpen(false) : undefined}
                 >
                   <div className="relative w-full flex items-center group">
                     <button
@@ -416,20 +413,6 @@ export default function Dashboard() {
                     )}
                   </div>
 
-                  {t.key === 'family' && isSidebarOpen && isFamilyMenuOpen && vault?.viewer?.isOwner && (
-                    <div className="w-full pl-1 pr-3 py-0.5 animate-in slide-in-from-top-2 fade-in duration-200">
-                      <InviteMember
-                        vault={vault}
-                        trigger={
-                          <div className="w-full text-left px-2 py-1.5 rounded-lg text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer flex items-center gap-1.5">
-                            <CornerDownRight className="size-[13px] text-muted-foreground mr-0.5" strokeWidth={2} />
-                            <Plus className="size-3.5" strokeWidth={2.5} />
-                            Add Member
-                          </div>
-                        }
-                      />
-                    </div>
-                  )}
                 </div>
               );
             })}
@@ -544,6 +527,8 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
+
+            {activeTab === 'overview' && <ConsentRenewalBanner />}
 
             {/* Heading + CTA */}
             {activeTab === 'overview' && (
@@ -942,6 +927,13 @@ export default function Dashboard() {
             {activeTab === 'will' && (
               <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
                 <WillBuilder />
+              </div>
+            )}
+
+            {/* ════════ DOCUMENTS TAB ════════ */}
+            {activeTab === 'documents' && (
+              <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
+                <DocumentVault />
               </div>
             )}
           </ErrorBoundary>

@@ -1,60 +1,24 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import { DimensionResult } from './assetStrengthScore'
-import { USER_TRANSACTIONS_SQL } from './transactionSource'
 
-export async function liabilityBurdenScore(
-  pool: Pool,
-  userId: string
-): Promise<DimensionResult> {
+export function liabilityBurdenScore(
+  inputs: ScoringInputs
+): DimensionResult {
 
-  // Detect existing loans from transaction patterns. Narrations carry per-payment reference
-  // numbers and dates, so one loan's EMIs are counted once by their letters-only narration.
-  const loansResult = await pool.query(`
-    SELECT
-      COUNT(DISTINCT NULLIF(TRIM(regexp_replace(LOWER(description), '[^a-z]+', ' ', 'g')), ''))
-                                  AS loan_count,
-      COALESCE(SUM(amount_paise), 0) AS total_monthly_emi
-    FROM ${USER_TRANSACTIONS_SQL} tx
-    WHERE user_id = $1
-    AND transaction_type = 'DEBIT'
-    AND description ILIKE ANY(ARRAY['%emi%','%loan%','%repay%','%ecs%'])
-    -- a returned ECS/NACH debit is a bounce (counted below), not another loan
-    AND NOT description ILIKE ANY(ARRAY['%bounce%','%returned%','%insufficient%','%nsf%','%dishonour%'])
-    AND value_date >= NOW() - INTERVAL '3 months'
-  `, [userId])
-
-  const loanCount     = parseInt(loansResult.rows[0].loan_count)     || 0
-  const monthlyEMI    = Math.round(
-    (parseInt(loansResult.rows[0].total_monthly_emi) || 0) / 3
-  )
+  // Existing loans from transaction patterns (counted in accounts: one loan's EMIs count once)
+  const loanCount     = inputs.transactions.loans3m.count
+  const monthlyEMI    = Math.round(inputs.transactions.loans3m.totalPaise / 3)
 
   // Detect credit card usage (the agent tags card accounts by institution_type; older rows by subtype)
-  const ccResult = await pool.query(`
-    SELECT COUNT(*) AS cc_count
-    FROM canonical_assets
-    WHERE user_id = $1
-    AND is_active = true
-    AND (
-      UPPER(COALESCE(institution_type, '')) IN ('CREDIT_CARD', 'CREDITCARD')
-      OR (asset_class = 'OTHER' AND asset_subtype ILIKE '%credit%card%')
+  const creditCardCount = inputs.assets.filter(a =>
+    a.is_active && (
+      ['CREDIT_CARD', 'CREDITCARD'].includes((a.institution_type ?? '').toUpperCase())
+      || (a.asset_class === 'OTHER' && /credit.*card/is.test(a.asset_subtype ?? ''))
     )
-  `, [userId])
+  ).length
 
-  const creditCardCount = parseInt(ccResult.rows[0].cc_count) || 0
-
-  // Check for bounced/returned payments (NSF)
-  const nsfResult = await pool.query(`
-    SELECT COUNT(*) AS nsf_count
-    FROM ${USER_TRANSACTIONS_SQL} tx
-    WHERE user_id = $1
-    AND description ILIKE ANY(
-      ARRAY['%bounce%','%returned%','%insufficient%',
-            '%nsf%','%dishonour%']
-    )
-    AND value_date >= NOW() - INTERVAL '12 months'
-  `, [userId])
-
-  const nsfCount = parseInt(nsfResult.rows[0].nsf_count) || 0
+  // Bounced/returned payments (NSF) over 12 months
+  const nsfCount = inputs.transactions.bounces12m
 
   let score   = 70  // Start high, deduct for negatives
   const reasons:  string[] = []

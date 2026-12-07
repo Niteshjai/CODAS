@@ -3,17 +3,19 @@ import { Pool } from 'pg'
 import { alertService } from '../services/alertService'
 import { decryptPII as decrypt } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
+import { getUserContacts } from '../platform/identityClient'
 
 export function startAssetChangeWorker(pool: Pool) {
 
   // Runs every day at 8AM IST, after the 6AM net worth snapshot it compares against
-  cron.schedule('0 8 * * *', async () => {
+  cron.schedule('0 8 * * *', cronExclusive('asset-change', async () => {
     logger.info('[AssetChange] Starting daily asset comparison job')
 
     let users
     try {
       users = await pool.query(`
-      SELECT DISTINCT u.id, u.mobile_encrypted, u.email_encrypted,
+      SELECT DISTINCT c.user_id AS id,
              ap.email_enabled,
              ap.balance_drop_pct,
              ap.balance_drop_min_paise,
@@ -22,11 +24,22 @@ export function startAssetChangeWorker(pool: Pool) {
              ap.alert_balance_drop,
              ap.alert_new_account,
              ap.alert_land_change
-      FROM users u
-      JOIN asset_snapshots s ON s.user_id = u.id
-      LEFT JOIN alert_preferences ap ON ap.user_id = u.id
-      WHERE s.snapshot_date = CURRENT_DATE - 1
+      FROM (
+        SELECT s.user_id FROM asset_snapshots s WHERE s.snapshot_date = CURRENT_DATE - 1
+        UNION
+        -- land alerts also reach users who have land records but no AA accounts
+        SELECT l.user_id FROM land_records l WHERE l.is_active
+           AND l.registry_changed_at >= NOW() - INTERVAL '24 hours'
+      ) c
+      LEFT JOIN alert_preferences ap ON ap.user_id = c.user_id
     `)
+      // Contact details belong to identity. Only users that still exist are alerted, as when this
+      // query joined the users table: a deleted user's leftover rows are skipped.
+      const contacts = await getUserContacts(users.rows.map((r: any) => r.id), { as: 'accounts' })
+      users.rows = users.rows.filter((r: any) => contacts.has(r.id)).map((r: any) => {
+        const c = contacts.get(r.id)!
+        return { ...r, mobile_encrypted: c.mobileEnc, email_encrypted: c.emailEnc }
+      })
     } catch (err) {
       logger.error('[AssetChange] Job failed', { error: (err as Error).message })
       return
@@ -41,12 +54,14 @@ export function startAssetChangeWorker(pool: Pool) {
       }
     }
     logger.info('[AssetChange] Done', { users: users.rows.length })
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[AssetChange] Worker registered — runs daily at 8AM IST')
 }
 
-async function compareAndAlert(pool: Pool, user: any) {
+/** Compare a user's last two daily snapshots and raise alerts. `user` is a row of the job's user query. */
+export async function compareAndAlert(pool: Pool, user: any) {
+  await landChangeAlert(pool, user)
 
   const snaps = await pool.query(`
     SELECT * FROM asset_snapshots
@@ -60,12 +75,25 @@ async function compareAndAlert(pool: Pool, user: any) {
 
   const today     = snaps.rows[0]
   const yesterday = snaps.rows[1]
+
+  // The accounts in scope changed (consent granted, renewed or revoked): balances are not
+  // comparable, and a new consent's accounts are ones the user just linked themselves
+  const consentChanged = await pool.query(`
+    SELECT 1 FROM consents
+     WHERE user_id = $1
+       AND (created_at >= CURRENT_DATE - 1 OR revoked_at >= CURRENT_DATE - 1)
+     LIMIT 1
+  `, [user.id])
+  if (consentChanged.rows.length) {
+    logger.info('[AssetChange] Consent changed since yesterday; skipping balance/account alerts', { userId: user.id })
+    return
+  }
   
   const todayBal = parseInt(today.total_balance_paise) || 0
   const yesterdayBal = parseInt(yesterday.total_balance_paise) || 0
 
-  // Alert 1: Significant balance drop
-  if (user.alert_balance_drop !== false) {
+  // Alert 1: Significant balance drop (only like-for-like: same number of accounts)
+  if (user.alert_balance_drop !== false && Number(today.total_accounts) === Number(yesterday.total_accounts)) {
     const drop = yesterdayBal - todayBal
     const dropPct = drop / (yesterdayBal || 1) * 100
 
@@ -172,15 +200,18 @@ async function compareAndAlert(pool: Pool, user: any) {
     }
   }
 
-  // Alert 3: Land ownership change
+}
+
+// Alert 3: Land ownership change (independent of AA snapshots)
+async function landChangeAlert(pool: Pool, user: any) {
   if (user.alert_land_change !== false) {
     const landChanges = await pool.query(`
       SELECT COUNT(*) FROM land_records
       WHERE user_id = $1
-      AND updated_at >= NOW() - INTERVAL '24 hours'
-      -- registry sync sets both in one statement (same NOW()); manual edits only touch updated_at
-      AND updated_at = last_synced_at
-      AND source != 'manual'
+      AND is_active = true
+      -- set only when a registry sync finds a changed title/mutation status; not on the first
+      -- fetch, routine re-syncs or manual edits
+      AND registry_changed_at >= NOW() - INTERVAL '24 hours'
     `, [user.id])
 
     if (parseInt(landChanges.rows[0].count) > 0) {

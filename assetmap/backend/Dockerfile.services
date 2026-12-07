@@ -1,0 +1,62 @@
+# One image per consumer-backend service (docs/service-architecture.md, "One bundle per service").
+#
+#   docker build -f Dockerfile.services --build-arg SERVICE=accounts -t assetmap-accounts .
+#
+# SERVICE is one of identity | accounts | spend | legacy | family | commerce | edge. The image holds
+# only dist/services/<SERVICE>.js (an esbuild bundle of that service's code plus the shared kit),
+# its source map, the production node_modules and the few files the code reads from disk. It does
+# NOT contain the other services' code. The all-in-one image (Dockerfile, dist/index.js) is unchanged.
+#
+# One image runs several roles, chosen by the SERVICE environment variable at run time:
+#   (unset)                  the service's API: api:<SERVICE> on its default port (edge: the router on 3000)
+#   SERVICE=jobs:<group>     one of the service's job groups (e.g. SERVICE=jobs:land-sync in the accounts
+#                            image) with its health server; PORT overrides the group's default port
+# The build argument SERVICE is stored in the image as BUNDLE (which bundle to run), so it never
+# clashes with the run-time SERVICE variable (which role to run).
+
+ARG NODE_IMAGE=node:22-alpine
+
+# Stage 1: build the bundle (devDependencies needed: esbuild, tsx)
+FROM ${NODE_IMAGE} AS builder
+ARG SERVICE
+WORKDIR /app
+RUN test -n "$SERVICE" || (echo "build-arg SERVICE is required (identity|accounts|spend|legacy|family|commerce|edge)" && exit 1)
+COPY package.json package-lock.json* ./
+RUN npm ci
+COPY tsconfig.json ./
+COPY scripts/buildServices.ts ./scripts/buildServices.ts
+COPY src ./src
+RUN npx tsx scripts/buildServices.ts "$SERVICE"
+# Everything the final image needs from the build, in the layout the bundle expects:
+# dist/services/<name>.js(.map), and for commerce the migration it reads at runtime
+# (runtime/resources.ts finds dist/db/migrations next to dist/services)
+RUN mkdir -p /out/dist/services /out/dist/db \
+ && cp "dist/services/$SERVICE.js" "dist/services/$SERVICE.js.map" /out/dist/services/ \
+ && if [ "$SERVICE" = "commerce" ]; then cp -r src/db/migrations /out/dist/db/migrations; fi
+
+# Stage 2: production dependencies only (the bundles keep packages external)
+FROM ${NODE_IMAGE} AS deps
+WORKDIR /app
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
+
+# Stage 3: runtime image
+FROM ${NODE_IMAGE} AS runner
+ARG SERVICE
+WORKDIR /app
+ENV NODE_ENV=production
+# Which bundle this image runs (the CMD and HEALTHCHECK read it); not the role selector, which is SERVICE
+ENV BUNDLE=${SERVICE}
+COPY package.json ./
+COPY --from=deps /app/node_modules ./node_modules
+COPY --from=builder /out/ ./
+# Drop root: run as the unprivileged node user (the logger writes to ./logs, documents to ./.uploads)
+RUN mkdir -p logs .uploads && chown -R node:node /app
+USER node
+
+# API role: GET /api/health/live; job-group role: GET /health/live; edge: GET /api/health/live.
+# The bundle picks the path and port from SERVICE/PORT itself.
+HEALTHCHECK --interval=30s --timeout=6s --start-period=40s --retries=3 \
+  CMD node dist/services/${BUNDLE}.js --healthcheck
+
+CMD ["sh", "-c", "exec node dist/services/${BUNDLE}.js"]

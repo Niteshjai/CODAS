@@ -1,4 +1,11 @@
 import * as winston from 'winston';
+import { getRole } from '../runtime/role';
+
+// One log identity per process role, so split services are distinguishable in aggregated logs and
+// their error files don't interleave. `all` keeps the original name and file.
+const role = getRole();
+const SERVICE_NAME = role.kind === 'all' ? 'assetmap-backend' : `assetmap-backend:${role.label}`;
+const ERROR_LOG_FILE = role.kind === 'all' ? 'logs/backend-error.log' : `logs/backend-error-${role.label.replace(/[^a-z0-9-]+/gi, '-')}.log`;
 
 // ─────────────────────────────────────────────
 // PII Masking — redact Aadhaar, PAN, mobile
@@ -57,7 +64,7 @@ export const logger = winston.createLogger({
     winston.format.json()
   ),
   defaultMeta: {
-    service: 'assetmap-backend',
+    service: SERVICE_NAME,
   },
   transports: [
     new winston.transports.Console({
@@ -73,7 +80,7 @@ export const logger = winston.createLogger({
             ),
     }),
     new winston.transports.File({ 
-      filename: 'logs/backend-error.log', 
+      filename: ERROR_LOG_FILE, 
       level: 'error',
       format: winston.format.json()
     }),

@@ -43,10 +43,16 @@ export const AGENT_JOB_OPTIONS = {
 // How long a request path waits for Redis before giving up on the hand-off
 const ADD_TIMEOUT_MS = 5000
 
+/** The part of a BullMQ Job the producer inspects. */
+export interface AgentJobLike {
+  getState(): Promise<string>
+}
+
 /** The part of a BullMQ Queue the producer uses (tests inject their own). */
 export interface AgentQueueLike {
   add(name: string, data: AgentJobData, opts: Record<string, unknown>): Promise<unknown>
   remove?(jobId: string): Promise<unknown>
+  getJob?(jobId: string): Promise<AgentJobLike | null | undefined>
 }
 
 let queue: Queue | null = null
@@ -74,21 +80,75 @@ export function setAgentQueueForTests(q: AgentQueueLike | null): AgentQueueLike 
   return previous
 }
 
-async function addWithTimeout(q: AgentQueueLike, data: AgentJobData): Promise<void> {
-  const add = q.add(AGENT_JOB_NAME, data, { ...AGENT_JOB_OPTIONS, jobId: data.runId })
+/** Rejects after ADD_TIMEOUT_MS so a Redis outage never hangs a request path. */
+async function withTimeout<T>(p: Promise<T>, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('Queue add timed out')), ADD_TIMEOUT_MS)
+    timer = setTimeout(() => reject(new Error(`${label} timed out`)), ADD_TIMEOUT_MS)
   })
   try {
-    await Promise.race([add, timeout])
+    return await Promise.race([p, timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+// BullMQ states in which the job can never run again. 'unknown' = the job vanished between
+// getJob and getState, which is handled like a missing job (re-added).
+const DEAD_JOB_STATES = new Set(['failed', 'completed'])
+
+/**
+ * A run row is 'queued' but a request is about to dedupe into it. Make sure a live BullMQ job
+ * backs it, otherwise the user is stuck: every trigger dedupes into the dead row, /status reports
+ * inFlight forever and the agent's catch-up skips the user as in flight.
+ *   - job missing (backend killed between INSERT and add, Redis data loss, removed): re-add it
+ *     with jobId = runId. BullMQ ignores an add for a jobId that already exists, so a concurrent
+ *     producer that is still between its INSERT and add is unaffected.
+ *   - job 'failed' or 'completed' while the row is still queued (the worker died before it could
+ *     record the outcome): a re-add would be a no-op for that jobId, so the row is marked failed
+ *     ('Job lost') and the caller inserts a fresh run.
+ * Returns 'alive' when the existing run can be reused, 'dead' when it was closed. Redis errors
+ * and timeouts return 'alive' (log and keep the old behaviour): never fail a trigger over this.
+ */
+async function ensureQueuedRunHasJob(
+  q: AgentQueueLike,
+  run: { id: string; userId: string; triggerType: AgentTriggerType }
+): Promise<'alive' | 'dead'> {
+  if (!q.getJob) return 'alive'
+  try {
+    const job = await withTimeout(Promise.resolve(q.getJob(run.id)), 'Queue getJob')
+    const state = job ? await withTimeout(job.getState(), 'Job getState') : 'missing'
+    if (state === 'missing' || state === 'unknown') {
+      await addWithTimeout(q, { runId: run.id, userId: run.userId, triggerType: run.triggerType })
+      logger.warn('[Agent] Re-queued a run that had no job', { runId: run.id, userId: run.userId })
+      return 'alive'
+    }
+    if (DEAD_JOB_STATES.has(state)) {
+      await pool.query(
+        `UPDATE agent_runs
+            SET status = 'failed', error_message = 'Job lost', completed_at = NOW()
+          WHERE id = $1 AND status = 'queued'`,
+        [run.id]
+      )
+      logger.warn('[Agent] Closed a queued run whose job had ended', { runId: run.id, userId: run.userId, jobState: state })
+      return 'dead'
+    }
+    return 'alive'
+  } catch (err) {
+    logger.error('[Agent] Could not check the job of a queued run', { runId: run.id, error: (err as Error).message })
+    return 'alive'
+  }
+}
+
+async function addWithTimeout(q: AgentQueueLike, data: AgentJobData): Promise<void> {
+  const add = q.add(AGENT_JOB_NAME, data, { ...AGENT_JOB_OPTIONS, jobId: data.runId })
+  try {
+    await withTimeout(add, 'Queue add')
   } catch (err) {
     // If the add lands after we gave up, the run is already marked failed: take the job back out
     // so the worker never processes a run the API reported as failed.
     add.then(() => q.remove?.(data.runId)).catch(() => {})
     throw err
-  } finally {
-    if (timer) clearTimeout(timer)
   }
 }
 
@@ -105,7 +165,8 @@ export async function enqueueAgentRun(
 ): Promise<EnqueueResult | null> {
   let runId: string | null = null
   try {
-    // A queued run can start (leave 'queued') between our INSERT and SELECT; retry once then.
+    // A queued run can start (leave 'queued') between our INSERT and SELECT, or be closed as
+    // 'Job lost' below: then the next pass inserts a fresh run.
     for (let attempt = 0; attempt < 3 && !runId; attempt++) {
       const inserted = await pool.query(
         `INSERT INTO agent_runs (user_id, trigger_type, trigger_metadata)
@@ -119,11 +180,15 @@ export async function enqueueAgentRun(
         break
       }
       const existing = await pool.query(
-        `SELECT id FROM agent_runs WHERE user_id = $1 AND status = 'queued' LIMIT 1`,
+        `SELECT id, trigger_type FROM agent_runs WHERE user_id = $1 AND status = 'queued' LIMIT 1`,
         [userId]
       )
-      if (existing.rows[0]) {
-        return { runId: existing.rows[0].id as string, deduped: true }
+      const row = existing.rows[0]
+      if (row) {
+        const existingRun = { id: row.id as string, userId, triggerType: row.trigger_type as AgentTriggerType }
+        if ((await ensureQueuedRunHasJob(getQueue(), existingRun)) === 'alive') {
+          return { runId: existingRun.id, deduped: true }
+        }
       }
     }
     if (!runId) {
@@ -191,7 +256,9 @@ export async function getAgentStatus(userId: string): Promise<AgentStatus> {
               sources_fetched, steps_failed, ai_calls_made
          FROM agent_runs
         WHERE user_id = $1
-        ORDER BY created_at DESC
+        -- A running run wins over a newer queued one (e.g. Rescan pressed mid-run), so its
+        -- progress stays visible.
+        ORDER BY (status = 'running') DESC, created_at DESC
         LIMIT 1`,
       [userId]
     ),
@@ -200,7 +267,7 @@ export async function getAgentStatus(userId: string): Promise<AgentStatus> {
          EXISTS (SELECT 1 FROM agent_runs WHERE user_id = $1 AND status IN ('queued', 'running')) AS in_flight,
          (SELECT COUNT(*) FROM canonical_assets
            WHERE user_id = $1 AND is_active = true AND is_duplicate IS NOT TRUE)::int AS canonical_count,
-         (SELECT COUNT(*) FROM asset_anomalies WHERE user_id = $1 AND is_resolved = false)::int AS open_anomalies,
+         (SELECT COUNT(*) FROM asset_anomalies WHERE user_id = $1 AND is_resolved IS NOT TRUE)::int AS open_anomalies,
          (SELECT MAX(completed_at) FROM agent_runs
            WHERE user_id = $1 AND status IN ('completed', 'partial')) AS last_successful_at`,
       [userId]
@@ -257,7 +324,7 @@ export async function listOpenAnomalies(userId: string): Promise<AnomalyView[]> 
             c.institution_name, c.asset_class
        FROM asset_anomalies a
        LEFT JOIN canonical_assets c ON c.id = a.canonical_id AND c.user_id = a.user_id
-      WHERE a.user_id = $1 AND a.is_resolved = false
+      WHERE a.user_id = $1 AND a.is_resolved IS NOT TRUE
       ORDER BY a.last_seen_at DESC, a.created_at DESC
       LIMIT 50`,
     [userId]

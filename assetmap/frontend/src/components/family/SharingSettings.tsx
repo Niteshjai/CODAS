@@ -20,10 +20,11 @@ const pickPrefs = (m: Member): SharingKeys => ({
 });
 
 export default function SharingSettings({ vault, open, onOpenChange }: { vault: Vault; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { updateVisibility, leaveVault, closeVault } = useFamilyStore();
+  const { updateVisibility, leaveVault, closeVault, renameVault } = useFamilyStore();
   const me = vault.members.find(m => m.isYou);
   const [prefs, setPrefs] = useState<SharingKeys | null>(me ? pickPrefs(me) : null);
   const [displayName, setDisplayName] = useState(me?.customName ?? '');
+  const [vaultName, setVaultName] = useState(vault.vault_name);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState<null | 'leave' | 'close'>(null);
   const [working, setWorking] = useState(false);
@@ -33,6 +34,7 @@ export default function SharingSettings({ vault, open, onOpenChange }: { vault: 
     if (open && me) {
       setPrefs(pickPrefs(me));
       setDisplayName(me.customName ?? '');
+      setVaultName(vault.vault_name);
     }
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -41,11 +43,15 @@ export default function SharingSettings({ vault, open, onOpenChange }: { vault: 
   const master = prefs.shareTotalNetworth;
   const nameError = displayName.trim() && !/^[\p{L} .'-]{2,50}$/u.test(displayName.trim())
     ? 'Use 2–50 letters' : '';
+  const cleanVaultName = vaultName.trim().replace(/\s+/g, ' ');
+  const vaultNameError = isOwner && (cleanVaultName.length < 2 || cleanVaultName.length > 100)
+    ? 'Use 2–100 characters' : '';
 
   const save = async () => {
-    if (nameError) return;
+    if (nameError || vaultNameError) return;
     setSaving(true);
     try {
+      if (isOwner && cleanVaultName !== vault.vault_name) await renameVault(cleanVaultName);
       await updateVisibility({ ...prefs, displayName: displayName.trim() });
       toast.success('Sharing settings saved');
       onOpenChange(false);
@@ -87,6 +93,24 @@ export default function SharingSettings({ vault, open, onOpenChange }: { vault: 
           </DialogHeader>
 
           <div className="p-6 space-y-6">
+            {isOwner && (
+              <div className="space-y-1.5">
+                <Label htmlFor="family-vault-name">Vault name</Label>
+                <input
+                  id="family-vault-name"
+                  value={vaultName}
+                  maxLength={100}
+                  onChange={(e) => setVaultName(e.target.value)}
+                  placeholder="e.g. Sharma Family"
+                  className={inputClass}
+                  aria-invalid={!!vaultNameError}
+                />
+                <p className={`text-xs ${vaultNameError ? 'text-destructive' : 'text-muted-foreground'}`}>
+                  {vaultNameError || 'Everyone in the vault sees this name.'}
+                </p>
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <Label htmlFor="family-display-name">Name shown to your family</Label>
               <input
@@ -142,7 +166,7 @@ export default function SharingSettings({ vault, open, onOpenChange }: { vault: 
 
             <div className="grid grid-cols-2 gap-3">
               <Button variant="outline" className="h-10 rounded-xl" onClick={() => onOpenChange(false)}>Cancel</Button>
-              <Button className="h-10 rounded-xl" onClick={save} disabled={saving || !!nameError}>
+              <Button className="h-10 rounded-xl" onClick={save} disabled={saving || !!nameError || !!vaultNameError}>
                 {saving ? <><Loader2 className="size-4 animate-spin" /> Saving…</> : 'Save changes'}
               </Button>
             </div>

@@ -46,6 +46,32 @@ services:
       - ./backend/src/db/migrations/032_agent_orchestration.sql:/docker-entrypoint-initdb.d/32-032_agent_orchestration.sql
       - ./backend/src/db/migrations/033_aa_transactions.sql:/docker-entrypoint-initdb.d/33-033_aa_transactions.sql
       - ./backend/src/db/migrations/034_agent_integration.sql:/docker-entrypoint-initdb.d/34-034_agent_integration.sql
+      - ./backend/src/db/migrations/035_digilocker_uri_encrypted.sql:/docker-entrypoint-initdb.d/35-035_digilocker_uri_encrypted.sql
+      - ./backend/src/db/migrations/036_document_vault.sql:/docker-entrypoint-initdb.d/36-036_document_vault.sql
+      - ./backend/src/db/migrations/037_consent_renewal.sql:/docker-entrypoint-initdb.d/37-037_consent_renewal.sql
+      - ./backend/src/db/migrations/038_spend_alerts.sql:/docker-entrypoint-initdb.d/38-038_spend_alerts.sql
+      - ./backend/src/db/migrations/039_land_source_zoop.sql:/docker-entrypoint-initdb.d/39-039_land_source_zoop.sql
+      - ./backend/src/db/migrations/040_land_registry_changed_at.sql:/docker-entrypoint-initdb.d/40-040_land_registry_changed_at.sql
+      - ./backend/src/db/migrations/041_b2b_tenancy.sql:/docker-entrypoint-initdb.d/41-041_b2b_tenancy.sql
+      - ./backend/src/db/migrations/042_b2b_audit_log.sql:/docker-entrypoint-initdb.d/42-042_b2b_audit_log.sql
+      - ./backend/src/db/migrations/043_b2b_api_keys.sql:/docker-entrypoint-initdb.d/43-043_b2b_api_keys.sql
+      - ./backend/src/db/migrations/044_b2b_idempotency.sql:/docker-entrypoint-initdb.d/44-044_b2b_idempotency.sql
+      - ./backend/src/db/migrations/045_b2b_customers_consent.sql:/docker-entrypoint-initdb.d/45-045_b2b_customers_consent.sql
+      - ./backend/src/db/migrations/046_b2b_customer_data.sql:/docker-entrypoint-initdb.d/46-046_b2b_customer_data.sql
+      - ./backend/src/db/migrations/047_b2b_data_deletion.sql:/docker-entrypoint-initdb.d/47-047_b2b_data_deletion.sql
+      - ./backend/src/db/migrations/048_b2b_sandbox_vendor_guard.sql:/docker-entrypoint-initdb.d/48-048_b2b_sandbox_vendor_guard.sql
+      - ./backend/src/db/migrations/049_b2b_packs.sql:/docker-entrypoint-initdb.d/49-049_b2b_packs.sql
+      - ./backend/src/db/migrations/050_b2b_llm_usage.sql:/docker-entrypoint-initdb.d/50-050_b2b_llm_usage.sql
+      - ./backend/src/db/migrations/051_b2b_webhooks.sql:/docker-entrypoint-initdb.d/51-051_b2b_webhooks.sql
+      - ./backend/src/db/migrations/052_b2b_retention_erasure.sql:/docker-entrypoint-initdb.d/52-052_b2b_retention_erasure.sql
+      - ./backend/src/db/migrations/053_b2b_billing.sql:/docker-entrypoint-initdb.d/53-053_b2b_billing.sql
+      - ./backend/src/db/migrations/054_b2b_console.sql:/docker-entrypoint-initdb.d/54-054_b2b_console.sql
+      - ./backend/src/db/migrations/055_service_schemas.sql:/docker-entrypoint-initdb.d/55-055_service_schemas.sql
+      - ./backend/src/db/migrations/056_move_tables_to_service_schemas.sql:/docker-entrypoint-initdb.d/56-056_move_tables_to_service_schemas.sql
+      - ./backend/src/db/migrations/057_user_erasure_saga.sql:/docker-entrypoint-initdb.d/57-057_user_erasure_saga.sql
+      - ./backend/src/db/migrations/058_commerce_current_plan.sql:/docker-entrypoint-initdb.d/58-058_commerce_current_plan.sql
+      - ./backend/src/db/migrations/059_service_role_grants.sql:/docker-entrypoint-initdb.d/59-059_service_role_grants.sql
+      - ./backend/src/db/migrations/060_gateway_consents_erasure.sql:/docker-entrypoint-initdb.d/60-060_gateway_consents_erasure.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s
@@ -74,6 +100,9 @@ services:
     build:
       context: ./backend
       dockerfile: Dockerfile
+      # The `builder` stage keeps devDependencies (tsx) so `npm run dev` below can run; the final
+      # `runner` stage is production-only (npm ci --omit=dev) and is what CI ships to Azure.
+      target: builder
     container_name: assetmap-backend
     restart: unless-stopped
     ports:
@@ -119,39 +148,56 @@ services:
       - assetmap-internal
 
   # Claude asset-orchestration worker (BullMQ consumer of the backend's `asset-orchestration` queue).
-  # No port. ENCRYPTION_KEY / ANTHROPIC_API_KEY come from the backend's .env so both services share
-  # the same key; without ANTHROPIC_API_KEY it runs in deterministic (non-AI) mode.
+  # No port, no source mount: it runs the image's bundled dist/index.js, so rebuild after code changes
+  # (`docker compose up -d --build agent-worker`). Image healthcheck: heartbeat file mtime < 2 min.
+  #
+  # Least privilege: it does NOT load backend/.env (JWT keys, Setu, Surepass, DigiLocker, Razorpay,
+  # Twilio, AWS...). Its two secrets are interpolated from assetmap/.env (gitignored; docker compose
+  # reads it automatically from this directory), e.g.
+  #   ENCRYPTION_KEY=<the exact value from backend/.env>   # required by the worker
+  #   ANTHROPIC_API_KEY=sk-ant-...                         # optional — without it runs are deterministic
+  # ENCRYPTION_KEY is deliberately not `${...:?}`: compose interpolates every service before filtering,
+  # so that would also block `docker compose up -d postgres redis`. Without it the worker logs
+  # "[Startup] Missing required env vars: ENCRYPTION_KEY", exits, and shows as Restarting.
+  # INTERNAL_SERVICE_SECRET (same value as the backend's) lets it read unclaimed findings through the backend's
+  # internal API; with the split topology also set SERVICE_URL_LEGACY / SERVICE_URL_IDENTITY there.
+  # Optional tuning there as well: ANTHROPIC_MODEL, ANTHROPIC_ENRICH_MODEL, AGENT_CONCURRENCY,
+  # AGENT_PG_POOL_MAX, AGENT_CATCHUP_MAX_USERS (empty = the worker's default).
   agent-worker:
     build:
       context: ./agent-worker
       dockerfile: Dockerfile
     container_name: assetmap-agent-worker
     restart: unless-stopped
-    env_file:
-      - ./backend/.env
+    # src/index.ts hard-caps shutdown at ~28s; the default 10s would SIGKILL a run mid-inject
+    stop_grace_period: 30s
     environment:
+      # development: the compose Postgres has no TLS (production forces ssl in src/db/connections.ts)
       NODE_ENV: development
       DATABASE_URL: postgresql://assetmap:assetmap_dev_password@postgres:5432/assetmap
       REDIS_URL: redis://redis:6379
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Backend internal API (unclaimed-asset findings from legacy, PAN from identity for MCA21 only).
+      # INTERNAL_SERVICE_SECRET must equal the backend's (put the value in assetmap/.env and set the same
+      # one in backend/.env); empty = the unclaimed source fails and runs end 'partial'.
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-}
+      BACKEND_INTERNAL_URL: http://backend:3000
+      SERVICE_URL_LEGACY: ${SERVICE_URL_LEGACY:-}
+      SERVICE_URL_IDENTITY: ${SERVICE_URL_IDENTITY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      ANTHROPIC_ENRICH_MODEL: ${ANTHROPIC_ENRICH_MODEL:-}
+      AGENT_CONCURRENCY: ${AGENT_CONCURRENCY:-}
+      AGENT_PG_POOL_MAX: ${AGENT_PG_POOL_MAX:-}
+      AGENT_CATCHUP_MAX_USERS: ${AGENT_CATCHUP_MAX_USERS:-}
       AGENT_HEARTBEAT_FILE: /tmp/agent-worker.heartbeat
-      # backend/.env carries DigiLocker credentials; keep the agent on backend-stored data only
+      # DigiLocker / MCA21 direct calls stay off: the backend owns every external call
       AGENT_ENABLE_EXTERNAL_SOURCES: 'false'
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
-    # Healthy while the worker touches its heartbeat file (every 30s) — stale after 2 minutes
-    healthcheck:
-      test:
-        - CMD
-        - node
-        - -e
-        - "const f=process.env.AGENT_HEARTBEAT_FILE||'/tmp/agent-worker.heartbeat';try{process.exit(Date.now()-require('fs').statSync(f).mtimeMs<120000?0:1)}catch{process.exit(1)}"
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 60s
     networks:
       - assetmap-internal
 

@@ -80,8 +80,10 @@ function useDeepLink() {
   const navigate = useNavigate();
   return useCallback((url: string) => {
     if (!url.startsWith('/') || url.startsWith('//')) return;
-    const [path, hash] = url.split('#');
-    navigate(path);
+    // Keep the hash in the location: pages react to it (e.g. the portfolio scan card opens its
+    // "needs a look" list on #agent-anomalies). The scroll below covers targets that don't.
+    const [, hash] = url.split('#');
+    navigate(url);
     if (!hash) return;
     const started = Date.now();
     const tryScroll = () => {

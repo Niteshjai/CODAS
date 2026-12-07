@@ -11,7 +11,7 @@ const LIFE_COVER_MULTIPLIER   = 12   // 12× annual income
 const HEALTH_MIN_PER_PERSON   = 500000_00  // ₹5L per person in paise
 const TERM_LOAN_BUFFER        = 1.2  // 20% buffer over outstanding loans
 
-interface UserProfile {
+export interface UserProfile {
   annualIncomePaise:     number
   age:                   number
   dependentsCount:       number
@@ -55,20 +55,59 @@ interface Recommendation {
   affiliateUrl?: string
 }
 
-function normalizePolicyType(raw: string): string {
+// Map a source's free-text type onto the insurance_policies.policy_type CHECK list.
+function normalizePolicyType(raw: string | null | undefined): string {
+  const key = String(raw ?? '').toUpperCase().replace(/[\s-]+/g, '_')
   const map: Record<string, string> = {
-    'LIFE_INSURANCE':     'LIFE',
-    'TERM_INSURANCE':     'TERM',
-    'HEALTH_INSURANCE':   'HEALTH',
-    'MOTOR_INSURANCE':    'VEHICLE',
-    'GENERAL_INSURANCE':  'OTHER',
-    'ULIP':               'ULIP',
-    'ENDOWMENT':          'ENDOWMENT',
+    LIFE: 'LIFE', LIFE_INSURANCE: 'LIFE', WHOLE_LIFE: 'LIFE', MONEY_BACK: 'LIFE',
+    TERM: 'TERM', TERM_LIFE: 'TERM', TERM_INSURANCE: 'TERM', TERM_PLAN: 'TERM',
+    HEALTH: 'HEALTH', HEALTH_INSURANCE: 'HEALTH', MEDICLAIM: 'HEALTH',
+    VEHICLE: 'VEHICLE', MOTOR: 'VEHICLE', MOTOR_INSURANCE: 'VEHICLE', CAR: 'VEHICLE', TWO_WHEELER: 'VEHICLE',
+    PROPERTY: 'PROPERTY', HOME: 'PROPERTY', HOME_INSURANCE: 'PROPERTY', FIRE: 'PROPERTY',
+    TRAVEL: 'TRAVEL', TRAVEL_INSURANCE: 'TRAVEL',
+    ULIP: 'ULIP', UNIT_LINKED: 'ULIP',
+    ENDOWMENT: 'ENDOWMENT',
+    PENSION: 'PENSION', ANNUITY: 'PENSION', RETIREMENT: 'PENSION',
+    CRITICAL_ILLNESS: 'CRITICAL_ILLNESS',
+    GENERAL_INSURANCE: 'OTHER',
   }
-  return map[raw?.toUpperCase()] ?? 'OTHER'
+  return map[key] ?? 'OTHER'
 }
 
-interface CoverPolicy {
+const FREQUENCIES: Record<string, string> = {
+  MONTHLY: 'MONTHLY', QUARTERLY: 'QUARTERLY',
+  HALF_YEARLY: 'HALF_YEARLY', HALFYEARLY: 'HALF_YEARLY', SEMI_ANNUAL: 'HALF_YEARLY', SEMI_ANNUALLY: 'HALF_YEARLY', BIANNUAL: 'HALF_YEARLY',
+  ANNUALLY: 'ANNUALLY', ANNUAL: 'ANNUALLY', YEARLY: 'ANNUALLY',
+}
+function normalizeFrequency(raw: unknown): string | null {
+  if (raw === null || raw === undefined || raw === '') return null
+  return FREQUENCIES[String(raw).toUpperCase().replace(/[\s-]+/g, '_')] ?? null
+}
+
+const STATUSES: Record<string, string> = {
+  ACTIVE: 'ACTIVE', INFORCE: 'ACTIVE', IN_FORCE: 'ACTIVE', LIVE: 'ACTIVE', PAID_UP: 'ACTIVE',
+  LAPSED: 'LAPSED', LAPSE: 'LAPSED', EXPIRED: 'LAPSED',
+  MATURED: 'MATURED', MATURITY: 'MATURED',
+  SURRENDERED: 'SURRENDERED', SURRENDER: 'SURRENDERED', CANCELLED: 'SURRENDERED',
+  CLAIMED: 'CLAIMED', CLAIM_SETTLED: 'CLAIMED',
+}
+function normalizeStatus(raw: unknown): string {
+  return STATUSES[String(raw ?? 'ACTIVE').toUpperCase().replace(/[\s-]+/g, '_')] ?? 'ACTIVE'
+}
+
+/** A DATE-column value or null: never let a malformed source date fail the whole sync. */
+function toDate(raw: unknown): string | null {
+  if (!raw) return null
+  const d = new Date(String(raw))
+  return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 10)
+}
+
+const toPaise = (v: unknown): number => {
+  const n = typeof v === 'number' ? v : parseFloat(String(v ?? '').replace(/,/g, ''))
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0
+}
+
+export interface CoverPolicy {
   policy_type:       string
   sum_assured_paise: number
   policy_status:     string
@@ -91,13 +130,24 @@ export function canonicalPolicyType(assetClass: string, subtype?: string | null)
   }
 }
 
-/** canonical_assets.current_value_paise is a sum assured only for these sources. */
-function canonicalValueIsCover(source: string | null | undefined): boolean {
+function isAASource(source: string | null | undefined): boolean {
   const s = String(source ?? '').toLowerCase()
-  // Setu AA rows hold the policy's current/surrender value (usually 0), not its cover; the AA
-  // sum assured is stored in insurance_policies, so counting the canonical copy would also
-  // double-count the policy.
-  return s !== 'setu_aa' && s !== 'aa'
+  return s === 'setu_aa' || s === 'aa'
+}
+
+/**
+ * Whether a canonical_assets insurance row's current_value_paise may be counted as cover.
+ *
+ * Document/manual-sourced rows carry the sum assured, so they always count. Setu AA rows carry
+ * whatever the AA payload reported as the policy value: for some policies that is the sum
+ * assured (the dev mock stores it there), for others the current/surrender value (often 0,
+ * which the sum_assured_paise > 0 filter drops). insurance_policies holds the AA sum assured
+ * (processAAInsuranceData writes it
+ * on every AA refresh), so once it has an AA-sourced row for the user those rows are the
+ * source of truth and the canonical copies are skipped so a policy is not counted twice.
+ */
+function canonicalValueIsCover(source: string | null | undefined, hasStoredAAPolicies: boolean): boolean {
+  return !isAASource(source) || !hasStoredAAPolicies
 }
 
 /** Every active policy with a positive sum assured, from all the places policies are stored. */
@@ -108,6 +158,17 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
     WHERE user_id = $1 AND is_active = true
     AND policy_status = 'ACTIVE'
   `, [userId])
+
+  // Does insurance_policies hold a live AA-sourced policy (any status) for this user? Rows the
+  // AA sync deactivated (the source stopped reporting them) no longer vouch for the canonical
+  // copies, which stay counted until the agent drops them: the same rows "Your policies" lists.
+  const storedAA = await pool.query(`
+    SELECT EXISTS (
+      SELECT 1 FROM insurance_policies
+       WHERE user_id = $1 AND is_active = true AND LOWER(source) IN ('aa', 'setu_aa')
+    ) AS has_aa
+  `, [userId])
+  const hasStoredAAPolicies = storedAA.rows[0]?.has_aa === true
 
   // Also fetch any manual insurance policies
   const manualResult = await pool.query(`
@@ -142,7 +203,7 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
   }))
 
   const canonicalPolicies: CoverPolicy[] = canonicalResult.rows
-    .filter(c => canonicalValueIsCover(c.source))
+    .filter(c => canonicalValueIsCover(c.source, hasStoredAAPolicies))
     .map(c => ({
       policy_type: canonicalPolicyType(c.asset_class, c.asset_subtype),
       sum_assured_paise: Number(c.current_value_paise) || 0,
@@ -161,15 +222,65 @@ export async function loadCoverPolicies(pool: Pool, userId: string): Promise<Cov
   return [...stored, ...manualPolicies, ...canonicalPolicies].filter(p => p.sum_assured_paise > 0)
 }
 
+/** Cover held, by type, from a set of policies (the same rules analyzeGaps applies). */
+export function computeCover(policies: CoverPolicy[]) {
+  const sum = (types: string[]) => policies
+    .filter(p => types.includes(p.policy_type))
+    .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
+  // Life cover includes term, endowment and ULIP; term is also counted on its own
+  const lifeCover   = sum(['LIFE', 'TERM', 'ULIP', 'ENDOWMENT'])
+  const termCover   = sum(['TERM'])
+  const healthCover = sum(['HEALTH', 'CRITICAL_ILLNESS'])
+  return {
+    lifeCover, termCover, healthCover,
+    hasTermPlan: termCover > 0,
+    hasHealthCover: healthCover > 0,
+    hasCriticalIllness: policies.some(p => p.policy_type === 'CRITICAL_ILLNESS'),
+  }
+}
+
+/** Cover needed for a profile, in paise. */
+export function computeNeed(profile: UserProfile) {
+  return {
+    recommendedLife: profile.annualIncomePaise * LIFE_COVER_MULTIPLIER,
+    recommendedTerm: Math.max(profile.annualIncomePaise * 10, profile.outstandingLoansPaise * TERM_LOAN_BUFFER),
+    recommendedHealth: HEALTH_MIN_PER_PERSON * Math.max(1, profile.dependentsCount + 1),
+  }
+}
+
+/** One-line explanations of the rules computeNeed applies, built from the same constants. */
+export const COVER_RULES = {
+  life: `${LIFE_COVER_MULTIPLIER} times your annual income`,
+  term: `the higher of 10 times your annual income or ${Math.round((TERM_LOAN_BUFFER - 1) * 100)}% more than your outstanding loans`,
+  health: `₹${(HEALTH_MIN_PER_PERSON / 100).toLocaleString('en-IN')} for you and each dependant`,
+}
+
 export const insuranceGapFinder = {
 
-  // Parse raw AA insurance data and store in insurance_policies table
+  /**
+   * Store the insurance accounts of an AA refresh in insurance_policies (source 'aa').
+   * Called by accountAggregator.fetchFinancialData after its COMMIT. Each `policy` is a
+   * ReBIT insurance account (summary + profile) plus the masked policy number and insurer
+   * the snapshot carries. Rows are keyed by (user_id, 'aa', policy number), so a refresh
+   * updates rather than duplicates; policies missing from the refresh are deactivated.
+   */
   async processAAInsuranceData(
     pool: Pool,
     userId: string,
-    aaPolicies: any[]
+    aaPolicies: any[],
+    /**
+     * Policy numbers the user still holds across ALL their active consents. Each consent's
+     * fetch only carries its own accounts, so deactivating by "not in this fetch" would switch
+     * off policies another consent still reports. Omit only when this fetch is the full set.
+     */
+    heldPolicyIds?: string[]
   ): Promise<void> {
+    const seen: string[] = []
     for (const policy of aaPolicies) {
+      const summary = policy.summary ?? {}
+      const sourceId = String(policy.policyNumber || policy.id || '').trim()
+      if (!sourceId) continue
+      seen.push(sourceId)
       await pool.query(`
         INSERT INTO insurance_policies (
           user_id, policy_number_enc, insurer_name,
@@ -177,38 +288,53 @@ export const insuranceGapFinder = {
           sum_assured_paise, premium_paise, premium_frequency,
           policy_start_date, policy_end_date, maturity_date,
           policy_status, nominee_name_enc, nominee_relation,
-          source, source_policy_id, raw_data_enc
+          source, source_policy_id, raw_data_enc, is_active
         ) VALUES (
-          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+          $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,true
         )
         ON CONFLICT (user_id, source, source_policy_id)
         DO UPDATE SET
+          insurer_name      = COALESCE(EXCLUDED.insurer_name, insurance_policies.insurer_name),
+          policy_type       = EXCLUDED.policy_type,
+          plan_name         = COALESCE(EXCLUDED.plan_name, insurance_policies.plan_name),
           policy_status     = EXCLUDED.policy_status,
           sum_assured_paise = EXCLUDED.sum_assured_paise,
           premium_paise     = EXCLUDED.premium_paise,
-          policy_end_date   = EXCLUDED.policy_end_date,
+          premium_frequency = COALESCE(EXCLUDED.premium_frequency, insurance_policies.premium_frequency),
+          policy_start_date = COALESCE(EXCLUDED.policy_start_date, insurance_policies.policy_start_date),
+          policy_end_date   = COALESCE(EXCLUDED.policy_end_date, insurance_policies.policy_end_date),
+          maturity_date     = COALESCE(EXCLUDED.maturity_date, insurance_policies.maturity_date),
+          raw_data_enc      = EXCLUDED.raw_data_enc,
+          is_active         = true,
           last_synced_at    = NOW(),
           updated_at        = NOW()
       `, [
         userId,
-        encrypt(policy.policyNumber || policy.id),
-        policy.insurerName || policy.company,
-        normalizePolicyType(policy.policyType || policy.type),
-        policy.planName || policy.productName,
-        Math.round((policy.sumAssured || 0) * 100),
-        Math.round((policy.premium || policy.annualPremium || 0) * 100),
-        policy.premiumFrequency || 'ANNUALLY',
-        policy.policyStartDate || policy.commencementDate,
-        policy.policyEndDate || policy.expiryDate,
-        policy.maturityDate,
-        (policy.policyStatus || 'ACTIVE').toUpperCase(),
+        encrypt(sourceId),
+        policy.insurerName || policy.company || null,
+        normalizePolicyType(summary.policyType || policy.policyType || policy.type),
+        summary.planName || policy.planName || policy.productName || null,
+        toPaise(summary.sumAssured ?? policy.sumAssured ?? policy.coverAmount ?? summary.coverAmount),
+        toPaise(summary.premiumAmount ?? policy.premium ?? policy.annualPremium ?? policy.premiumAmount),
+        normalizeFrequency(summary.premiumFrequency ?? policy.premiumFrequency),
+        toDate(summary.policyStartDate ?? policy.policyStartDate ?? policy.commencementDate),
+        toDate(summary.policyExpiryDate ?? summary.policyEndDate ?? policy.policyEndDate ?? policy.expiryDate),
+        toDate(summary.maturityDate ?? policy.maturityDate),
+        normalizeStatus(summary.policyStatus ?? policy.policyStatus ?? policy.status),
         policy.nomineeName ? encrypt(policy.nomineeName) : null,
-        policy.nomineeRelation,
+        policy.nomineeRelation || null,
         'aa',
-        policy.policyNumber || policy.id,
+        sourceId,
         encrypt(JSON.stringify(policy))
       ])
     }
+    // A policy no active consent reports any more is no longer cover
+    const keep = Array.from(new Set([...seen, ...(heldPolicyIds ?? [])]))
+    await pool.query(
+      `UPDATE insurance_policies SET is_active = false, updated_at = NOW()
+        WHERE user_id = $1 AND source = 'aa' AND is_active AND NOT (source_policy_id = ANY($2::text[]))`,
+      [userId, keep]
+    )
   },
 
   // Core gap analysis engine
@@ -220,33 +346,10 @@ export const insuranceGapFinder = {
 
     const policies = await loadCoverPolicies(pool, userId)
 
-    // Aggregate coverage by type
-    const lifeCover  = policies
-      .filter(p => ['LIFE','TERM','ULIP','ENDOWMENT'].includes(p.policy_type))
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const termCover  = policies
-      .filter(p => p.policy_type === 'TERM')
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const healthCover = policies
-      .filter(p => ['HEALTH','CRITICAL_ILLNESS'].includes(p.policy_type))
-      .reduce((s, p) => s + (Number(p.sum_assured_paise) || 0), 0)
-
-    const hasTermPlan      = termCover > 0
-    const hasHealthCover   = healthCover > 0
-    const hasCriticalIllness = policies.some(
-      p => p.policy_type === 'CRITICAL_ILLNESS'
-    )
+    const { lifeCover, termCover, healthCover, hasTermPlan, hasHealthCover, hasCriticalIllness } = computeCover(policies)
 
     // Calculate recommendations
-    const recommendedLife = profile.annualIncomePaise * LIFE_COVER_MULTIPLIER
-    const recommendedTerm = Math.max(
-      profile.annualIncomePaise * 10,
-      profile.outstandingLoansPaise * TERM_LOAN_BUFFER
-    )
-    const recommendedHealth =
-      HEALTH_MIN_PER_PERSON * Math.max(1, profile.dependentsCount + 1)
+    const { recommendedLife, recommendedTerm, recommendedHealth } = computeNeed(profile)
 
     // Calculate gaps
     const lifeGap   = Math.max(0, recommendedLife - lifeCover)
@@ -446,6 +549,27 @@ export const insuranceGapFinder = {
       undefined,
       { partner, productType }
     )
+  },
+
+  /**
+   * Live cover vs need: stored policies against the user's last saved profile. Null when the
+   * user has never given a profile (the need cannot be computed without income, dependants, age).
+   * Writes nothing.
+   */
+  async getCoverVsNeed(pool: Pool, userId: string): Promise<any | null> {
+    const latest = await insuranceGapFinder.getLatestAnalysis(pool, userId)
+    if (!latest) return null
+    const profile: UserProfile = latest.profile
+    const c = computeCover(await loadCoverPolicies(pool, userId))
+    const n = computeNeed(profile)
+    const row = (have: number, need: number) => ({ havePaise: have, needPaise: need, gapPaise: Math.max(0, need - have) })
+    return {
+      profile,
+      life: row(c.lifeCover, n.recommendedLife),
+      term: row(c.termCover, n.recommendedTerm),
+      health: row(c.healthCover, n.recommendedHealth),
+      rules: COVER_RULES,
+    }
   },
 
   async getLatestAnalysis(pool: Pool, userId: string): Promise<any | null> {

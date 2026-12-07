@@ -7,9 +7,8 @@ import { transformForWealthManager }     from './transforms/wealthManagerTransfo
 import { transformForNBFC }              from './transforms/nbfcTransform.js'
 import { transformForInsurance }         from './transforms/insuranceTransform.js'
 import { transformForHRPayroll }         from './transforms/hrPayrollTransform.js'
-import { fireWebhooks }                  from './webhooks/webhookManager.js'
+import { backendClient }                 from '../internal/backendClient.js'
 import { auditLogger }                   from '../services/auditLogger.js'
-import { v4 as uuidv4 }                 from 'uuid'
 
 export async function b2bMiddleware(
   request:  FastifyRequest,
@@ -77,7 +76,6 @@ export async function b2bMiddleware(
   reply
     .header('X-RateLimit-Remaining', String(rateCheck.remaining))
     .header('X-RateLimit-Reset', rateCheck.resetAt.toISOString())
-    .header('X-AssetMap-Request-Id', uuidv4())
 
   return { client, keyId: keyId!, environment }
 }
@@ -93,7 +91,8 @@ export async function handleB2BRequest(
   reply:      FastifyReply
 ): Promise<any> {
 
-  const requestId = uuidv4()
+  // Same ID as the X-Request-Id header, so a partner can quote either
+  const requestId = reply.request.id
   const startTime = Date.now()
 
   if (environment === 'sandbox') {
@@ -131,13 +130,13 @@ export async function handleB2BRequest(
   try {
     switch (client.business_type) {
       case 'law_firm':
-        responseData   = await transformForLawFirm(pool, userId, requestId)
+        responseData   = await transformForLawFirm(backendClient(), userId, requestId)
         fieldsReturned = ['estateValue','bankAccounts','landAndProperty',
                           'investments','insurancePolicies','riskFlags']
         break
 
       case 'wealth_manager':
-        responseData   = await transformForWealthManager(pool, userId, requestId)
+        responseData   = await transformForWealthManager(backendClient(), userId, requestId)
         fieldsReturned = ['netWorth','assetAllocation','holdings',
                           'portfolioHealth','netWorthHistory']
         break
@@ -150,19 +149,19 @@ export async function handleB2BRequest(
             error: { code:'MISSING_PARAM', message:'scorecardId is required for NBFC endpoints' }
           })
         }
-        responseData   = await transformForNBFC(pool, userId, scorecardId, requestId)
+        responseData   = await transformForNBFC(backendClient(), userId, scorecardId, requestId)
         fieldsReturned = ['creditProfile','income','assets',
                           'liabilities','dimensionScores']
         break
 
       case 'insurance_company':
-        responseData   = await transformForInsurance(pool, userId, requestId)
+        responseData   = await transformForInsurance(backendClient(), userId, requestId)
         fieldsReturned = ['coverageProfile','gapAnalysis',
                           'underwritingProfile','recommendations']
         break
 
       case 'hr_payroll':
-        responseData   = await transformForHRPayroll(pool, userId, requestId)
+        responseData   = await transformForHRPayroll(backendClient(), userId, requestId)
         fieldsReturned = ['employmentProfile','employerBenefits','financialHealth']
         break
 
@@ -202,14 +201,7 @@ export async function handleB2BRequest(
     costPaise:      client.price_per_call_paise
   })
 
-  // Fire webhooks if client has subscribed
-  if (client.webhook_url && client.webhook_events?.includes('data.accessed')) {
-    await fireWebhooks(pool, client.id, userId, 'data.accessed', {
-      requestId,
-      endpoint,
-      dataTypes: fieldsReturned
-    })
-  }
+  // Legacy (009) webhooks were retired by migration 051; institutions use /v1/webhooks (ADR 0008)
 
   await auditLogger.log({
     userId,

@@ -1,9 +1,10 @@
 import { Pool, PoolClient } from 'pg'
 import { randomBytes } from 'crypto'
 import { auditLogger } from '../services/auditLogger'
-import { alertService } from '../services/alertService'
+import { sendPush, sendSms } from '../platform/accountsAlertsClient'
 import { decryptPII, encryptPII, hashMobile } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { getUserContact, getUserContacts, mergeUserContacts } from '../platform/identityClient'
 
 // ─────────────────────────────────────────────────────
 // Family Vault — one owner (Pro) plus invited family members.
@@ -42,6 +43,11 @@ export function safeDecrypt(value: string | null | undefined): string | null {
 
 const last10 = (mobile: string) => mobile.replace(/[^0-9]/g, '').slice(-10)
 
+// The joining link. The token only works for an account signed in with the invited number,
+// so the owner can also share it themselves (WhatsApp, copy) when SMS is not configured.
+const inviteLink = (token: string) =>
+  `${(process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '')}/family/join?token=${token}`
+
 // Invites are matched to the invitee's account by a salted hash of the 10-digit number
 export const inviteMobileHash = (mobile: string) => hashMobile(`invite:${last10(mobile)}`)
 
@@ -50,16 +56,24 @@ export function memberName(row: { display_name?: string | null; user_name_enc?: 
   return row.display_name?.trim() || safeDecrypt(row.user_name_enc) || row.invited_name?.trim() || 'Family member'
 }
 
-async function userMobile10(db: Pool | PoolClient, userId: string): Promise<string | null> {
-  const r = await db.query('SELECT mobile_encrypted FROM users WHERE id = $1', [userId])
-  const mobile = safeDecrypt(r.rows[0]?.mobile_encrypted)
+// Account data (name, mobile) belongs to identity: read through its internal API, encrypted as stored.
+async function userMobile10(_db: Pool | PoolClient, userId: string): Promise<string | null> {
+  const mobile = safeDecrypt((await getUserContact(userId, { as: 'family' }))?.mobileEnc)
   const digits = mobile ? last10(mobile) : ''
   return digits.length === 10 ? digits : null
 }
 
-async function userName(db: Pool | PoolClient, userId: string): Promise<string> {
-  const r = await db.query('SELECT name_encrypted FROM users WHERE id = $1', [userId])
-  return safeDecrypt(r.rows[0]?.name_encrypted) || 'A family member'
+async function userName(_db: Pool | PoolClient, userId: string): Promise<string> {
+  return safeDecrypt((await getUserContact(userId, { as: 'family' }))?.nameEnc) || 'A family member'
+}
+
+/**
+ * Adds owner_name_enc from identity to rows carrying the owner's user id. Like the inner join it
+ * replaces, rows whose owner no longer exists are dropped.
+ */
+async function withOwnerName<T extends Record<string, any>>(rows: T[], idKey: string): Promise<Array<T & { owner_name_enc: string | null }>> {
+  const contacts = await getUserContacts(rows.map(r => r[idKey]), { as: 'family' })
+  return rows.filter(r => contacts.has(r[idKey])).map(r => ({ ...r, owner_name_enc: contacts.get(r[idKey])!.nameEnc }))
 }
 
 // Does this pending invite belong to the user? Legacy rows (before hashing) kept the plaintext number.
@@ -158,8 +172,8 @@ export const familyVault = {
       { membersRemoved: members.rows.length })
 
     for (const m of members.rows) {
-      await notify(() => alertService.sendPushNotification(pool, m.user_id,
-        'Family vault closed', 'The family vault you were part of has been closed by its owner'), 'push')
+      await notify(() => sendPush(m.user_id,
+        'Family vault closed', 'The family vault you were part of has been closed by its owner', { as: 'family' }), 'push')
     }
   },
 
@@ -167,7 +181,7 @@ export const familyVault = {
     pool: Pool,
     ownerId: string,
     params: { mobile: string; name: string; relationship: string }
-  ): Promise<{ memberId: string; smsSent: boolean; mobileHint: string }> {
+  ): Promise<{ memberId: string; smsSent: boolean; mobileHint: string; inviteUrl: string }> {
     const mobile = last10(params.mobile)
     const name = params.name.trim().replace(/\s+/g, ' ')
     if (!/^[6-9][0-9]{9}$/.test(mobile)) throw new FamilyError('Enter a valid 10-digit Indian mobile number')
@@ -189,11 +203,11 @@ export const familyVault = {
     const mobileHash = inviteMobileHash(mobile)
     const rows = await pool.query(`
       SELECT fvm.id, fvm.status, fvm.invite_token_expires, fvm.invited_mobile_hash, fvm.invited_mobile,
-             u.mobile_encrypted
+             fvm.user_id
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status IN ('invited','active')
     `, [vaultId])
+    await mergeUserContacts(rows.rows, 'user_id', 'family', { mobile_encrypted: 'mobileEnc' })
 
     let reuseId: string | null = null
     let occupied = 0
@@ -252,11 +266,11 @@ export const familyVault = {
     await auditLogger.log(ownerId, 'FAMILY_MEMBER_INVITED', 'family_vault_member', memberId,
       undefined, undefined, { relationship: params.relationship, resent: !!reuseId })
 
-    return { memberId, smsSent, mobileHint: `••••${mobile.slice(-4)}` }
+    return { memberId, smsSent, mobileHint: `••••${mobile.slice(-4)}`, inviteUrl: inviteLink(token) }
   },
 
   /** Owner re-sends an invite: new link, fresh 7-day expiry. */
-  async resendInvite(pool: Pool, ownerId: string, memberId: string): Promise<{ smsSent: boolean }> {
+  async resendInvite(pool: Pool, ownerId: string, memberId: string): Promise<{ smsSent: boolean; inviteUrl: string }> {
     const r = await pool.query(`
       SELECT fvm.id, fvm.invited_mobile_encrypted, fvm.invited_mobile
         FROM family_vault_members fvm
@@ -274,16 +288,32 @@ export const familyVault = {
        WHERE id = $1
     `, [memberId, token, new Date(Date.now() + INVITE_TTL_MS)])
 
-    return { smsSent: mobile ? await this.sendInviteSms(pool, ownerId, mobile, token) : false }
+    return {
+      smsSent: mobile ? await this.sendInviteSms(pool, ownerId, mobile, token) : false,
+      inviteUrl: inviteLink(token),
+    }
+  },
+
+  /** Owner renames the vault. */
+  async renameVault(pool: Pool, ownerId: string, vaultName: string): Promise<string> {
+    const name = (vaultName ?? '').trim().replace(/\s+/g, ' ')
+    if (name.length < 2 || name.length > 100) throw new FamilyError('Vault name must be 2–100 characters')
+    const r = await pool.query(`
+      UPDATE family_vaults SET vault_name = $2, updated_at = NOW()
+       WHERE primary_user_id = $1 AND is_active = true
+       RETURNING id
+    `, [ownerId, name])
+    if (!r.rows[0]) throw new FamilyError('Only the vault owner can rename the vault', 403, 'NOT_OWNER')
+    return name
   },
 
   async sendInviteSms(pool: Pool, ownerId: string, mobile: string, token: string): Promise<boolean> {
     const ownerName = await userName(pool, ownerId)
-    const url = `${process.env.FRONTEND_URL}/family/join?token=${token}`
+    const url = inviteLink(token)
     try {
-      return await alertService.sendSMS(ownerId, mobile,
+      return await sendSms(ownerId, mobile,
         `${ownerName} has invited you to their AssetMap Family Vault. ` +
-        `Sign in with this number to accept: ${url} (expires in 7 days)`)
+        `Sign in with this number to accept: ${url} (expires in 7 days)`, { as: 'family' })
     } catch (err) {
       logger.warn('[FamilyVault] Invite SMS failed', { error: (err as Error).message })
       return false
@@ -297,17 +327,16 @@ export const familyVault = {
     const r = await pool.query(`
       SELECT fvm.id, fvm.relationship, fvm.invited_at, fvm.invite_token_expires,
              fvm.invited_mobile_hash, fvm.invited_mobile,
-             fv.vault_name, fv.primary_user_id, u.name_encrypted AS owner_name_enc
+             fv.vault_name, fv.primary_user_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        JOIN users u ON u.id = fv.primary_user_id
        WHERE fvm.status = 'invited' AND fvm.invite_token_expires > NOW()
          AND fv.primary_user_id <> $1
          AND (fvm.invited_mobile_hash = $2
               OR (fvm.invited_mobile_hash IS NULL AND right(regexp_replace(fvm.invited_mobile, '[^0-9]', '', 'g'), 10) = $3))
        ORDER BY fvm.invited_at DESC
     `, [userId, mobile10 ? inviteMobileHash(mobile10) : null, mobile10])
-    return r.rows.map(row => this.toInvitation(row))
+    return (await withOwnerName(r.rows, 'primary_user_id')).map(row => this.toInvitation(row))
   },
 
   toInvitation(row: any) {
@@ -323,15 +352,14 @@ export const familyVault = {
 
   async findInvite(db: Pool | PoolClient, userId: string, by: { token?: string; inviteId?: string }, lock = false) {
     const r = await db.query(`
-      SELECT fvm.*, fv.vault_name, fv.max_members, fv.primary_user_id AS owner_id, u.name_encrypted AS owner_name_enc
+      SELECT fvm.*, fv.vault_name, fv.max_members, fv.primary_user_id AS owner_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        JOIN users u ON u.id = fv.primary_user_id
        WHERE ${by.token ? 'fvm.invite_token = $1' : 'fvm.id = $1'}
          AND fvm.status = 'invited' AND fvm.invite_token_expires > NOW()
        ${lock ? 'FOR UPDATE OF fvm' : ''}
     `, [by.token ?? by.inviteId])
-    const invite = r.rows[0]
+    const invite = (await withOwnerName(r.rows, 'owner_id'))[0]
     if (!invite) throw new FamilyError('This invitation is invalid, was cancelled, or has expired. Ask the vault owner to resend it.', 404, 'INVITE_INVALID')
     if (invite.owner_id === userId) throw new FamilyError("This is an invitation from your own vault — it's for the family member you invited.", 400, 'OWN_INVITE')
     if (!inviteMatchesMobile(invite, await userMobile10(db, userId))) {
@@ -415,8 +443,8 @@ export const familyVault = {
       meta: { relationship: invite.relationship },
     })
     await auditLogger.log(userId, 'FAMILY_MEMBER_JOINED', 'family_vault_member', invite.id)
-    await notify(() => alertService.sendPushNotification(pool, invite.owner_id,
-      'New family member', `${joinerName} accepted your family vault invitation`), 'push')
+    await notify(() => sendPush(invite.owner_id,
+      'New family member', `${joinerName} accepted your family vault invitation`, { as: 'family' }), 'push')
 
     return { vaultId: invite.vault_id, primaryUserName: safeDecrypt(invite.owner_name_enc) || 'your family' }
   },
@@ -435,6 +463,8 @@ export const familyVault = {
       body: null,
       meta: {},
     })
+    await notify(() => sendPush(invite.owner_id,
+      'Invitation declined', `${invite.invited_name || 'Your family member'} declined your family vault invitation`, { as: 'family' }), 'push')
   },
 
   async updateVisibility(pool: Pool, userId: string, prefs: SharingPrefs): Promise<void> {
@@ -466,12 +496,12 @@ export const familyVault = {
   async removeMember(pool: Pool, ownerId: string, memberId: string): Promise<void> {
     const r = await pool.query(`
       SELECT fvm.id, fvm.user_id, fvm.status, fvm.invited_name, fvm.display_name,
-             fv.id AS vault_id, u.name_encrypted AS user_name_enc
+             fv.id AS vault_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.id = $1 AND fv.primary_user_id = $2 AND fvm.status IN ('invited','active','paused')
     `, [memberId, ownerId])
+    await mergeUserContacts(r.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const m = r.rows[0]
     if (!m) throw new FamilyError('Member not found', 404, 'NOT_FOUND')
     if (m.user_id === ownerId) throw new FamilyError("You can't remove yourself. Close the vault instead.")
@@ -494,8 +524,8 @@ export const familyVault = {
       undefined, undefined, { wasInvite: m.status === 'invited' })
 
     if (m.user_id) {
-      await notify(() => alertService.sendPushNotification(pool, m.user_id,
-        'Removed from family vault', 'You have been removed from the family vault'), 'push')
+      await notify(() => sendPush(m.user_id,
+        'Removed from family vault', 'You have been removed from the family vault', { as: 'family' }), 'push')
     }
   },
 
@@ -518,8 +548,8 @@ export const familyVault = {
 
     const owner = await pool.query('SELECT primary_user_id FROM family_vaults WHERE id = $1', [membership.vaultId])
     if (owner.rows[0]) {
-      await notify(() => alertService.sendPushNotification(pool, owner.rows[0].primary_user_id,
-        'Family member left', `${name} left your family vault`), 'push')
+      await notify(() => sendPush(owner.rows[0].primary_user_id,
+        'Family member left', `${name} left your family vault`, { as: 'family' }), 'push')
     }
   },
 
@@ -548,14 +578,14 @@ export const familyVault = {
     const v = vault.rows[0]
 
     const rows = await pool.query(`
-      SELECT fvm.*, u.name_encrypted AS user_name_enc
+      SELECT fvm.*
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status IN ('invited','active','paused')
        ORDER BY (fvm.user_id = $2) DESC NULLS LAST,
                 (fvm.status = 'active') DESC,
                 fvm.accepted_at ASC NULLS LAST, fvm.invited_at ASC
     `, [v.id, v.primary_user_id])
+    await mergeUserContacts(rows.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const now = Date.now()
     const members = rows.rows.map((m: any) => {

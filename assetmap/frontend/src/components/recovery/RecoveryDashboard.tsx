@@ -2,7 +2,7 @@
 // Recovery Dashboard — All active recovery cases
 // ═══════════════════════════════════════════════════════════════
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { getRecoveryCases, getRecoveryCaseDetail, formatPaise, type RecoveryCaseResponse, type RecoveryCaseDetail } from '../../services/recovery'
 import RecoveryCard from './RecoveryCard'
 import DocumentUploader from './DocumentUploader'
@@ -32,7 +32,8 @@ export default function RecoveryDashboard({ initialCaseId, onBack }: RecoveryDas
   // Initial-load failure plus how to retry that specific load
   const [loadError, setLoadError] = useState<{ error: unknown; retry: () => void } | null>(null)
 
-  const fetchCases = async () => {
+  // Stable callbacks (they only use state setters), so the effect below can list them as dependencies
+  const fetchCases = useCallback(async () => {
     setLoading(true)
     setLoadError(null)
     try {
@@ -43,17 +44,9 @@ export default function RecoveryDashboard({ initialCaseId, onBack }: RecoveryDas
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  useEffect(() => {
-    if (initialCaseId) {
-      handleCaseClick(initialCaseId)
-    } else {
-      fetchCases()
-    }
-  }, [initialCaseId])
-
-  const handleCaseClick = async (caseId: string) => {
+  const handleCaseClick = useCallback(async (caseId: string) => {
     setDetailLoading(true)
     setLoadError(null)
     try {
@@ -66,7 +59,15 @@ export default function RecoveryDashboard({ initialCaseId, onBack }: RecoveryDas
       // Opened straight into a case (initialCaseId): the list never loaded, so end its loading state too
       setLoading(false)
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    if (initialCaseId) {
+      void handleCaseClick(initialCaseId)
+    } else {
+      void fetchCases()
+    }
+  }, [initialCaseId, fetchCases, handleCaseClick])
 
   const handleBackAction = () => {
     if (onBack) {

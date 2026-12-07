@@ -1,13 +1,14 @@
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { verifyAccessToken }    from '../middleware/auth'
 import { userRateLimit } from '../middleware/userRateLimit'
-import { planEnforcer }         from '../plans/planEnforcer'
+import { requireFeature } from '../platform/entitlements'
 import { pool }                 from '../db/connection'
 import { auditLogger }          from '../services/auditLogger'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { CATEGORIES, CATEGORY_BY_ID } from '../classifier/categoryConfig'
 import { applyCorrection }      from '../classifier/merchantLearning'
 import { aiHealth }             from '../ai/aiHealth'
+import { addClassifierJob }      from '../workers/queues'
 import { SpendError, MONTH_PATTERN, currentMonthKey } from '../spend/spendError'
 import {
   getNeedsProfile, updateNeedsProfile, profileOptions, computeBreakdown, DEFAULT_BUCKETS,
@@ -17,6 +18,7 @@ import {
   runAnalysis, latestDataMonth, loadAnalysisTxs, loadBudgets, spendRowsForMonth, computeMonthTotals, INCOME_CATEGORIES,
 } from '../spend/spendAnalysis'
 import { askAboutSpending } from '../spend/spendAsk'
+import { countAaAccounts } from '../platform/accountsAlertsClient'
 import {
   runSpendAnalysis, rebuildMonthlySummary, countPendingTransactions, listInsights, INLINE_CLASSIFY_LIMIT,
 } from '../spend/spendOrchestrator'
@@ -74,7 +76,7 @@ const TX_COLUMNS = `
   needs_review, review_reason, is_recurring, is_emi, user_corrected_at, user_notes, bank_name, mode`
 
 export async function spendAnalyticsRoutes(app: FastifyInstance) {
-  const gated = [verifyAccessToken, planEnforcer.requireFeature('spend_analyser', pool)]
+  const gated = [verifyAccessToken, requireFeature('spend_analyser', { as: 'spend' })]
 
   // ── Status: does this user have data? (drives the honest empty state) ──────
   app.get('/status', { preHandler: gated }, async (req, reply) => {
@@ -88,7 +90,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
         SELECT to_char(DATE_TRUNC('month', transaction_date), 'YYYY-MM') AS month, COUNT(*)::int AS tx_count
           FROM classified_transactions WHERE user_id = $1 AND is_ignored = false
          GROUP BY 1 ORDER BY 1 DESC LIMIT 24`, [userId]),
-      pool.query(`SELECT COUNT(*)::int AS n FROM asset_snapshots_aa WHERE user_id = $1 AND fi_type = 'DEPOSIT'`, [userId]),
+      countAaAccounts(userId, 'DEPOSIT', { as: 'spend' }).then((n) => ({ rows: [{ n }] })),
       countPendingTransactions(pool, userId),
       pool.query(`SELECT MAX(updated_at) AS at FROM spend_insights WHERE user_id = $1`, [userId]),
     ])
@@ -102,7 +104,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
       latestMonth: months.rows[0]?.month ?? null,
       months: months.rows.map((r: any) => ({ month: r.month, txCount: r.tx_count })),
       lastAnalyzedAt: lastInsight.rows[0]?.at ? new Date(lastInsight.rows[0].at).toISOString() : null,
-      ai: { availability: aiHealth.status().availability },
+      ai: { availability: (await aiHealth.status()).availability },
       emptyState: classified > 0 ? null : {
         title: 'No spending to analyse yet',
         body: pending > 0
@@ -393,9 +395,9 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
     const month = (req.body as { month?: string } | null)?.month ?? null
     const pending = await countPendingTransactions(pool, userId)
     if (pending > INLINE_CLASSIFY_LIMIT) {
-      const { classifierWorkerQueue } = await import('../workers/classifierWorker')
-      // One queued analyse per user at a time (runs are also serialised per user in the orchestrator)
-      await classifierWorkerQueue.add('analyze', { userId, month }, { deduplication: { id: `spend-analyze:${userId}` } })
+      // One queued analyse per user at a time (runs are also serialised per user in the orchestrator).
+      // The producer works in this API process; the classifier job group consumes the queue.
+      await addClassifierJob('analyze', { userId, month }, `spend-analyze:${userId}`)
       await audit(req, 'SPEND_ANALYSIS_RUN', 'spend_insights', undefined, { mode: 'queued', pending })
       return reply.status(202).send(successResponse({
         queued: true, pendingCount: pending,
@@ -427,9 +429,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
     preHandler: [...gated, userRateLimit('spend_reclassify', 2, 60 * 60)],
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } },
   }, async (req, reply) => {
-    const { classifierWorkerQueue } = await import('../workers/classifierWorker')
-    await classifierWorkerQueue.add('reclassify', { userId: req.user!.id, reclassify: true },
-      { deduplication: { id: `spend-reclassify:${req.user!.id}` } })
+    await addClassifierJob('reclassify', { userId: req.user!.id, reclassify: true }, `spend-reclassify:${req.user!.id}`)
     await audit(req, 'SPEND_ANALYSIS_RUN', 'classified_transactions', undefined, { mode: 'reclassify' })
     return reply.send(successResponse({ queued: true, message: 'Re-categorisation queued — results in 1–2 minutes' }))
   })
@@ -493,7 +493,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
   }, async (req, reply) => {
     const { question, month } = req.body as { question: string; month?: string }
     const out = await askAboutSpending(pool, req.user!.id, question.trim(), undefined, undefined, month ?? null)
-    return reply.send(successResponse({ ...out, aiAvailability: aiHealth.status().availability }))
+    return reply.send(successResponse({ ...out, aiAvailability: (await aiHealth.status()).availability }))
   })
 
   // ── Budgets ─────────────────────────────────────────────────────────────
@@ -556,7 +556,7 @@ export async function spendAnalyticsRoutes(app: FastifyInstance) {
 
   // ── Subscription detector (separate plan feature) ───────────────────────
   app.get('/subscriptions', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('subscription_detector', pool)],
+    preHandler: [verifyAccessToken, requireFeature('subscription_detector', { as: 'spend' })],
   }, async (req, reply) => {
     const result = await pool.query(`
       SELECT merchant_name,

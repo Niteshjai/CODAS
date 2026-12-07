@@ -1,0 +1,2499 @@
+{
+ "userId": "00000000-0000-4000-8000-00000000a001",
+ "emptyUserId": "00000000-0000-4000-8000-00000000a002",
+ "scorecardId": "00000000-0000-4000-8000-00000000c001",
+ "inputs": {
+  "lawFirm:rich": {
+   "assets:estate": {
+    "rows": [
+     {
+      "asset_class": "AGRICULTURAL_LAND_MANUAL",
+      "institution_name": "Ancestral",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": null,
+      "has_nominee": null,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "INSURANCE_LIFE",
+      "institution_name": "LIC",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "500000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": "2040-06-15",
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": true,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "LAND",
+      "institution_name": "Pune, Maharashtra",
+      "asset_name": "Survey 12/3",
+      "asset_subtype": "agricultural",
+      "current_value_paise": "250000000",
+      "has_nominee": null,
+      "title_status": "clear",
+      "ownership_type": "sole",
+      "opened_date": "2012-05-20",
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": true,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "PROPERTY",
+      "institution_name": "Mysuru, Karnataka",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "180000000",
+      "has_nominee": null,
+      "title_status": "dispute",
+      "ownership_type": "joint",
+      "opened_date": "2018-01-09",
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": false,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "FIXED_DEPOSIT",
+      "institution_name": "ICICI Bank",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "80000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": "2028-03-31",
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "very_low",
+      "ai_summary": "FD ladder",
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "LAND",
+      "institution_name": "Nashik, Maharashtra",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "70000000",
+      "has_nominee": null,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "EPF",
+      "institution_name": "EPFO",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "64000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "low",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "INSURANCE_HEALTH",
+      "institution_name": "Star Health",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "50000000",
+      "has_nominee": null,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "MUTUAL_FUND",
+      "institution_name": "Axis AMC",
+      "asset_name": "Axis Bluechip",
+      "asset_subtype": null,
+      "current_value_paise": "35000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "high",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "PPF",
+      "institution_name": "Post Office",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "21000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": "2035-04-01",
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "EQUITY",
+      "institution_name": "Zerodha",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "12000000",
+      "has_nominee": null,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": true,
+      "ai_anomaly_reason": "spike",
+      "ai_risk_level": "very_high",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "INSURANCE_OTHER",
+      "institution_name": "Misc Ins",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "10000000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "NPS",
+      "institution_name": "NPS Trust",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "9000000",
+      "has_nominee": false,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "medium",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "GOLD",
+      "institution_name": "Sovereign Gold",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "6000000",
+      "has_nominee": false,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "institution_name": "State Bank",
+      "asset_name": "SBI Savings",
+      "asset_subtype": "SAVINGS",
+      "current_value_paise": "4500000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "low",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "OTHER",
+      "institution_name": "Misc",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "3300000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "BOND",
+      "institution_name": "RBI Bonds",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "2500000",
+      "has_nominee": true,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "institution_name": "HDFC Bank",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "1250000",
+      "has_nominee": false,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": true,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": "medium",
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     },
+     {
+      "asset_class": "UNCLAIMED",
+      "institution_name": "IEPF",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "1000000",
+      "has_nominee": null,
+      "title_status": null,
+      "ownership_type": null,
+      "opened_date": null,
+      "maturity_date": null,
+      "last_transaction_date": null,
+      "is_active": true,
+      "is_dormant": null,
+      "document_available": null,
+      "ai_anomaly_flag": null,
+      "ai_anomaly_reason": null,
+      "ai_risk_level": null,
+      "ai_summary": null,
+      "last_synced_at": "2026-12-01T10:00:00.000Z"
+     }
+    ]
+   },
+   "identity": {
+    "rows": [
+     {
+      "has_aadhaar": true,
+      "has_pan": true
+     }
+    ]
+   }
+  },
+  "wealthManager:rich": {
+   "assets:portfolio": {
+    "rows": [
+     {
+      "id": "00000000-0000-4000-8000-0000000b0018",
+      "asset_class": "AGRICULTURAL_LAND_MANUAL",
+      "institution_name": "Ancestral",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": null,
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0011",
+      "asset_class": "INSURANCE_LIFE",
+      "institution_name": "LIC",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "500000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": "2040-06-15",
+      "has_nominee": true,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": true
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0015",
+      "asset_class": "LAND",
+      "institution_name": "Pune, Maharashtra",
+      "asset_name": "Survey 12/3",
+      "asset_subtype": "agricultural",
+      "current_value_paise": "250000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": "clear",
+      "ownership_type": "sole",
+      "document_available": true
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0016",
+      "asset_class": "PROPERTY",
+      "institution_name": "Mysuru, Karnataka",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "180000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": "dispute",
+      "ownership_type": "joint",
+      "document_available": false
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0003",
+      "asset_class": "FIXED_DEPOSIT",
+      "institution_name": "ICICI Bank",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "80000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": "2028-03-31",
+      "has_nominee": true,
+      "ai_risk_level": "very_low",
+      "ai_liquidity_score": 80,
+      "ai_summary": "FD ladder",
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0017",
+      "asset_class": "LAND",
+      "institution_name": "Nashik, Maharashtra",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "70000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0007",
+      "asset_class": "EPF",
+      "institution_name": "EPFO",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "64000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": "low",
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0012",
+      "asset_class": "INSURANCE_HEALTH",
+      "institution_name": "Star Health",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "50000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0004",
+      "asset_class": "MUTUAL_FUND",
+      "institution_name": "Axis AMC",
+      "asset_name": "Axis Bluechip",
+      "asset_subtype": null,
+      "current_value_paise": "35000000",
+      "invested_value_paise": "30000000",
+      "gain_loss_paise": "5000000",
+      "gain_loss_pct": "16.6700",
+      "quantity": "1234.567800",
+      "unit": "units",
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": "high",
+      "ai_liquidity_score": 62,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0008",
+      "asset_class": "PPF",
+      "institution_name": "Post Office",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "21000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": "2035-04-01",
+      "has_nominee": true,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0005",
+      "asset_class": "EQUITY",
+      "institution_name": "Zerodha",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "12000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": "very_high",
+      "ai_liquidity_score": 70,
+      "ai_summary": null,
+      "ai_anomaly_flag": true,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0013",
+      "asset_class": "INSURANCE_OTHER",
+      "institution_name": "Misc Ins",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "10000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0006",
+      "asset_class": "NPS",
+      "institution_name": "NPS Trust",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "9000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": false,
+      "ai_risk_level": "medium",
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0009",
+      "asset_class": "GOLD",
+      "institution_name": "Sovereign Gold",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "6000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": "12.500000",
+      "unit": "g",
+      "maturity_date": null,
+      "has_nominee": false,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0001",
+      "asset_class": "BANK_ACCOUNT",
+      "institution_name": "State Bank",
+      "asset_name": "SBI Savings",
+      "asset_subtype": "SAVINGS",
+      "current_value_paise": "4500000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": "low",
+      "ai_liquidity_score": 95,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0020",
+      "asset_class": "OTHER",
+      "institution_name": "Misc",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "3300000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0010",
+      "asset_class": "BOND",
+      "institution_name": "RBI Bonds",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "2500000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": true,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0002",
+      "asset_class": "BANK_ACCOUNT",
+      "institution_name": "HDFC Bank",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "1250000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": false,
+      "ai_risk_level": "medium",
+      "ai_liquidity_score": 50,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     },
+     {
+      "id": "00000000-0000-4000-8000-0000000b0014",
+      "asset_class": "UNCLAIMED",
+      "institution_name": "IEPF",
+      "asset_name": null,
+      "asset_subtype": null,
+      "current_value_paise": "1000000",
+      "invested_value_paise": null,
+      "gain_loss_paise": null,
+      "gain_loss_pct": null,
+      "quantity": null,
+      "unit": null,
+      "maturity_date": null,
+      "has_nominee": null,
+      "ai_risk_level": null,
+      "ai_liquidity_score": null,
+      "ai_summary": null,
+      "ai_anomaly_flag": null,
+      "title_status": null,
+      "ownership_type": null,
+      "document_available": null
+     }
+    ]
+   },
+   "networth": {
+    "rows": [
+     {
+      "month": "2026-12-01",
+      "total_paise": "130862500"
+     },
+     {
+      "month": "2026-11-01",
+      "total_paise": "129628000"
+     },
+     {
+      "month": "2026-10-01",
+      "total_paise": "128393500"
+     },
+     {
+      "month": "2026-09-01",
+      "total_paise": "127159000"
+     },
+     {
+      "month": "2026-08-01",
+      "total_paise": "125924500"
+     },
+     {
+      "month": "2026-07-01",
+      "total_paise": "124690000"
+     },
+     {
+      "month": "2026-06-01",
+      "total_paise": "123455500"
+     },
+     {
+      "month": "2026-05-01",
+      "total_paise": "122221000"
+     },
+     {
+      "month": "2026-04-01",
+      "total_paise": "120986500"
+     },
+     {
+      "month": "2026-03-01",
+      "total_paise": "119752000"
+     },
+     {
+      "month": "2026-02-01",
+      "total_paise": "118517500"
+     },
+     {
+      "month": "2026-01-01",
+      "total_paise": "117283000"
+     },
+     {
+      "month": "2025-12-01",
+      "total_paise": "116048500"
+     },
+     {
+      "month": "2025-11-01",
+      "total_paise": "114814000"
+     },
+     {
+      "month": "2025-10-01",
+      "total_paise": "113579500"
+     },
+     {
+      "month": "2025-09-01",
+      "total_paise": "112345000"
+     },
+     {
+      "month": "2025-08-01",
+      "total_paise": "111110500"
+     },
+     {
+      "month": "2025-07-01",
+      "total_paise": "109876000"
+     },
+     {
+      "month": "2025-06-01",
+      "total_paise": "108641500"
+     },
+     {
+      "month": "2025-05-01",
+      "total_paise": "107407000"
+     },
+     {
+      "month": "2025-04-01",
+      "total_paise": "106172500"
+     },
+     {
+      "month": "2025-03-01",
+      "total_paise": "104938000"
+     },
+     {
+      "month": "2025-02-01",
+      "total_paise": "103703500"
+     },
+     {
+      "month": "2025-01-01",
+      "total_paise": "102469000"
+     }
+    ]
+   },
+   "gap": {
+    "rows": [
+     {
+      "id": "26b84aa1-1bba-4a8f-9ddf-6e9890610fe9",
+      "user_id": "00000000-0000-4000-8000-00000000a001",
+      "analysed_at": "2026-12-07T14:49:04.972Z",
+      "annual_income_paise": "120000000",
+      "age": null,
+      "dependents_count": 2,
+      "outstanding_loans_paise": "0",
+      "monthly_expenses_paise": null,
+      "total_life_cover_paise": "500000000",
+      "total_health_cover_paise": "50000000",
+      "total_term_cover_paise": "0",
+      "has_term_plan": false,
+      "has_health_cover": true,
+      "has_critical_illness": false,
+      "recommended_life_paise": "1000000000",
+      "recommended_health_paise": "100000000",
+      "recommended_term_paise": "750000000",
+      "life_gap_paise": "500000000",
+      "health_gap_paise": "50000000",
+      "term_gap_paise": "750000000",
+      "gap_severity": "high",
+      "gap_score": 72,
+      "affiliate_shown": false,
+      "affiliate_clicked": false,
+      "affiliate_partner": null,
+      "affiliate_click_at": null,
+      "created_at": "2026-11-01T00:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "nbfc:rich": {
+   "scorecard": {
+    "rows": [
+     {
+      "id": "00000000-0000-4000-8000-00000000c001",
+      "user_id": "00000000-0000-4000-8000-00000000a001",
+      "loan_product": "lap",
+      "requested_amount_paise": "100000000",
+      "requested_tenure_months": 120,
+      "purpose": null,
+      "composite_score": 677,
+      "decision": "APPROVE",
+      "decision_reasons": [
+       "Strong assets",
+       "Stable income"
+      ],
+      "conditions": [
+       "Hypothecation"
+      ],
+      "max_eligible_paise": "80000000",
+      "recommended_tenure_months": null,
+      "recommended_rate_min_pct": "9.25",
+      "recommended_rate_max_pct": "11.50",
+      "score_asset_strength": 90,
+      "score_income_stability": 82,
+      "score_liability_burden": 50,
+      "score_liquidity": 15,
+      "score_land_collateral": 80,
+      "score_behavioral": 80,
+      "score_nominee_compliance": 62,
+      "score_fraud_risk": 15,
+      "weight_asset_strength": "0.220",
+      "weight_income_stability": "0.220",
+      "weight_liability_burden": "0.180",
+      "weight_liquidity": "0.120",
+      "weight_land_collateral": "0.120",
+      "weight_behavioral": "0.080",
+      "weight_nominee_compliance": "0.040",
+      "weight_fraud_risk": "0.040",
+      "total_assets_paise": "900000000",
+      "total_liabilities_paise": null,
+      "net_worth_paise": "800000000",
+      "monthly_income_paise": "9500000",
+      "monthly_obligations_paise": "2150000",
+      "liquid_assets_paise": "90000000",
+      "land_value_paise": "250000000",
+      "clear_title_land_paise": "200000000",
+      "ai_summary": "Good profile",
+      "ai_strengths": [
+       "a",
+       "b"
+      ],
+      "ai_weaknesses": [
+       "c"
+      ],
+      "ai_risk_flags": [],
+      "ai_lender_notes": "Lender note",
+      "shared_with_lenders": [],
+      "lender_decisions": {},
+      "is_expired": false,
+      "expires_at": "2027-01-01T00:00:00.000Z",
+      "score_model_version": "v2.1",
+      "generated_at": "2026-12-01T09:00:00.000Z",
+      "created_at": "2026-12-07T14:49:04.997Z"
+     }
+    ]
+   }
+  },
+  "insurance:rich": {
+   "policies": {
+    "rows": [
+     {
+      "policy_type": "LIFE",
+      "insurer_name": "LIC",
+      "sum_assured_paise": "500000000",
+      "policy_status": "ACTIVE",
+      "policy_end_date": "2040-06-15",
+      "has_nominee": true
+     },
+     {
+      "policy_type": "HEALTH",
+      "insurer_name": "Star Health",
+      "sum_assured_paise": "50000000",
+      "policy_status": "ACTIVE",
+      "policy_end_date": "2027-01-31",
+      "has_nominee": false
+     },
+     {
+      "policy_type": "PROPERTY",
+      "insurer_name": null,
+      "sum_assured_paise": "1200000000",
+      "policy_status": null,
+      "policy_end_date": null,
+      "has_nominee": false
+     },
+     {
+      "policy_type": "ULIP",
+      "insurer_name": "HDFC Life",
+      "sum_assured_paise": "800000",
+      "policy_status": "LAPSED",
+      "policy_end_date": "2031-03-01",
+      "has_nominee": true
+     }
+    ]
+   },
+   "gap": {
+    "rows": [
+     {
+      "id": "26b84aa1-1bba-4a8f-9ddf-6e9890610fe9",
+      "user_id": "00000000-0000-4000-8000-00000000a001",
+      "analysed_at": "2026-12-07T14:49:04.972Z",
+      "annual_income_paise": "120000000",
+      "age": null,
+      "dependents_count": 2,
+      "outstanding_loans_paise": "0",
+      "monthly_expenses_paise": null,
+      "total_life_cover_paise": "500000000",
+      "total_health_cover_paise": "50000000",
+      "total_term_cover_paise": "0",
+      "has_term_plan": false,
+      "has_health_cover": true,
+      "has_critical_illness": false,
+      "recommended_life_paise": "1000000000",
+      "recommended_health_paise": "100000000",
+      "recommended_term_paise": "750000000",
+      "life_gap_paise": "500000000",
+      "health_gap_paise": "50000000",
+      "term_gap_paise": "750000000",
+      "gap_severity": "high",
+      "gap_score": 72,
+      "affiliate_shown": false,
+      "affiliate_clicked": false,
+      "affiliate_partner": null,
+      "affiliate_click_at": null,
+      "created_at": "2026-11-01T00:00:00.000Z"
+     }
+    ]
+   },
+   "assets:insurance": {
+    "rows": [
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "current_value_paise": "4500000",
+      "institution_name": "State Bank"
+     },
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "current_value_paise": "1250000",
+      "institution_name": "HDFC Bank"
+     },
+     {
+      "asset_class": "FIXED_DEPOSIT",
+      "current_value_paise": "80000000",
+      "institution_name": "ICICI Bank"
+     },
+     {
+      "asset_class": "MUTUAL_FUND",
+      "current_value_paise": "35000000",
+      "institution_name": "Axis AMC"
+     },
+     {
+      "asset_class": "EQUITY",
+      "current_value_paise": "12000000",
+      "institution_name": "Zerodha"
+     },
+     {
+      "asset_class": "NPS",
+      "current_value_paise": "9000000",
+      "institution_name": "NPS Trust"
+     },
+     {
+      "asset_class": "EPF",
+      "current_value_paise": "64000000",
+      "institution_name": "EPFO"
+     },
+     {
+      "asset_class": "PPF",
+      "current_value_paise": "21000000",
+      "institution_name": "Post Office"
+     },
+     {
+      "asset_class": "GOLD",
+      "current_value_paise": "6000000",
+      "institution_name": "Sovereign Gold"
+     },
+     {
+      "asset_class": "BOND",
+      "current_value_paise": "2500000",
+      "institution_name": "RBI Bonds"
+     },
+     {
+      "asset_class": "INSURANCE_LIFE",
+      "current_value_paise": "500000000",
+      "institution_name": "LIC"
+     },
+     {
+      "asset_class": "INSURANCE_HEALTH",
+      "current_value_paise": "50000000",
+      "institution_name": "Star Health"
+     },
+     {
+      "asset_class": "INSURANCE_OTHER",
+      "current_value_paise": "10000000",
+      "institution_name": "Misc Ins"
+     },
+     {
+      "asset_class": "UNCLAIMED",
+      "current_value_paise": "1000000",
+      "institution_name": "IEPF"
+     },
+     {
+      "asset_class": "LAND",
+      "current_value_paise": "250000000",
+      "institution_name": "Pune, Maharashtra"
+     },
+     {
+      "asset_class": "PROPERTY",
+      "current_value_paise": "180000000",
+      "institution_name": "Mysuru, Karnataka"
+     },
+     {
+      "asset_class": "LAND",
+      "current_value_paise": "70000000",
+      "institution_name": "Nashik, Maharashtra"
+     },
+     {
+      "asset_class": "AGRICULTURAL_LAND_MANUAL",
+      "current_value_paise": null,
+      "institution_name": "Ancestral"
+     },
+     {
+      "asset_class": "OTHER",
+      "current_value_paise": "3300000",
+      "institution_name": "Misc"
+     }
+    ]
+   }
+  },
+  "hrPayroll:rich": {
+   "assets:payroll": {
+    "rows": [
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "current_value_paise": "4500000"
+     },
+     {
+      "asset_class": "BANK_ACCOUNT",
+      "current_value_paise": "1250000"
+     },
+     {
+      "asset_class": "FIXED_DEPOSIT",
+      "current_value_paise": "80000000"
+     },
+     {
+      "asset_class": "MUTUAL_FUND",
+      "current_value_paise": "35000000"
+     },
+     {
+      "asset_class": "EQUITY",
+      "current_value_paise": "12000000"
+     },
+     {
+      "asset_class": "NPS",
+      "current_value_paise": "9000000"
+     },
+     {
+      "asset_class": "EPF",
+      "current_value_paise": "64000000"
+     },
+     {
+      "asset_class": "PPF",
+      "current_value_paise": "21000000"
+     },
+     {
+      "asset_class": "GOLD",
+      "current_value_paise": "6000000"
+     },
+     {
+      "asset_class": "BOND",
+      "current_value_paise": "2500000"
+     },
+     {
+      "asset_class": "INSURANCE_LIFE",
+      "current_value_paise": "500000000"
+     },
+     {
+      "asset_class": "INSURANCE_HEALTH",
+      "current_value_paise": "50000000"
+     },
+     {
+      "asset_class": "INSURANCE_OTHER",
+      "current_value_paise": "10000000"
+     },
+     {
+      "asset_class": "UNCLAIMED",
+      "current_value_paise": "1000000"
+     },
+     {
+      "asset_class": "LAND",
+      "current_value_paise": "250000000"
+     },
+     {
+      "asset_class": "PROPERTY",
+      "current_value_paise": "180000000"
+     },
+     {
+      "asset_class": "LAND",
+      "current_value_paise": "70000000"
+     },
+     {
+      "asset_class": "AGRICULTURAL_LAND_MANUAL",
+      "current_value_paise": null
+     },
+     {
+      "asset_class": "OTHER",
+      "current_value_paise": "3300000"
+     }
+    ]
+   },
+   "salary": {
+    "rows": [
+     {
+      "months": "7",
+      "avg_salary": "9160875.000000000000",
+      "last_credit": "2026-12-04T14:49:04.975Z"
+     }
+    ]
+   }
+  },
+  "lawFirm:empty": {
+   "assets:estate": {
+    "rows": []
+   },
+   "identity": {
+    "rows": [
+     {
+      "has_aadhaar": false,
+      "has_pan": false
+     }
+    ]
+   }
+  },
+  "wealthManager:empty": {
+   "assets:portfolio": {
+    "rows": []
+   },
+   "networth": {
+    "rows": []
+   },
+   "gap": {
+    "rows": []
+   }
+  },
+  "insurance:empty": {
+   "assets:insurance": {
+    "rows": []
+   },
+   "gap": {
+    "rows": []
+   },
+   "policies": {
+    "rows": []
+   }
+  },
+  "hrPayroll:empty": {
+   "assets:payroll": {
+    "rows": []
+   },
+   "salary": {
+    "rows": [
+     {
+      "months": "0",
+      "avg_salary": null,
+      "last_credit": null
+     }
+    ]
+   }
+  }
+ },
+ "outputs": {
+  "lawFirm:rich": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a001",
+   "generatedAt": "<time>",
+   "dataAsOf": "2026-12-01T10:00:00.000Z",
+   "consentVerified": true,
+   "estateValue": {
+    "totalNetWorth": "₹1Cr–₹5Cr",
+    "movableAssets": "₹10L–₹50L",
+    "immovableAssets": "₹50L–₹1Cr",
+    "listedSecurities": "₹1L–₹5L",
+    "retirementAssets": "₹5L–₹10L",
+    "insuranceCover": "₹50L–₹1Cr",
+    "unclaimedAssets": "Under ₹1L",
+    "lastUpdated": "<time>"
+   },
+   "bankAccounts": [
+    {
+     "institutionName": "ICICI Bank",
+     "accountType": "FIXED_DEPOSIT",
+     "hasNominee": true,
+     "approximateValue": "₹5L–₹10L",
+     "status": "active",
+     "isDormant": false
+    },
+    {
+     "institutionName": "State Bank",
+     "accountType": "SAVINGS",
+     "hasNominee": true,
+     "approximateValue": "Under ₹1L",
+     "status": "active",
+     "isDormant": false
+    },
+    {
+     "institutionName": "HDFC Bank",
+     "accountType": "BANK_ACCOUNT",
+     "hasNominee": false,
+     "approximateValue": "Under ₹1L",
+     "status": "dormant",
+     "isDormant": true
+    }
+   ],
+   "investments": [
+    {
+     "type": "EPF",
+     "institutionName": "EPFO",
+     "assetName": null,
+     "hasNominee": true,
+     "approximateValue": "₹5L–₹10L",
+     "maturityDate": null
+    },
+    {
+     "type": "MUTUAL_FUND",
+     "institutionName": "Axis AMC",
+     "assetName": "Axis Bluechip",
+     "hasNominee": true,
+     "approximateValue": "₹1L–₹5L",
+     "maturityDate": null
+    },
+    {
+     "type": "PPF",
+     "institutionName": "Post Office",
+     "assetName": null,
+     "hasNominee": true,
+     "approximateValue": "₹1L–₹5L",
+     "maturityDate": "2035-04-01T00:00:00.000Z"
+    },
+    {
+     "type": "EQUITY",
+     "institutionName": "Zerodha",
+     "assetName": null,
+     "hasNominee": false,
+     "approximateValue": "₹1L–₹5L",
+     "maturityDate": null
+    },
+    {
+     "type": "NPS",
+     "institutionName": "NPS Trust",
+     "assetName": null,
+     "hasNominee": false,
+     "approximateValue": "Under ₹1L",
+     "maturityDate": null
+    },
+    {
+     "type": "GOLD",
+     "institutionName": "Sovereign Gold",
+     "assetName": null,
+     "hasNominee": false,
+     "approximateValue": "Under ₹1L",
+     "maturityDate": null
+    },
+    {
+     "type": "BOND",
+     "institutionName": "RBI Bonds",
+     "assetName": null,
+     "hasNominee": true,
+     "approximateValue": "Under ₹1L",
+     "maturityDate": null
+    }
+   ],
+   "landAndProperty": [
+    {
+     "assetName": "Survey 12/3",
+     "location": "Pune, Maharashtra",
+     "landType": "agricultural",
+     "ownershipType": "sole",
+     "titleStatus": "clear",
+     "registrationDate": "2012-05-20T00:00:00.000Z",
+     "approximateValue": "₹10L–₹50L",
+     "documentAvailable": true
+    },
+    {
+     "assetName": "Land parcel",
+     "location": "Mysuru, Karnataka",
+     "landType": null,
+     "ownershipType": "joint",
+     "titleStatus": "dispute",
+     "registrationDate": "2018-01-09T00:00:00.000Z",
+     "approximateValue": "₹10L–₹50L",
+     "documentAvailable": false
+    },
+    {
+     "assetName": "Land parcel",
+     "location": "Nashik, Maharashtra",
+     "landType": null,
+     "ownershipType": "unknown",
+     "titleStatus": "unknown",
+     "registrationDate": null,
+     "approximateValue": "₹5L–₹10L",
+     "documentAvailable": false
+    }
+   ],
+   "insurancePolicies": [
+    {
+     "type": "LIFE",
+     "insurerName": "LIC",
+     "sumAssured": "₹50L–₹1Cr",
+     "hasNominee": true,
+     "expiryDate": "2040-06-15T00:00:00.000Z",
+     "status": "active"
+    },
+    {
+     "type": "HEALTH",
+     "insurerName": "Star Health",
+     "sumAssured": "₹5L–₹10L",
+     "hasNominee": false,
+     "expiryDate": null,
+     "status": "active"
+    },
+    {
+     "type": "OTHER",
+     "insurerName": "Misc Ins",
+     "sumAssured": "₹1L–₹5L",
+     "hasNominee": true,
+     "expiryDate": null,
+     "status": "active"
+    }
+   ],
+   "nomineeCompliance": {
+    "totalAccounts": 7,
+    "withNominee": 4,
+    "withoutNominee": 3,
+    "compliancePercent": 57,
+    "accountsMissingNominee": [
+     "Zerodha (EQUITY)",
+     "NPS Trust (NPS)",
+     "HDFC Bank (BANK_ACCOUNT)"
+    ]
+   },
+   "riskFlags": [
+    {
+     "severity": "high",
+     "flag": "DISPUTED_LAND_TITLE",
+     "detail": "1 land parcel(s) have disputed titles"
+    },
+    {
+     "severity": "medium",
+     "flag": "DORMANT_ACCOUNTS",
+     "detail": "1 dormant account(s)"
+    },
+    {
+     "severity": "medium",
+     "flag": "DATA_ANOMALIES",
+     "detail": "1 account(s) flagged for unusual activity"
+    },
+    {
+     "severity": "low",
+     "flag": "UNCLAIMED_ASSETS",
+     "detail": "Unclaimed assets of approx Under ₹1L found"
+    }
+   ],
+   "availableDocuments": [
+    {
+     "type": "AADHAAR",
+     "description": "Aadhaar (verified)",
+     "available": true
+    },
+    {
+     "type": "PAN",
+     "description": "PAN (verified)",
+     "available": true
+    },
+    {
+     "type": "LAND_REC",
+     "description": "Land record / 7-12",
+     "available": true
+    },
+    {
+     "type": "INSURANCE",
+     "description": "Insurance policy document",
+     "available": true
+    }
+   ],
+   "disclaimer": "This report is generated from user-consented financial data via India Stack (Account Aggregator, DigiLocker, Land Registries). Values are approximate. Verify all details independently."
+  },
+  "wealthManager:rich": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a001",
+   "generatedAt": "<time>",
+   "netWorth": {
+    "totalPaise": 1299550000,
+    "liquidPaise": 85750000,
+    "investedPaise": 149500000,
+    "illiquidPaise": 1060000000,
+    "lastSnapshotDate": "<time>"
+   },
+   "assetAllocation": [
+    {
+     "assetClass": "AGRICULTURAL_LAND_MANUAL",
+     "label": "Agricultural Land Manual",
+     "valuePaise": 0,
+     "allocationPct": 0,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "INSURANCE_LIFE",
+     "label": "Insurance Life",
+     "valuePaise": 500000000,
+     "allocationPct": 38.5,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "LAND",
+     "label": "Land",
+     "valuePaise": 320000000,
+     "allocationPct": 24.6,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "PROPERTY",
+     "label": "Property",
+     "valuePaise": 180000000,
+     "allocationPct": 13.9,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "FIXED_DEPOSIT",
+     "label": "Fixed Deposit",
+     "valuePaise": 80000000,
+     "allocationPct": 6.2,
+     "riskLevel": "very_low",
+     "liquidityScore": 80
+    },
+    {
+     "assetClass": "EPF",
+     "label": "Epf",
+     "valuePaise": 64000000,
+     "allocationPct": 4.9,
+     "riskLevel": "low",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "INSURANCE_HEALTH",
+     "label": "Insurance Health",
+     "valuePaise": 50000000,
+     "allocationPct": 3.8,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "MUTUAL_FUND",
+     "label": "Mutual Fund",
+     "valuePaise": 35000000,
+     "allocationPct": 2.7,
+     "riskLevel": "high",
+     "liquidityScore": 62
+    },
+    {
+     "assetClass": "PPF",
+     "label": "Ppf",
+     "valuePaise": 21000000,
+     "allocationPct": 1.6,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "EQUITY",
+     "label": "Equity",
+     "valuePaise": 12000000,
+     "allocationPct": 0.9,
+     "riskLevel": "very_high",
+     "liquidityScore": 70
+    },
+    {
+     "assetClass": "INSURANCE_OTHER",
+     "label": "Insurance Other",
+     "valuePaise": 10000000,
+     "allocationPct": 0.8,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "NPS",
+     "label": "Nps",
+     "valuePaise": 9000000,
+     "allocationPct": 0.7,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "GOLD",
+     "label": "Gold",
+     "valuePaise": 6000000,
+     "allocationPct": 0.5,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "BANK_ACCOUNT",
+     "label": "Bank Account",
+     "valuePaise": 5750000,
+     "allocationPct": 0.4,
+     "riskLevel": "low",
+     "liquidityScore": 73
+    },
+    {
+     "assetClass": "OTHER",
+     "label": "Other",
+     "valuePaise": 3300000,
+     "allocationPct": 0.3,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "BOND",
+     "label": "Bond",
+     "valuePaise": 2500000,
+     "allocationPct": 0.2,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    },
+    {
+     "assetClass": "UNCLAIMED",
+     "label": "Unclaimed",
+     "valuePaise": 1000000,
+     "allocationPct": 0.1,
+     "riskLevel": "medium",
+     "liquidityScore": 50
+    }
+   ],
+   "holdings": [
+    {
+     "id": "00000000-0000-4000-8000-0000000b0018",
+     "assetClass": "AGRICULTURAL_LAND_MANUAL",
+     "label": "Ancestral",
+     "institutionName": "Ancestral",
+     "assetName": null,
+     "currentValuePaise": 0,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0011",
+     "assetClass": "INSURANCE_LIFE",
+     "label": "LIC",
+     "institutionName": "LIC",
+     "assetName": null,
+     "currentValuePaise": 500000000,
+     "unit": null,
+     "maturityDate": "2040-06-15T00:00:00.000Z",
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0015",
+     "assetClass": "LAND",
+     "label": "Survey 12/3",
+     "institutionName": "Pune, Maharashtra",
+     "assetName": "Survey 12/3",
+     "currentValuePaise": 250000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0016",
+     "assetClass": "PROPERTY",
+     "label": "Mysuru, Karnataka",
+     "institutionName": "Mysuru, Karnataka",
+     "assetName": null,
+     "currentValuePaise": 180000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0003",
+     "assetClass": "FIXED_DEPOSIT",
+     "label": "FD ladder",
+     "institutionName": "ICICI Bank",
+     "assetName": null,
+     "currentValuePaise": 80000000,
+     "unit": null,
+     "maturityDate": "2028-03-31T00:00:00.000Z",
+     "riskLevel": "very_low",
+     "liquidityScore": 80,
+     "aiSummary": "FD ladder",
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0017",
+     "assetClass": "LAND",
+     "label": "Nashik, Maharashtra",
+     "institutionName": "Nashik, Maharashtra",
+     "assetName": null,
+     "currentValuePaise": 70000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0007",
+     "assetClass": "EPF",
+     "label": "EPFO",
+     "institutionName": "EPFO",
+     "assetName": null,
+     "currentValuePaise": 64000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "low",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0012",
+     "assetClass": "INSURANCE_HEALTH",
+     "label": "Star Health",
+     "institutionName": "Star Health",
+     "assetName": null,
+     "currentValuePaise": 50000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0004",
+     "assetClass": "MUTUAL_FUND",
+     "label": "Axis Bluechip",
+     "institutionName": "Axis AMC",
+     "assetName": "Axis Bluechip",
+     "currentValuePaise": 35000000,
+     "investedValuePaise": 30000000,
+     "gainLossPaise": 5000000,
+     "gainLossPct": 16.67,
+     "quantity": 1234.5678,
+     "unit": "units",
+     "maturityDate": null,
+     "riskLevel": "high",
+     "liquidityScore": 62,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0008",
+     "assetClass": "PPF",
+     "label": "Post Office",
+     "institutionName": "Post Office",
+     "assetName": null,
+     "currentValuePaise": 21000000,
+     "unit": null,
+     "maturityDate": "2035-04-01T00:00:00.000Z",
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0005",
+     "assetClass": "EQUITY",
+     "label": "Zerodha",
+     "institutionName": "Zerodha",
+     "assetName": null,
+     "currentValuePaise": 12000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "very_high",
+     "liquidityScore": 70,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0013",
+     "assetClass": "INSURANCE_OTHER",
+     "label": "Misc Ins",
+     "institutionName": "Misc Ins",
+     "assetName": null,
+     "currentValuePaise": 10000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0006",
+     "assetClass": "NPS",
+     "label": "NPS Trust",
+     "institutionName": "NPS Trust",
+     "assetName": null,
+     "currentValuePaise": 9000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0009",
+     "assetClass": "GOLD",
+     "label": "Sovereign Gold",
+     "institutionName": "Sovereign Gold",
+     "assetName": null,
+     "currentValuePaise": 6000000,
+     "quantity": 12.5,
+     "unit": "g",
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0001",
+     "assetClass": "BANK_ACCOUNT",
+     "label": "SBI Savings",
+     "institutionName": "State Bank",
+     "assetName": "SBI Savings",
+     "currentValuePaise": 4500000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "low",
+     "liquidityScore": 95,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0020",
+     "assetClass": "OTHER",
+     "label": "Misc",
+     "institutionName": "Misc",
+     "assetName": null,
+     "currentValuePaise": 3300000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0010",
+     "assetClass": "BOND",
+     "label": "RBI Bonds",
+     "institutionName": "RBI Bonds",
+     "assetName": null,
+     "currentValuePaise": 2500000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": true
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0002",
+     "assetClass": "BANK_ACCOUNT",
+     "label": "HDFC Bank",
+     "institutionName": "HDFC Bank",
+     "assetName": null,
+     "currentValuePaise": 1250000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    },
+    {
+     "id": "00000000-0000-4000-8000-0000000b0014",
+     "assetClass": "UNCLAIMED",
+     "label": "IEPF",
+     "institutionName": "IEPF",
+     "assetName": null,
+     "currentValuePaise": 1000000,
+     "unit": null,
+     "maturityDate": null,
+     "riskLevel": "medium",
+     "liquidityScore": 50,
+     "aiSummary": null,
+     "hasNominee": false
+    }
+   ],
+   "portfolioHealth": {
+    "diversificationScore": 95,
+    "riskScore": 47,
+    "liquidityScore": 53,
+    "nomineeCompletionPct": 47,
+    "anomalyCount": 1,
+    "suggestions": [
+     "Liquid reserves are below 10% of portfolio — consider rebalancing",
+     "Over 40% of accounts lack nominees — update immediately"
+    ]
+   },
+   "insuranceSummary": {
+    "totalLifeCoverPaise": 500000000,
+    "totalHealthCoverPaise": 50000000,
+    "hasTermPlan": false,
+    "hasHealthCover": true,
+    "gapSeverity": "high"
+   },
+   "realEstate": {
+    "totalValuePaise": 500000000,
+    "clearTitlePaise": 250000000,
+    "parcelCount": 3,
+    "states": [
+     "Maharashtra",
+     "Karnataka"
+    ]
+   },
+   "netWorthHistory": [
+    {
+     "month": "2026-12-01T00:00:00.000Z",
+     "totalPaise": 130862500
+    },
+    {
+     "month": "2026-11-01T00:00:00.000Z",
+     "totalPaise": 129628000
+    },
+    {
+     "month": "2026-10-01T00:00:00.000Z",
+     "totalPaise": 128393500
+    },
+    {
+     "month": "2026-09-01T00:00:00.000Z",
+     "totalPaise": 127159000
+    },
+    {
+     "month": "2026-08-01T00:00:00.000Z",
+     "totalPaise": 125924500
+    },
+    {
+     "month": "2026-07-01T00:00:00.000Z",
+     "totalPaise": 124690000
+    },
+    {
+     "month": "2026-06-01T00:00:00.000Z",
+     "totalPaise": 123455500
+    },
+    {
+     "month": "2026-05-01T00:00:00.000Z",
+     "totalPaise": 122221000
+    },
+    {
+     "month": "2026-04-01T00:00:00.000Z",
+     "totalPaise": 120986500
+    },
+    {
+     "month": "2026-03-01T00:00:00.000Z",
+     "totalPaise": 119752000
+    },
+    {
+     "month": "2026-02-01T00:00:00.000Z",
+     "totalPaise": 118517500
+    },
+    {
+     "month": "2026-01-01T00:00:00.000Z",
+     "totalPaise": 117283000
+    },
+    {
+     "month": "2025-12-01T00:00:00.000Z",
+     "totalPaise": 116048500
+    },
+    {
+     "month": "2025-11-01T00:00:00.000Z",
+     "totalPaise": 114814000
+    },
+    {
+     "month": "2025-10-01T00:00:00.000Z",
+     "totalPaise": 113579500
+    },
+    {
+     "month": "2025-09-01T00:00:00.000Z",
+     "totalPaise": 112345000
+    },
+    {
+     "month": "2025-08-01T00:00:00.000Z",
+     "totalPaise": 111110500
+    },
+    {
+     "month": "2025-07-01T00:00:00.000Z",
+     "totalPaise": 109876000
+    },
+    {
+     "month": "2025-06-01T00:00:00.000Z",
+     "totalPaise": 108641500
+    },
+    {
+     "month": "2025-05-01T00:00:00.000Z",
+     "totalPaise": 107407000
+    },
+    {
+     "month": "2025-04-01T00:00:00.000Z",
+     "totalPaise": 106172500
+    },
+    {
+     "month": "2025-03-01T00:00:00.000Z",
+     "totalPaise": 104938000
+    },
+    {
+     "month": "2025-02-01T00:00:00.000Z",
+     "totalPaise": 103703500
+    },
+    {
+     "month": "2025-01-01T00:00:00.000Z",
+     "totalPaise": 102469000
+    }
+   ]
+  },
+  "nbfc:rich": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a001",
+   "generatedAt": "<time>",
+   "expiresAt": "2027-01-01T00:00:00.000Z",
+   "modelVersion": "v2.1",
+   "creditProfile": {
+    "assetMapScore": 677,
+    "decision": "APPROVE",
+    "decisionReasons": [
+     "Strong assets",
+     "Stable income"
+    ],
+    "conditions": [
+     "Hypothecation"
+    ],
+    "maxEligiblePaise": "80000000",
+    "recommendedRateMin": "9.25",
+    "recommendedRateMax": "11.50",
+    "confidenceLevel": "medium",
+    "aiLenderNotes": "Lender note"
+   },
+   "income": {
+    "estimatedMonthlyPaise": "9500000",
+    "monthsOfHistory": 0,
+    "consistencyScore": 82,
+    "incomeType": "salaried",
+    "foirWithNewLoan": 0.23,
+    "availableEMIPaise": 3075000
+   },
+   "assets": {
+    "totalNetWorthPaise": "800000000",
+    "liquidAssetsPaise": "90000000",
+    "investmentAssetsPaise": 560000000,
+    "clearTitleLandPaise": "200000000",
+    "assetToLoanRatio": 9
+   },
+   "liabilities": {
+    "existingLoansCount": 0,
+    "monthlyEMIBurdenPaise": "2150000",
+    "bouncedPayments12m": 0,
+    "creditCardCount": 0
+   },
+   "dimensionScores": {
+    "asset_strength": {
+     "score": 90,
+     "weight": "0.220",
+     "band": "excellent"
+    },
+    "income_stability": {
+     "score": 82,
+     "weight": "0.220",
+     "band": "excellent"
+    },
+    "liability_burden": {
+     "score": 50,
+     "weight": "0.180",
+     "band": "fair"
+    },
+    "liquidity": {
+     "score": 15,
+     "weight": "0.120",
+     "band": "critical"
+    },
+    "land_collateral": {
+     "score": 80,
+     "weight": "0.120",
+     "band": "excellent"
+    },
+    "behavioral": {
+     "score": 80,
+     "weight": "0.080",
+     "band": "excellent"
+    },
+    "nominee_compliance": {
+     "score": 62,
+     "weight": "0.040",
+     "band": "good"
+    },
+    "fraud_risk": {
+     "score": 15,
+     "weight": "0.040",
+     "band": "critical"
+    }
+   },
+   "aiExplanation": {
+    "summary": "Good profile",
+    "strengths": [
+     "a",
+     "b"
+    ],
+    "weaknesses": [
+     "c"
+    ],
+    "riskFlags": []
+   },
+   "disclaimer": "AssetMap provides asset-backed financial intelligence supplementary to credit bureau data. This is not a credit bureau report. All lending decisions are solely the lender's responsibility. AssetMap assumes no liability for loan outcomes."
+  },
+  "insurance:rich": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a001",
+   "generatedAt": "<time>",
+   "coverageProfile": {
+    "hasLifeInsurance": true,
+    "hasTermPlan": false,
+    "hasHealthInsurance": true,
+    "hasCriticalIllness": false,
+    "hasPropertyInsurance": true,
+    "hasVehicleInsurance": false,
+    "totalLifeCoverPaise": 500000000,
+    "totalHealthCoverPaise": 50000000,
+    "existingPoliciesCount": 4
+   },
+   "gapAnalysis": {
+    "gapScore": 72,
+    "gapSeverity": "high",
+    "recommendedLifePaise": 1000000000,
+    "recommendedHealthPaise": 100000000,
+    "lifeGapPaise": 500000000,
+    "healthGapPaise": 50000000,
+    "termGapPaise": 750000000
+   },
+   "underwritingProfile": {
+    "dependentsCount": 2,
+    "estimatedAnnualIncomePaise": 120000000,
+    "netWorthPaise": 1299550000,
+    "hasPropertyAssets": true,
+    "hasOutstandingLoans": false,
+    "monthlyObligationsPaise": 0
+   },
+   "existingPolicies": [
+    {
+     "policyType": "LIFE",
+     "insurerName": "LIC",
+     "sumAssuredRange": "₹50L–₹1Cr",
+     "status": "ACTIVE",
+     "expiryDate": "2040-06-15T00:00:00.000Z",
+     "hasNominee": true
+    },
+    {
+     "policyType": "HEALTH",
+     "insurerName": "Star Health",
+     "sumAssuredRange": "₹5L–₹10L",
+     "status": "ACTIVE",
+     "expiryDate": "2027-01-31T00:00:00.000Z",
+     "hasNominee": false
+    },
+    {
+     "policyType": "PROPERTY",
+     "insurerName": "Unknown",
+     "sumAssuredRange": "Above ₹1Cr",
+     "status": "unknown",
+     "expiryDate": null,
+     "hasNominee": false
+    },
+    {
+     "policyType": "ULIP",
+     "insurerName": "HDFC Life",
+     "sumAssuredRange": "Under ₹5L",
+     "status": "LAPSED",
+     "expiryDate": "2031-03-01T00:00:00.000Z",
+     "hasNominee": true
+    }
+   ],
+   "recommendations": [
+    {
+     "productType": "TERM_INSURANCE",
+     "reason": "No term plan detected — income replacement gap",
+     "priorityLevel": "critical",
+     "coverageNeededPaise": "750000000"
+    },
+    {
+     "productType": "CRITICAL_ILLNESS",
+     "reason": "No critical illness cover for age group",
+     "priorityLevel": "high",
+     "coverageNeededPaise": 500000000
+    }
+   ],
+   "disclaimer": "This analysis is based on user-consented data from linked financial accounts. Coverage values are indicative. Verify policy documents independently. AssetMap is not an insurance broker or advisor."
+  },
+  "hrPayroll:rich": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a001",
+   "generatedAt": "<time>",
+   "employmentProfile": {
+    "salaryCreditsDetected": true,
+    "averageMonthlySalaryPaise": 9160875,
+    "salaryConsistencyScore": 65,
+    "monthsOfSalaryHistory": 7,
+    "estimatedEmployerType": "corporate",
+    "lastSalaryCreditDate": "2026-12-04T14:49:04.975Z",
+    "salaryRangeLabel": "₹75K–₹1.5L/month"
+   },
+   "employerBenefits": {
+    "hasPF": true,
+    "hasNPS": true,
+    "hasGratuity": false,
+    "pfBalance": "₹5L–₹20L",
+    "npsBalance": "Under ₹5L"
+   },
+   "financialHealth": {
+    "netWorthRange": "₹20L–₹1Cr",
+    "hasOutstandingLoans": false,
+    "monthlyObligations": "Not determined",
+    "savingsRatePct": 0
+   },
+   "disclaimer": "This verification is based on user-consented Account Aggregator data. Salary values are estimated from transaction patterns — not a formal payslip verification. Use for indicative purposes only."
+  },
+  "lawFirm:empty": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a002",
+   "generatedAt": "<time>",
+   "dataAsOf": "<time>",
+   "consentVerified": true,
+   "estateValue": {
+    "totalNetWorth": "Unknown",
+    "movableAssets": "Unknown",
+    "immovableAssets": "Unknown",
+    "listedSecurities": "Unknown",
+    "retirementAssets": "Unknown",
+    "insuranceCover": "Unknown",
+    "unclaimedAssets": "Unknown",
+    "lastUpdated": "<time>"
+   },
+   "bankAccounts": [],
+   "investments": [],
+   "landAndProperty": [],
+   "insurancePolicies": [],
+   "nomineeCompliance": {
+    "totalAccounts": 0,
+    "withNominee": 0,
+    "withoutNominee": 0,
+    "compliancePercent": 0,
+    "accountsMissingNominee": []
+   },
+   "riskFlags": [],
+   "availableDocuments": [
+    {
+     "type": "AADHAAR",
+     "description": "Aadhaar (verified)",
+     "available": false
+    },
+    {
+     "type": "PAN",
+     "description": "PAN (verified)",
+     "available": false
+    },
+    {
+     "type": "LAND_REC",
+     "description": "Land record / 7-12",
+     "available": false
+    },
+    {
+     "type": "INSURANCE",
+     "description": "Insurance policy document",
+     "available": false
+    }
+   ],
+   "disclaimer": "This report is generated from user-consented financial data via India Stack (Account Aggregator, DigiLocker, Land Registries). Values are approximate. Verify all details independently."
+  },
+  "wealthManager:empty": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a002",
+   "generatedAt": "<time>",
+   "netWorth": {
+    "totalPaise": 0,
+    "liquidPaise": 0,
+    "investedPaise": 0,
+    "illiquidPaise": 0,
+    "lastSnapshotDate": "<time>"
+   },
+   "assetAllocation": [],
+   "holdings": [],
+   "portfolioHealth": {
+    "diversificationScore": 10,
+    "riskScore": 0,
+    "liquidityScore": 0,
+    "nomineeCompletionPct": 0,
+    "anomalyCount": 0,
+    "suggestions": [
+     "No equity exposure — consider SIP investments for long-term growth",
+     "No life insurance detected — critical gap for dependents"
+    ]
+   },
+   "insuranceSummary": {
+    "totalLifeCoverPaise": 0,
+    "totalHealthCoverPaise": 0,
+    "hasTermPlan": false,
+    "hasHealthCover": false,
+    "gapSeverity": "unknown"
+   },
+   "realEstate": {
+    "totalValuePaise": 0,
+    "clearTitlePaise": 0,
+    "parcelCount": 0,
+    "states": []
+   },
+   "netWorthHistory": []
+  },
+  "insurance:empty": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a002",
+   "generatedAt": "<time>",
+   "coverageProfile": {
+    "hasLifeInsurance": false,
+    "hasTermPlan": false,
+    "hasHealthInsurance": false,
+    "hasCriticalIllness": false,
+    "hasPropertyInsurance": false,
+    "hasVehicleInsurance": false,
+    "totalLifeCoverPaise": 0,
+    "totalHealthCoverPaise": 0,
+    "existingPoliciesCount": 0
+   },
+   "gapAnalysis": {
+    "gapScore": 0,
+    "gapSeverity": "unknown",
+    "recommendedLifePaise": 0,
+    "recommendedHealthPaise": 0,
+    "lifeGapPaise": 0,
+    "healthGapPaise": 0,
+    "termGapPaise": 0
+   },
+   "underwritingProfile": {
+    "dependentsCount": 0,
+    "estimatedAnnualIncomePaise": 0,
+    "netWorthPaise": 0,
+    "hasPropertyAssets": false,
+    "hasOutstandingLoans": false,
+    "monthlyObligationsPaise": 0
+   },
+   "existingPolicies": [],
+   "recommendations": [
+    {
+     "productType": "TERM_INSURANCE",
+     "reason": "No term plan detected — income replacement gap",
+     "priorityLevel": "critical",
+     "coverageNeededPaise": 0
+    },
+    {
+     "productType": "HEALTH_INSURANCE",
+     "reason": "No health cover — hospitalisation risk",
+     "priorityLevel": "critical",
+     "coverageNeededPaise": 0
+    },
+    {
+     "productType": "CRITICAL_ILLNESS",
+     "reason": "No critical illness cover for age group",
+     "priorityLevel": "high",
+     "coverageNeededPaise": 500000000
+    }
+   ],
+   "disclaimer": "This analysis is based on user-consented data from linked financial accounts. Coverage values are indicative. Verify policy documents independently. AssetMap is not an insurance broker or advisor."
+  },
+  "hrPayroll:empty": {
+   "requestId": "req-1",
+   "userId": "00000000-0000-4000-8000-00000000a002",
+   "generatedAt": "<time>",
+   "employmentProfile": {
+    "salaryCreditsDetected": false,
+    "averageMonthlySalaryPaise": 0,
+    "salaryConsistencyScore": 20,
+    "monthsOfSalaryHistory": 0,
+    "estimatedEmployerType": "sme",
+    "salaryRangeLabel": "Under ₹30K/month"
+   },
+   "employerBenefits": {
+    "hasPF": false,
+    "hasNPS": false,
+    "hasGratuity": false
+   },
+   "financialHealth": {
+    "netWorthRange": "Under ₹5L",
+    "hasOutstandingLoans": false,
+    "monthlyObligations": "Not determined",
+    "savingsRatePct": 0
+   },
+   "disclaimer": "This verification is based on user-consented Account Aggregator data. Salary values are estimated from transaction patterns — not a formal payslip verification. Use for indicative purposes only."
+  }
+ }
+}

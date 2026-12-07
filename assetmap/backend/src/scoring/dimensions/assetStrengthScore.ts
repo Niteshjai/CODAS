@@ -1,7 +1,7 @@
-import { Pool } from 'pg'
+import type { ScoringInputs } from '../scoringInputs'
 import {
   COUNTED_ASSET_CLASSES, LIQUID_CLASSES, INVESTMENT_CLASSES, PROPERTY_CLASSES, OTHER_ASSET_CLASSES,
-} from '../assetClasses'
+} from '../../shared/assetClasses'
 
 export interface DimensionResult {
   score:    number   // 0–100
@@ -10,30 +10,18 @@ export interface DimensionResult {
   data:     Record<string, any>
 }
 
-export async function assetStrengthScore(
-  pool: Pool,
-  userId: string,
+export function assetStrengthScore(
+  inputs: ScoringInputs,
   requestedAmountPaise: number
-): Promise<DimensionResult> {
+): DimensionResult {
 
   // Insurance cover, unrecovered unclaimed money and unverified ancestral claims are not
-  // pledgeable assets (see scoring/assetClasses.ts). Rows the AI flagged are left out.
-  const result = await pool.query(`
-    SELECT
-      asset_class,
-      COALESCE(SUM(current_value_paise), 0) AS total_value,
-      COUNT(*)                              AS count
-    FROM canonical_assets
-    WHERE user_id = $1
-    AND is_active = true
-    AND ai_anomaly_flag IS NOT TRUE
-    AND asset_class = ANY($2)
-    GROUP BY asset_class
-  `, [userId, COUNTED_ASSET_CLASSES])
-
+  // pledgeable assets (see shared/assetClasses.ts). Rows the AI flagged are left out.
+  const counted = new Set<string>(COUNTED_ASSET_CLASSES)
   const byClass: Record<string, number> = {}
-  for (const row of result.rows) {
-    byClass[row.asset_class] = Number(row.total_value) || 0
+  for (const a of inputs.assets) {
+    if (!a.is_active || a.ai_anomaly_flag === true || !counted.has(a.asset_class)) continue
+    byClass[a.asset_class] = (byClass[a.asset_class] ?? 0) + (Number(a.current_value_paise) || 0)
   }
   const sumOf = (classes: readonly string[]) =>
     classes.reduce((s, c) => s + (byClass[c] ?? 0), 0)

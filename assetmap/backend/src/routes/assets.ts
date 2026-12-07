@@ -5,7 +5,6 @@ import { FinancialAccountModel } from '../models/financialAccount';
 import { TransactionModel } from '../models/transaction';
 import { InvestmentHoldingModel } from '../models/investmentHolding';
 import { InsurancePolicyModel } from '../models/insurancePolicy';
-import { UserModel } from '../models/user';
 import { getLandRecordsByUser } from '../db/queries/landRecords';
 import { pool } from '../db/connection';
 import { ConsentModel } from '../models/consent';
@@ -13,7 +12,7 @@ import { fetchFinancialData } from '../services/accountAggregator';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { auditLogger } from '../services/auditLogger';
 import { logger } from '../utils/logger';
-import { planEnforcer } from '../plans/planEnforcer';
+import { checkLimit, isEntitlementsUnavailable, requireFeature, sendEntitlementsUnavailable } from '../platform/entitlements'
 import { userRateLimit } from '../middleware/userRateLimit';
 import { manualAssetService } from '../manual/manualAssetService';
 import { getAssetDetail } from '../services/assetDetail';
@@ -21,10 +20,14 @@ import { getAssetDetail } from '../services/assetDetail';
 const MAX_PAGE_SIZE = 100;
 
 // Account-scoped routes take accountId from the URL, so ownership must be checked explicitly
+// Account ids the SPA uses are asset_snapshots_aa ids (what /summary and /financial return);
+// financial_accounts is a legacy table that nothing writes any more, kept as a fallback.
 async function ownsAccount(accountId: string, userId: string): Promise<boolean> {
   if (process.env.MOCK_MODE === 'true') return true;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(accountId)) return false;
   const res = await pool.query(
-    'SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2',
+    `SELECT 1 WHERE EXISTS (SELECT 1 FROM asset_snapshots_aa WHERE id = $1 AND user_id = $2)
+              OR EXISTS (SELECT 1 FROM financial_accounts WHERE id = $1 AND user_id = $2)`,
     [accountId, userId]
   );
   return (res.rowCount ?? 0) > 0;
@@ -37,7 +40,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // Aggregated net worth + category breakdown
   // ─────────────────────────────────────────────
   fastify.get('/summary', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const userId = request.user!.id;
@@ -59,7 +62,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
       const totalWithLand = summary.totalNetWorth + landValue + manualValue;
 
       // Handle Net Worth History — respect plan limit for months
-      const nwLimitCheck = await planEnforcer.checkLimit(pool, userId, 'networth_tracker', 'limit_networth_months');
+      const nwLimitCheck = await checkLimit(userId, 'networth_tracker', 'limit_networth_months', { as: 'accounts' });
       const monthsLimit = nwLimitCheck.limit; // null = unlimited
 
       let historyQuery = 'SELECT net_worth, recorded_at FROM net_worth_history WHERE user_id = $1';
@@ -107,6 +110,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
         incrementPercentage: parseFloat(incrementPercentage.toFixed(1))
       }));
     } catch (error) {
+      if (isEntitlementsUnavailable(error)) return sendEntitlementsUnavailable(reply);
       logger.error('Asset summary failed', { error: (error as Error).message });
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Failed to fetch asset summary'));
     }
@@ -117,7 +121,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // All AA-fetched financial data
   // ─────────────────────────────────────────────
   fastify.get('/financial', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const assets = await AssetSnapshotModel.findByUserId(request.user!.id);
@@ -132,7 +136,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // One linked account: details, nominee status, value history, transactions
   // ─────────────────────────────────────────────
   fastify.get('/financial/:id/detail', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     const { id } = request.params as { id: string };
     if (!/^[0-9a-f-]{36}$/i.test(id)) {
@@ -155,34 +159,46 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   fastify.post('/refresh', {
     // Each refresh opens a Setu data session (and queues an agent run): cap it per user too,
     // since the IP limit below can be spread across addresses.
-    preHandler: [verifyAccessToken, userRateLimit('aa_refresh', 6, 3600), planEnforcer.requireFeature('asset_dashboard', pool)],
+    preHandler: [verifyAccessToken, userRateLimit('aa_refresh', 6, 3600), requireFeature('asset_dashboard', { as: 'accounts' })],
     config: { rateLimit: { max: 10, timeWindow: '1 hour' } }
   }, async (request, reply) => {
     try {
       const userId = request.user!.id;
-      const user = await UserModel.findById(userId);
-
-
-
-      // Find the most recent active consent
+      // Every active consent holds its own set of accounts (each fetch replaces only that
+      // consent's snapshots), so refreshing just the newest one left the others stale forever.
       const consents = await ConsentModel.getActiveConsents(userId);
       if (consents.length === 0) {
         return reply.status(403).send(errorResponse(ERROR_CODES.NO_ACTIVE_CONSENT, 'No active consent. Please grant consent first.'));
       }
 
-      const activeConsent = consents[0];
       const ipAddress = request.ip || '';
       const userAgent = request.headers['user-agent'] || '';
 
-      const freshData = await fetchFinancialData(activeConsent.consentId, userId, ipAddress, userAgent, 'aa_refresh');
-
-      await auditLogger.log(userId, 'DATA_REFRESHED', 'asset_snapshots', activeConsent.consentId, ipAddress, userAgent);
+      let refreshed = 0;
+      const failed: string[] = [];
+      for (const consent of consents) {
+        try {
+          const fresh = await fetchFinancialData(consent.consentId, userId, ipAddress, userAgent, 'aa_refresh');
+          refreshed += fresh.length;
+          await auditLogger.log(userId, 'DATA_REFRESHED', 'asset_snapshots', consent.consentId, ipAddress, userAgent);
+        } catch (err) {
+          failed.push(consent.consentId);
+          logger.warn('Consent refresh failed', { userId, consentId: consent.consentId, error: (err as Error).message });
+        }
+      }
+      if (failed.length === consents.length) {
+        return reply.status(502).send(errorResponse(ERROR_CODES.DATA_FETCH_FAILED, 'Your bank did not respond. Please try again in a few minutes.'));
+      }
 
       // Return fresh summary
       const summary = await AssetSnapshotModel.getSummary(userId);
 
       return reply.send(successResponse({
-        message: `Refreshed ${freshData.length} asset records`,
+        message: failed.length
+          ? `Refreshed ${refreshed} asset records; ${failed.length} of ${consents.length} consents could not be refreshed`
+          : `Refreshed ${refreshed} asset records`,
+        refreshedConsents: consents.length - failed.length,
+        failedConsents: failed.length,
         summary,
       }));
     } catch (error) {
@@ -196,7 +212,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // All financial accounts (detailed view)
   // ─────────────────────────────────────────────
   fastify.get('/accounts', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const accounts = await FinancialAccountModel.findByUserId(request.user!.id);
@@ -212,7 +228,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // Paginated transaction history for an account
   // ─────────────────────────────────────────────
   fastify.get('/:accountId/transactions', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const { accountId } = request.params as { accountId: string };
@@ -253,7 +269,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // Investment holdings (stocks & mutual funds)
   // ─────────────────────────────────────────────
   fastify.get('/:accountId/holdings', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const { accountId } = request.params as { accountId: string };
@@ -273,7 +289,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // Insurance policy details
   // ─────────────────────────────────────────────
   fastify.get('/:accountId/policy', {
-    preHandler: [verifyAccessToken, planEnforcer.requireFeature('asset_dashboard', pool)]
+    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const { accountId } = request.params as { accountId: string };

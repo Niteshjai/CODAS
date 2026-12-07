@@ -1,0 +1,184 @@
+# Split topology for local development: the backend as separate containers, one IMAGE per
+# service (see assetmap/docs/service-architecture.md, "One bundle per service"). Layer it on the main file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.split.yml up -d --build
+#
+# Needs Docker Compose 2.24+ (the !reset / !override tags below).
+#
+# Each service is built from backend/Dockerfile.services with its SERVICE build argument: the image
+# contains only that service's esbuild bundle (dist/services/<service>.js) plus the shared kit, never
+# another service's code. The API container and the service's job-group containers run the SAME
+# image, told apart by the SERVICE environment variable (unset = the API; jobs:<group> = a job group),
+# so each job group is still its own container and can crash or be restarted alone. The existing
+# `backend` service becomes the edge router on port 3000 (the address the frontend already uses).
+# Ports and pool sizes match backend/src/runtime/serviceMap.ts. Code is baked into the images:
+# rebuild with `up -d --build <service>` after a change (use `npm run dev:split` for live reload).
+
+x-backend: &backend
+  restart: unless-stopped
+  env_file:
+    - ./backend/.env
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - assetmap-internal
+
+x-backend-env: &backend-env
+  NODE_ENV: development
+  DATABASE_URL: postgresql://assetmap:assetmap_dev_password@postgres:5432/assetmap
+  REDIS_URL: redis://redis:6379
+  REDIS_HOST: redis
+  REDIS_PORT: '6379'
+  FRONTEND_URL: http://localhost:5173
+  # API services sit behind the edge: one more proxy hop than the edge itself
+  TRUST_PROXY_HOPS: '1'
+  # Signs service-to-service tokens; every container must share it (local dev default, override in .env)
+  INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-only-internal-service-secret-change-me-0123456789}
+  # Peers for /internal/* calls between API services
+  SERVICE_URL_IDENTITY: http://backend-identity:3101
+  SERVICE_URL_ACCOUNTS: http://backend-accounts:3102
+  SERVICE_URL_SPEND: http://backend-spend:3103
+  SERVICE_URL_LEGACY: http://backend-legacy:3104
+  SERVICE_URL_FAMILY: http://backend-family:3105
+  SERVICE_URL_COMMERCE: http://backend-commerce:3106
+
+services:
+  # The public entry point: routes /api/* to the owning service. Image: Dockerfile.services, SERVICE=edge
+  backend:
+    image: assetmap-svc-edge
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: edge }
+    volumes: !reset []
+    command: !reset null
+    environment:
+      SERVICE: edge
+      PORT: '3000'
+      TRUST_PROXY_HOPS: '0'
+      SERVICE_URL_IDENTITY: http://backend-identity:3101
+      SERVICE_URL_ACCOUNTS: http://backend-accounts:3102
+      SERVICE_URL_SPEND: http://backend-spend:3103
+      SERVICE_URL_LEGACY: http://backend-legacy:3104
+      SERVICE_URL_FAMILY: http://backend-family:3105
+      SERVICE_URL_COMMERCE: http://backend-commerce:3106
+
+  # ── identity: API + job group(s) (one image: assetmap-svc-identity) ──
+  backend-identity:
+    <<: *backend
+    image: assetmap-svc-identity
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: identity }
+    container_name: assetmap-backend-identity
+    environment: { <<: *backend-env, SERVICE: 'api:identity', PORT: '3101', PG_POOL_MAX: '6' }
+  jobs-identity-sweepers:
+    <<: *backend
+    image: assetmap-svc-identity
+    pull_policy: never   # built by backend-identity
+    container_name: assetmap-jobs-identity-sweepers
+    depends_on: { backend-identity: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:identity-sweepers', PORT: '3201', PG_POOL_MAX: '2' }
+
+  # ── accounts: API + job group(s) (one image: assetmap-svc-accounts) ──
+  backend-accounts:
+    <<: *backend
+    image: assetmap-svc-accounts
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: accounts }
+    container_name: assetmap-backend-accounts
+    environment: { <<: *backend-env, SERVICE: 'api:accounts', PORT: '3102', PG_POOL_MAX: '8' }
+  jobs-land-sync:
+    <<: *backend
+    image: assetmap-svc-accounts
+    pull_policy: never   # built by backend-accounts
+    container_name: assetmap-jobs-land-sync
+    depends_on: { backend-accounts: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:land-sync', PORT: '3202', PG_POOL_MAX: '3' }
+  jobs-accounts-jobs:
+    <<: *backend
+    image: assetmap-svc-accounts
+    pull_policy: never   # built by backend-accounts
+    container_name: assetmap-jobs-accounts-jobs
+    depends_on: { backend-accounts: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:accounts-jobs', PORT: '3203', PG_POOL_MAX: '3' }
+
+  # ── spend: API + job group(s) (one image: assetmap-svc-spend) ──
+  backend-spend:
+    <<: *backend
+    image: assetmap-svc-spend
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: spend }
+    container_name: assetmap-backend-spend
+    environment: { <<: *backend-env, SERVICE: 'api:spend', PORT: '3103', PG_POOL_MAX: '6' }
+  jobs-spend-jobs:
+    <<: *backend
+    image: assetmap-svc-spend
+    pull_policy: never   # built by backend-spend
+    container_name: assetmap-jobs-spend-jobs
+    depends_on: { backend-spend: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:spend-jobs', PORT: '3204', PG_POOL_MAX: '3' }
+
+  # ── legacy: API + job group(s) (one image: assetmap-svc-legacy) ──
+  backend-legacy:
+    <<: *backend
+    image: assetmap-svc-legacy
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: legacy }
+    container_name: assetmap-backend-legacy
+    environment: { <<: *backend-env, SERVICE: 'api:legacy', PORT: '3104', PG_POOL_MAX: '6' }
+  jobs-legacy-jobs:
+    <<: *backend
+    image: assetmap-svc-legacy
+    pull_policy: never   # built by backend-legacy
+    container_name: assetmap-jobs-legacy-jobs
+    depends_on: { backend-legacy: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:legacy-jobs', PORT: '3205', PG_POOL_MAX: '3' }
+
+  # ── family: API + job group(s) (one image: assetmap-svc-family) ──
+  backend-family:
+    <<: *backend
+    image: assetmap-svc-family
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: family }
+    container_name: assetmap-backend-family
+    environment: { <<: *backend-env, SERVICE: 'api:family', PORT: '3105', PG_POOL_MAX: '4' }
+  jobs-family-jobs:
+    <<: *backend
+    image: assetmap-svc-family
+    pull_policy: never   # built by backend-family
+    container_name: assetmap-jobs-family-jobs
+    depends_on: { backend-family: { condition: service_started }, postgres: { condition: service_healthy }, redis: { condition: service_healthy } }
+    environment: { <<: *backend-env, SERVICE: 'jobs:family-jobs', PORT: '3206', PG_POOL_MAX: '3' }
+
+  # ── commerce: API + no background jobs (one image: assetmap-svc-commerce) ──
+  backend-commerce:
+    <<: *backend
+    image: assetmap-svc-commerce
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.services
+      target: runner
+      args: { SERVICE: commerce }
+    container_name: assetmap-backend-commerce
+    environment: { <<: *backend-env, SERVICE: 'api:commerce', PORT: '3106', PG_POOL_MAX: '4' }
+
+# Job groups run one replica each (cron ticks are also locked in Redis).

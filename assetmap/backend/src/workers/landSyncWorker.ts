@@ -3,12 +3,13 @@ import { Pool } from 'pg'
 import { landRegistryService } from '../services/landRegistry'
 import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { cronExclusive } from '../runtime/jobLock'
 
 // Runs every night at 2AM IST (cron, not setInterval: an interval restarts its 24h
 // countdown on every deploy, so the job could never fire on a frequently restarted server)
 // Re-fetches records whose sync_frequency_days has passed
 export function startLandSyncWorker(pool: Pool) {
-  cron.schedule('0 2 * * *', async () => {
+  cron.schedule('0 2 * * *', cronExclusive('land-sync', async () => {
     logger.info('[LandSync] Starting nightly sync job')
 
     // Find all records due for sync
@@ -48,6 +49,16 @@ export function startLandSyncWorker(pool: Pool) {
           },
           'scheduled'
         )
+        // Records the registry no longer returned for this owner (or stored under an older
+        // source) were not touched by the upsert, so they would stay due and trigger a paid
+        // lookup every night. Push them to the next cycle and flag them as stale.
+        await pool.query(`
+          UPDATE land_records
+             SET next_sync_at = NOW() + make_interval(days => COALESCE(sync_frequency_days, 30)),
+                 is_stale     = true
+           WHERE user_id = $1 AND state_code = $2 AND is_active = true
+             AND source != 'manual' AND next_sync_at <= NOW()
+        `, [row.user_id, row.state_code])
         synced++
         // Rate limit Surepass calls — max 1 per second
         await new Promise(r => setTimeout(r, 1000))
@@ -57,7 +68,7 @@ export function startLandSyncWorker(pool: Pool) {
     }
 
     logger.info(`[LandSync] Completed. Synced ${synced} owners.`)
-  }, { timezone: 'Asia/Kolkata' })
+  }), { timezone: 'Asia/Kolkata' })
 
   logger.info('[LandSync] Worker registered — runs nightly at 2AM IST')
 }

@@ -1,4 +1,4 @@
-import { Pool }   from 'pg'
+import type { PartnerDataSource } from '../../internal/backendClient.js'
 import { z }      from 'zod'
 
 export const WealthManagerResponseSchema = z.object({
@@ -84,44 +84,16 @@ export const WealthManagerResponseSchema = z.object({
 export type WealthManagerResponse = z.infer<typeof WealthManagerResponseSchema>
 
 export async function transformForWealthManager(
-  pool:      Pool,
+  data:      PartnerDataSource,
   userId:    string,
   requestId: string
 ): Promise<WealthManagerResponse> {
 
-  const [assetsResult, historyResult, gapResult] = await Promise.all([
-    pool.query(`
-      SELECT
-        id, asset_class, institution_name, asset_name,
-        asset_subtype, current_value_paise,
-        invested_value_paise, gain_loss_paise,
-        gain_loss_pct, quantity, unit,
-        maturity_date, has_nominee,
-        ai_risk_level, ai_liquidity_score,
-        ai_summary, ai_anomaly_flag,
-        title_status, ownership_type,
-        document_available
-      FROM canonical_assets
-      WHERE user_id = $1 AND is_active = true
-      ORDER BY current_value_paise DESC
-    `, [userId]),
-
-    pool.query(`
-      SELECT month, total_paise
-      FROM networth_monthly
-      WHERE user_id = $1
-      ORDER BY month DESC LIMIT 24
-    `, [userId]),
-
-    pool.query(`
-      SELECT *
-      FROM insurance_gap_analysis
-      WHERE user_id = $1
-      ORDER BY created_at DESC LIMIT 1
-    `, [userId])
+  const [rows, history, gap] = await Promise.all([
+    data.assets(userId, 'portfolio'),
+    data.networthHistory(userId),
+    data.insuranceGap(userId),
   ])
-
-  const rows = assetsResult.rows
   const totalPaise = rows.reduce(
     (s, r) => s + parseInt(r.current_value_paise ?? '0', 10), 0
   )
@@ -204,7 +176,6 @@ export async function transformForWealthManager(
   if (rows.filter(r => !r.has_nominee).length > rows.length * 0.4)
     suggestions.push('Over 40% of accounts lack nominees — update immediately')
 
-  const gap = gapResult.rows[0]
   const landRows = byClasses(['LAND','PROPERTY'])
 
   return {
@@ -280,7 +251,7 @@ export async function transformForWealthManager(
       )].filter(Boolean),
     },
 
-    netWorthHistory: historyResult.rows.map(r => ({
+    netWorthHistory: history.map(r => ({
       month:      r.month,
       totalPaise: parseInt(r.total_paise ?? '0', 10),
     })),

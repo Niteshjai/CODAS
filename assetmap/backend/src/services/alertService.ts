@@ -2,6 +2,8 @@ import axios from 'axios'
 import { Pool } from 'pg'
 import { redis } from '../db/connection'
 import { logger } from '../utils/logger'
+import { getUserContact } from '../platform/identityClient'
+import { sendEmail as deliverEmail } from '../utils/mailer'
 
 import twilio from 'twilio'
 
@@ -87,61 +89,7 @@ export const alertService = {
   },
 
   async sendEmail(options: { to: string; subject: string; html: string }): Promise<boolean> {
-    try {
-      // 1. If Resend API key is available
-      if (process.env.RESEND_API_KEY) {
-        const { Resend } = await import('resend');
-        const resend = new Resend(process.env.RESEND_API_KEY);
-        const fromEmail = process.env.FROM_EMAIL || 'onboarding@resend.dev';
-        const result = await resend.emails.send({
-          from: fromEmail,
-          to: options.to,
-          subject: options.subject,
-          html: options.html,
-        });
-        if (result.error) {
-          logger.error('[AlertService] Resend API error', { error: result.error.message });
-          return false;
-        }
-        logger.info(`[AlertService] Email sent via Resend. ID: ${result.data?.id}`);
-        return true;
-      }
-
-      // 2. If SMTP / Nodemailer is configured
-      if (process.env.SMTP_USER && process.env.SMTP_PASS) {
-        const nodemailer = await import('nodemailer');
-        const transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST || 'smtp.gmail.com',
-          port: Number(process.env.SMTP_PORT) || 465,
-          secure: process.env.SMTP_SECURE !== 'false',
-          auth: {
-            user: process.env.SMTP_USER,
-            pass: process.env.SMTP_PASS,
-          },
-        });
-
-        await transporter.sendMail({
-          from: process.env.SMTP_FROM || `"Codas" <${process.env.SMTP_USER}>`,
-          to: options.to,
-          subject: options.subject,
-          html: options.html,
-        });
-        logger.info('[AlertService] Email sent via SMTP');
-        return true;
-      }
-
-      // 3. Fallback for development/testing when no email provider keys are set in .env
-      // In production, report failure instead of pretending an email (e.g. a 2FA OTP) went out
-      if (process.env.NODE_ENV === 'production') {
-        logger.error('[AlertService] No email provider configured; email not sent');
-        return false;
-      }
-      logger.warn(`[AlertService] No email provider configured; skipped "${options.subject}". Set RESEND_API_KEY or SMTP_USER/SMTP_PASS.`);
-      return true;
-    } catch (err) {
-      logger.error('[AlertService] Email delivery failed', { error: (err as Error).message });
-      return false;
-    }
+    return deliverEmail(options)
   },
 
   async sendPushNotification(
@@ -165,13 +113,13 @@ export const alertService = {
       }
 
       // Respect the user's "Push notifications" setting for every push we send
-      const tokenResult = await pool.query(`
-        SELECT u.fcm_token, ap.push_enabled
-          FROM users u LEFT JOIN alert_preferences ap ON ap.user_id = u.id
-         WHERE u.id = $1
-      `, [userId])
-      const token = tokenResult.rows[0]?.fcm_token
-      if (!token || tokenResult.rows[0]?.push_enabled === false) return false
+      // The device token belongs to identity; the push preference is ours
+      const [contact, prefs] = await Promise.all([
+        getUserContact(userId, { as: 'accounts' }),
+        pool.query('SELECT push_enabled FROM alert_preferences WHERE user_id = $1', [userId]),
+      ])
+      const token = contact?.fcmToken
+      if (!token || prefs.rows[0]?.push_enabled === false) return false
 
       await admin.messaging().send({
         token,

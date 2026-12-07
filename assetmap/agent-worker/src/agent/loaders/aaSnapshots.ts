@@ -20,6 +20,7 @@ import { toNumber } from '../../utils/sanitize'
 
 interface SnapshotRow {
   id:                    string
+  consent_id:            string
   fi_type:               string
   institution_name:      string | null
   account_ref_encrypted: string | null
@@ -35,7 +36,7 @@ export interface AALoadResult {
   skipped?: boolean
   error?:   string
   accounts: any[]
-  metadata: { snapshots: number; activeConsents: number; undecryptable: number }
+  metadata: { snapshots: number; activeConsents: number; undecryptable: number; superseded: number }
 }
 
 /** Same unwrapping as the backend's aaTransactions.accountObject. */
@@ -102,6 +103,18 @@ function toAccount(row: SnapshotRow): any {
   }
 }
 
+const normKey = (s: unknown) => String(s ?? '').toLowerCase().replace(/[\s\-_/]+/g, '')
+
+/**
+ * Identity of one account across consents: the same parts the dedup hash uses
+ * (type, institution, masked ref). In-memory only, never stored or logged.
+ */
+function accountKey(account: any): string | undefined {
+  const ref = account.maskedAccNumber ?? account.linkRefNumber
+  if (!ref) return undefined
+  return [normKey(account.fiType), normKey(account.fipName ?? account.fipId), normKey(ref)].join('|')
+}
+
 export async function loadAASnapshots(db: Queryable, userId: string): Promise<AALoadResult> {
   const consents = await db.query<{ active: string; total: string }>(`
     SELECT COUNT(*) FILTER (WHERE status = 'ACTIVE') AS active, COUNT(*) AS total
@@ -111,16 +124,28 @@ export async function loadAASnapshots(db: Queryable, userId: string): Promise<AA
   const totalConsents  = Number(consents.rows[0]?.total ?? 0)
 
   if (totalConsents === 0) {
-    return {
-      success: false, skipped: true, error: 'No AA consent for this user',
-      accounts: [], metadata: { snapshots: 0, activeConsents: 0, undecryptable: 0 },
+    // No consent rows at all. If AA assets from an earlier consent are still active
+    // (the consent rows were removed), the user's AA data is the empty set: a
+    // successful empty load, so the inject step deactivates them. Otherwise skip.
+    const orphans = await db.query(`
+      SELECT 1 FROM canonical_assets
+       WHERE user_id = $1 AND primary_source = 'setu_aa' AND is_active IS NOT FALSE
+       LIMIT 1
+    `, [userId])
+    if (orphans.rows.length === 0) {
+      return {
+        success: false, skipped: true, error: 'No AA consent for this user',
+        accounts: [], metadata: { snapshots: 0, activeConsents: 0, undecryptable: 0, superseded: 0 },
+      }
     }
+    return { success: true, accounts: [], metadata: { snapshots: 0, activeConsents: 0, undecryptable: 0, superseded: 0 } }
   }
 
-  // Revoked / expired consents contribute nothing: the user's current AA data is the
-  // empty set, so their old accounts get deactivated by the inject step.
+  // Revoked / expired consents contribute nothing: when every consent is revoked or
+  // expired the query returns no rows and this is a SUCCESSFUL empty load, so the
+  // user's old AA accounts get deactivated by the inject step.
   const res = await db.query<SnapshotRow>(`
-    SELECT s.id, s.fi_type::text AS fi_type, s.institution_name,
+    SELECT s.id, s.consent_id, s.fi_type::text AS fi_type, s.institution_name,
            s.account_ref_encrypted, s.balance_encrypted, s.raw_json_encrypted,
            s.currency, s.fetched_at,
            (SELECT MAX(t.date) FROM transactions t
@@ -131,18 +156,34 @@ export async function loadAASnapshots(db: Queryable, userId: string): Promise<AA
     ORDER BY s.fetched_at DESC, s.id
   `, [userId])
 
+  // The backend replaces snapshots per consent, so an account linked under several
+  // ACTIVE consents appears once per consent, and an older consent that is no longer
+  // refreshed keeps a stale balance. Rows are newest first: the first consent seen
+  // for an account wins, and that account's rows from other consents are dropped.
+  // (Rows of the same consent are all kept — they are distinct accounts.)
+  const winningConsent = new Map<string, string>()
   const accounts: any[] = []
   let undecryptable = 0
+  let superseded    = 0
   for (const row of res.rows) {
+    let account: any
     try {
-      accounts.push(toAccount(row))
+      account = toAccount(row)
     } catch {
       // One bad row must not fail the run; never log the ciphertext or payload
       undecryptable++
+      continue
     }
+    const key = accountKey(account)
+    if (key) {
+      const winner = winningConsent.get(key)
+      if (winner === undefined) winningConsent.set(key, row.consent_id)
+      else if (winner !== row.consent_id) { superseded++; continue }
+    }
+    accounts.push(account)
   }
 
-  const metadata = { snapshots: res.rows.length, activeConsents, undecryptable }
+  const metadata = { snapshots: res.rows.length, activeConsents, undecryptable, superseded }
   if (undecryptable > 0) {
     // Report the source as failed so its unseen assets are not deactivated
     return {
