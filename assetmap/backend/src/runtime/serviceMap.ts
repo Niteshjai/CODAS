@@ -58,6 +58,7 @@ export const API_SERVICES: readonly ApiService[] = [
 export const JOBS = [
   'land-sync', 'asset-change', 'net-worth-snapshot', 'unclaimed-sync', 'status-sweeper',
   'nominee-verification', 'classifier', 'family-snapshot', 'ancestral-search', 'two-factor-sweeper', 'spend-alerts',
+  'erasure-reconciler',
 ] as const
 export type JobName = typeof JOBS[number]
 
@@ -71,7 +72,7 @@ export interface JobGroup {
 }
 
 export const JOB_GROUPS: readonly JobGroup[] = [
-  { name: 'housekeeping', port: 3201, pgPoolMax: 2, jobs: ['status-sweeper', 'two-factor-sweeper', 'family-snapshot'], description: 'Status sweeps, expired 2FA cleanup, month-end family snapshots' },
+  { name: 'housekeeping', port: 3201, pgPoolMax: 2, jobs: ['status-sweeper', 'two-factor-sweeper', 'family-snapshot', 'erasure-reconciler'], description: 'Status sweeps, expired 2FA cleanup, month-end family snapshots, stalled account-deletion retries' },
   { name: 'land-sync', port: 3202, pgPoolMax: 3, jobs: ['land-sync'], description: 'Nightly land-registry sync (paid external lookups)' },
   { name: 'alerts', port: 3203, pgPoolMax: 3, jobs: ['asset-change', 'spend-alerts', 'nominee-verification'], description: 'Jobs that send SMS, email and push alerts' },
   { name: 'net-worth', port: 3204, pgPoolMax: 3, jobs: ['net-worth-snapshot'], description: 'Daily net-worth snapshots' },

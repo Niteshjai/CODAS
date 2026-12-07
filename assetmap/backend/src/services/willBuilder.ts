@@ -3,6 +3,7 @@ import { encryptPII as encrypt, decryptPII as decrypt } from '../utils/encryptio
 import { auditLogger } from './auditLogger'
 import { planEnforcer } from '../plans/planEnforcer'
 import axios from 'axios'
+import { getUserContact, getUserIdentifiers } from '../platform/identityClient'
 
 // India Succession Act 1925 requirements:
 // - Must be in writing
@@ -82,8 +83,8 @@ export const willBuilder = {
     validateDetails(data)
 
     // Testator identity comes from the verified account, never from the form
-    const [userRow, planId] = await Promise.all([
-      pool.query('SELECT aadhaar_hash FROM users WHERE id = $1', [userId]),
+    const [userIds, planId] = await Promise.all([
+      getUserIdentifiers(userId, { as: 'legacy' }),
       planEnforcer.getCurrentPlanId(pool, userId),
     ])
 
@@ -113,7 +114,7 @@ export const willBuilder = {
       encrypt(data.testatorDob),
       encrypt(data.testatorAddress.trim()),
       optionalEnc(data.testatorPan),
-      userRow.rows[0]?.aadhaar_hash ?? null,
+      userIds?.aadhaarHash ?? null,
       encrypt(data.executorName.trim()),
       data.executorRelation.trim(),
       encrypt(data.executorMobile),
@@ -453,13 +454,16 @@ export const willBuilder = {
     // DigiSign / Zoho Sign API integration
     // Returns redirect URL for user to sign
     const willRow = await pool.query(`
-      SELECT w.pdf_s3_key, w.testator_name_enc, u.email_encrypted
+      SELECT w.pdf_s3_key, w.testator_name_enc
       FROM wills w
-      JOIN users u ON u.id = w.user_id
       WHERE w.id = $1 AND w.user_id = $2
     `, [willId, userId])
     const will = willRow.rows[0]
     if (!will) throw new WillError('Will not found', 404)
+    // The account email belongs to identity; a will whose owner no longer exists is not found
+    const owner = await getUserContact(userId, { as: 'legacy' })
+    if (!owner) throw new WillError('Will not found', 404)
+    will.email_encrypted = owner.emailEnc
     if (!will.pdf_s3_key) throw new WillError('Generate your will PDF before signing.')
     if (!will.email_encrypted) throw new WillError('Add an email address to your account to sign the will.')
 

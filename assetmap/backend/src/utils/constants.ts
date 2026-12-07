@@ -65,6 +65,7 @@ export const AUDIT_ACTIONS = [
   'ESTATE_ASSETS_VIEWED',
   'AUDIT_LOG_VIEWED',
   'USER_DATA_DELETED',
+  'USER_DELETION_REQUESTED',
   'INSURANCE_GAP_ANALYSED',
   'AFFILIATE_CLICK',
   'LAND_DATA_FETCHED',
@@ -143,6 +144,8 @@ export const ERROR_CODES = {
   TOKEN_INVALID: 'AUTH_005',
   UNAUTHORIZED: 'AUTH_006',
   RATE_LIMITED: 'AUTH_007',
+  // The account (or the one these identity details belong to) is being deleted (erasure saga)
+  ACCOUNT_DELETION_PENDING: 'AUTH_008',
 
   // Consent
   CONSENT_NOT_FOUND: 'CONSENT_001',
@@ -169,6 +172,7 @@ export const ERROR_CODES = {
   NOT_FOUND: 'GENERAL_003',
   SERVICE_UNAVAILABLE: 'GENERAL_004',
   SERVICE_TOKEN_INVALID: 'GENERAL_005',
+  FORBIDDEN: 'GENERAL_006',
 } as const;
 
 // ─────────────────────────────────────────────

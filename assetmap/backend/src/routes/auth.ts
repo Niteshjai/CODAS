@@ -8,6 +8,7 @@ import { auditLogger } from '../services/auditLogger';
 import { logger } from '../utils/logger';
 import { issueTokenPair, rotateTokenPair, resendRotatedPair } from '../services/tokenService';
 import { sessionStore } from '../services/sessionStore';
+import { isAccountDeletionPending, isDeletionPending, isDeletionPendingForAadhaar, DELETION_PENDING_MESSAGE } from '../identity/userErasure';
 import { otpGuard } from '../services/otpGuard';
 import { verifyAccessToken } from '../middleware/auth';
 import { pool, kvStore } from '../db/connection';
@@ -15,6 +16,7 @@ import { UserModel } from '../models/user';
 import { createHash } from 'crypto';
 import twilio from 'twilio';
 import { otpStore } from '../services/otpStore';
+import { grantDevPlan } from '../platform/commerceClient';
 
 const twilioClient = process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN
   ? twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN)
@@ -81,12 +83,14 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
       // Force dev user to be premium so Pro features can be tested in both frontend and backend
       await pool.query("UPDATE users SET subscription_tier = 'premium' WHERE id = $1", [user.id]);
 
-      // Also grant the new 'pro' plan in user_subscriptions for backend feature gates
-      await pool.query("DELETE FROM user_subscriptions WHERE user_id = $1", [user.id]);
-      await pool.query(`
-        INSERT INTO user_subscriptions (user_id, plan_id, status, billing_cycle, current_period_end, price_paise)
-        VALUES ($1, 'pro', 'active', 'monthly', NOW() + INTERVAL '1 year', 29900)
-      `, [user.id]);
+      // Also grant the 'pro' plan for backend feature gates. The subscription belongs to commerce,
+      // reached through its internal API. Fail-open: dev login must not fail because commerce is
+      // down; the user then just has the free plan, and a warning says so.
+      try {
+        await grantDevPlan(user.id, 'pro', { as: 'identity' });
+      } catch (err) {
+        logger.warn('Dev login: could not grant the pro plan through commerce', { error: (err as Error).message });
+      }
 
       // Issue full verified token pair directly for Dev Mode (bypass 2FA)
       await issueTokenPair(fastify, user.id, 'consumer', reply, true);
@@ -160,7 +164,7 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
       // Check if user already exists
       const existingUser = await pool.query(
-        'SELECT id FROM users WHERE aadhaar_hash = $1',
+        'SELECT id, deletion_requested_at FROM users WHERE aadhaar_hash = $1',
         [aadhaarHash]
       );
 
@@ -168,6 +172,10 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
       let isNewUser = false;
 
       if (existingUser.rows.length > 0) {
+        // Refuse before the 2FA branch: a pending-deletion account must not get a 2FA challenge
+        if (existingUser.rows[0].deletion_requested_at) {
+          return reply.status(403).send(errorResponse(ERROR_CODES.ACCOUNT_DELETION_PENDING, DELETION_PENDING_MESSAGE));
+        }
         userId = existingUser.rows[0].id;
         await pool.query(
           'UPDATE users SET last_login_at = NOW() WHERE id = $1',
@@ -250,6 +258,9 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
         }
       }));
     } catch (error) {
+      if (isAccountDeletionPending(error)) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.ACCOUNT_DELETION_PENDING, DELETION_PENDING_MESSAGE));
+      }
       logger.error('Aadhaar verify failed', { error: (error as Error).message });
       const message = (error as Error).message;
 
@@ -395,6 +406,10 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
       if (existingUser) {
         // ── REGISTERED USER — Issue tokens and login ──
         const userId = existingUser.id;
+        // Refuse before the 2FA branch: a pending-deletion account must not get a 2FA challenge
+        if (await isDeletionPending(userId)) {
+          return reply.status(403).send(errorResponse(ERROR_CODES.ACCOUNT_DELETION_PENDING, DELETION_PENDING_MESSAGE));
+        }
         const userName = existingUser.name || 'User';
 
         const { twoFactorAuth } = await import('../auth/twoFactorAuth')
@@ -473,6 +488,9 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
         }));
       }
     } catch (error) {
+      if (isAccountDeletionPending(error)) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.ACCOUNT_DELETION_PENDING, DELETION_PENDING_MESSAGE));
+      }
       logger.error('Phone verify failed', { error: (error as Error).message });
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'));
     }
@@ -775,6 +793,12 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
         return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Aadhaar verification not completed yet.'));
       }
 
+      // The previous account with this Aadhaar is still being erased: its row (and unique Aadhaar
+      // hash) exists until the saga completes, so say so instead of failing on the unique index.
+      if (await isDeletionPendingForAadhaar(regData.kycData.aadhaarHash)) {
+        return reply.status(409).send(errorResponse(ERROR_CODES.ACCOUNT_DELETION_PENDING, DELETION_PENDING_MESSAGE));
+      }
+
       // Create the user in the database
       const user = await UserModel.registerWithAadhaar(regData.phone, regData.countryCode, {
         aadhaarHash: regData.kycData.aadhaarHash,
@@ -907,17 +931,16 @@ const authRoutes: FastifyPluginAsync = async (fastify, opts) => {
     try {
       const userId = request.user!.id;
 
-      await UserModel.deleteUserData(userId);
-
-      await sessionStore.revokeAllForUser(userId);
-
-      await auditLogger.log(userId, 'USER_DATA_DELETED', 'users', userId, request.ip, request.headers['user-agent']);
+      // Starts the deletion saga: the user is locked out and logged out now, every service erases
+      // its own data and identity deletes the user row last (identity/userErasure.ts). Audit
+      // entries are written there: USER_DELETION_REQUESTED now, USER_DATA_DELETED on completion.
+      await UserModel.deleteUserData(userId, { ip: request.ip, userAgent: request.headers['user-agent'] });
 
       reply
         .clearCookie('access_token')
         .clearCookie('refresh_token', { path: '/api/auth/refresh' });
 
-      return reply.send(successResponse({ message: 'All personal data has been deleted. Audit logs are retained as legally required.' }));
+      return reply.send(successResponse({ message: 'Your account is closed and all your personal data is being deleted. Audit logs are retained as legally required.' }));
     } catch (error) {
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Data deletion failed'));
     }

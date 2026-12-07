@@ -4,6 +4,7 @@ import { AssetSnapshotModel } from '../models/assetSnapshot';
 import { ConsentModel } from '../models/consent';
 import { getLandRecordsByUser } from '../db/queries/landRecords';
 import { decryptPII } from '../utils/encryption';
+import { getUserContact } from '../platform/identityClient';
 
 // ─────────────────────────────────────────────────────
 // Consolidated asset report — built from exactly the sources the dashboard's
@@ -56,7 +57,7 @@ export async function buildReportData(pool: Pool, userId: string): Promise<Repor
     AssetSnapshotModel.getSummary(userId),
     AssetSnapshotModel.findByUserId(userId),
     ConsentModel.getActiveConsents(userId),
-    pool.query('SELECT name_encrypted FROM users WHERE id = $1', [userId]),
+    getUserContact(userId, { as: 'accounts' }),
     pool.query(`
       SELECT asset_name, asset_category, current_value_paise
         FROM manual_assets
@@ -99,7 +100,7 @@ export async function buildReportData(pool: Pool, userId: string): Promise<Repor
   allocation.sort((a, b) => b.rupees - a.rupees);
 
   return {
-    name: safeDecrypt(userRow.rows[0]?.name_encrypted) || 'Account holder',
+    name: safeDecrypt(userRow?.nameEnc ?? null) || 'Account holder',
     generatedAt: new Date(),
     dataAsOf: summary.lastFetchedAt,
     totalRupees: summary.totalNetWorth + landRupees + otherRupees,

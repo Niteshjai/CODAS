@@ -1,7 +1,7 @@
 import crypto        from 'crypto'
 import bcrypt        from 'bcrypt'
 import { Pool }      from 'pg'
-import { alertService } from '../services/alertService'
+import { sendEmail } from '../utils/mailer'
 import { decryptPII } from '../utils/encryption'
 import { kvStore }   from '../db/connection'
 
@@ -56,7 +56,7 @@ export const otpService = {
     }
 
     // Send email via configured provider
-    await alertService.sendEmail({
+    await sendEmail({
       to:      email,
       subject: 'Your Codas verification code',
       html: `

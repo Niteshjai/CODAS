@@ -10,7 +10,7 @@ import { logger } from '../utils/logger';
 import { auditLogger } from './auditLogger';
 import { enqueueSpendAnalysis } from '../workers/queues';
 import { accountKeyOf, accountObject, flattenFiResponse, nomineeFlagOf, parseTransactions, pendingAccountCount, relinkAccountTransactions, saveAccountTransactions, withoutTransactions } from './aaTransactions';
-import { UserModel } from '../models/user';
+import { getUserContact } from '../platform/identityClient';
 import { CONSENT_DURATION_MONTHS } from '../models/consent';
 import { enqueueAgentRun } from '../agent/agentRuns';
 
@@ -171,8 +171,8 @@ export async function createConsentRequest(
     let redirectUrl: string;
 
     // Look up user's mobile for VUA (Virtual User Address)
-    const user = await UserModel.findById(userId);
-    const mobile = user?.mobile || '9999999999'; // fallback for sandbox
+    const contact = await getUserContact(userId, { as: 'accounts' });
+    const mobile = (contact?.mobileEnc ? decryptPII(contact.mobileEnc) : undefined) || '9999999999'; // fallback for sandbox
 
     // Map our internal FI types to Setu's expected exact strings
     const fiTypeMap: Record<string, string> = {

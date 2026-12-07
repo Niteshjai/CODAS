@@ -35,6 +35,11 @@ export interface ServiceCallOptions {
   timeoutMs?: number
   /** Allow retries. Default: true for GET/HEAD, false otherwise */
   idempotent?: boolean
+  /**
+   * The calling service (the token's iss). Default: the client's self, which is `all` in the
+   * all-in-one process, so service code should pass its own name for routes that check the caller.
+   */
+  as?: string
 }
 
 export interface ServiceClientOptions {
@@ -55,16 +60,28 @@ export interface ServiceClient {
   breakerState(target: string): string
 }
 
-// Apps hosted by this process, by service name. Shared by every client in the process.
+// Apps hosted by this process, by service name. Shared by every client in the process. Each service
+// keeps a stack: an app that closes restores the one registered before it (tests build several apps).
 const localApps = new Map<string, FastifyInstance>()
+const localAppStacks = new Map<string, FastifyInstance[]>()
 let defaultSelf = 'all'
 
 /** Called by buildApiApp: this process serves `services` through `app`. Removed when the app closes. */
 export function setLocalApp(app: FastifyInstance, services: string[]): void {
-  for (const s of services) localApps.set(s, app)
+  for (const s of services) {
+    const stack = localAppStacks.get(s) ?? []
+    stack.push(app)
+    localAppStacks.set(s, stack)
+    localApps.set(s, app)
+  }
   defaultSelf = services.length === 1 ? services[0] : 'all'
   app.addHook('onClose', async () => {
-    for (const s of services) if (localApps.get(s) === app) localApps.delete(s)
+    for (const s of services) {
+      const stack = (localAppStacks.get(s) ?? []).filter(a => a !== app)
+      localAppStacks.set(s, stack)
+      const top = stack[stack.length - 1]
+      if (top) localApps.set(s, top); else localApps.delete(s)
+    }
   })
 }
 
@@ -92,7 +109,7 @@ export function createServiceClient(self?: string, options: ServiceClientOptions
     resetBreakers: () => breakers.clear(),
     breakerState: (t) => breakers.get(t)?.state ?? 'closed',
     call: async <T>(target: string, method: string, path: string, opts: ServiceCallOptions = {}): Promise<T> => {
-      const from = client.self
+      const from = opts.as ?? client.self
       const m = method.toUpperCase()
       if (!path.startsWith(`/internal/${target}/`)) {
         throw new ServiceCallError(target, 400, ERROR_CODES.VALIDATION_ERROR, `Service call path must start with /internal/${target}/`)

@@ -10,7 +10,7 @@ export type ModuleOwner = Owner | 'kit';
 const OWNER_TABLES: Record<Owner, string[]> = {
   identity: [
     'users', 'sessions', 'refresh_tokens', 'user_two_factor', 'pending_2fa_sessions',
-    'two_factor_backup_codes', 'two_factor_audit_log', 'trusted_devices',
+    'two_factor_backup_codes', 'two_factor_audit_log', 'trusted_devices', 'user_erasures',
   ],
   accounts: [
     'consents', 'asset_snapshots', 'asset_snapshots_aa', 'financial_accounts', 'investment_holdings',
@@ -114,10 +114,10 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
     'auth', 'routes/auth', 'routes/twoFactor', 'routes/settings', 'routes/logs', 'cron/twoFactorSweeper',
     'services/aadhaar', 'services/uidai.service', 'services/uidaiCrypto', 'services/otpGuard',
     'services/otpStore', 'services/sessionStore', 'services/tokenService', 'services/accountSettings',
-    'services/pan', 'models/user', 'config/jwt',
+    'services/pan', 'models/user', 'config/jwt', 'identity', 'cron/erasureReconciler',
   ],
   accounts: [
-    'agent', 'agent-worker', 'manual', 'db/queries',
+    'agent', 'agent-worker', 'manual', 'db/queries', 'accounts',
     'routes/consent', 'routes/assets', 'routes/land', 'routes/insurance', 'routes/manual',
     'routes/reports', 'routes/alerts', 'routes/notifications', 'routes/agent',
     'models/assetSnapshot', 'models/consent', 'models/financialAccount', 'models/insurancePolicy',
@@ -131,7 +131,7 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   ],
   spend: ['spend', 'classifier', 'routes/spend', 'workers/classifierWorker'],
   legacy: [
-    'nominee', 'recovery', 'routes/estate', 'routes/documents', 'routes/will', 'routes/nominee',
+    'legacy', 'nominee', 'recovery', 'routes/estate', 'routes/documents', 'routes/will', 'routes/nominee',
     'routes/recovery', 'routes/unclaimed', 'models/estateCase', 'models/unclaimedAsset',
     'services/willBuilder', 'services/unclaimedAssets', 'services/documentVault',
     'services/documentStore', 'services/digilocker',
@@ -139,7 +139,7 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   ],
   family: ['family', 'ancestral', 'routes/family', 'routes/ancestral', 'workers/familySnapshotWorker', 'workers/ancestralSearchWorker'],
   commerce: [
-    'billing', 'plans', 'scoring', 'routes/plans', 'routes/support', 'routes/loan', 'routes/scoring',
+    'commerce', 'billing', 'plans', 'scoring', 'routes/plans', 'routes/support', 'routes/loan', 'routes/scoring',
     'services/loanEligibility', 'services/supportService',
   ],
   platform: ['services/auditLogger', 'models/auditLog', 'platform'],

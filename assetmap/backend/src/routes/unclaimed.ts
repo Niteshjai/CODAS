@@ -6,7 +6,8 @@ import { UnclaimedAssetModel } from '../models/unclaimedAsset'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
 import { UnclaimedSearchSchema } from '../utils/validators'
 import { planEnforcer } from '../plans/planEnforcer'
-import { UserModel } from '../models/user'
+import { getUserContact, getUserIdentifiers } from '../platform/identityClient'
+import { decryptPII } from '../utils/encryption'
 
 export const unclaimedRoutes: FastifyPluginAsync = async (fastify, opts) => {
   fastify.get('/assets', {
@@ -36,7 +37,19 @@ export const unclaimedRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
       // DPDP purpose limitation: only search the caller's own verified identity, never an
       // arbitrary third party's PAN/name supplied in the request.
-      const user = await UserModel.findById(userId)
+      let user: { pan?: string; name?: string; aadhaarHash?: string } | null
+      if (process.env.MOCK_MODE === 'true') {
+        user = { name: 'Arjun Mock User', aadhaarHash: 'mock-hash' }
+      } else {
+        const [contact, ids] = await Promise.all([
+          getUserContact(userId, { as: 'legacy' }), getUserIdentifiers(userId, { as: 'legacy' }),
+        ])
+        user = contact && ids ? {
+          pan: ids.panEnc ? decryptPII(ids.panEnc) : undefined,
+          name: contact.nameEnc ? decryptPII(contact.nameEnc) : undefined,
+          aadhaarHash: ids.aadhaarHash ?? undefined,
+        } : null
+      }
       if (!user?.pan) {
         return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Verify your PAN before searching for unclaimed assets.'))
       }

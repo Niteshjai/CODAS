@@ -2,40 +2,24 @@ import { Pool } from 'pg'
 import crypto from 'crypto'
 import { kvStore } from '../db/connection'
 import { decryptPII, encryptPII, hashEmail } from '../utils/encryption'
-import { planEnforcer } from '../plans/planEnforcer'
-import { alertService } from './alertService'
+import { sendEmail } from '../utils/mailer'
 import { logger } from '../utils/logger'
+import { SettingsError } from '../utils/settingsError'
+import { ServiceCallError } from '../platform/serviceClient'
+import { getUserPlan, getUserPlanOrFree } from '../platform/commerceClient'
+import { getNotificationPrefs, updateNotificationPrefs, getAccountsDataExport } from '../platform/accountsClient'
+
+export { SettingsError }
 
 // ─────────────────────────────────────────────────────
 // Account Settings — the data behind /settings.
-// Every preference here is read by something real:
-//   sms / push / email          → assetChangeWorker channels (push also gates all FCM sends)
-//   balanceDrop/newAccount/land → which alerts assetChangeWorker raises
-//   budgetAlerts / billReminders / spendAlertSms → email/push/SMS delivery of spendAlerts (in-app items always show)
-//   marketing                   → recorded opt-in consent (off by default)
+// The account itself (name, mobile, email, email change) is identity's. Notification
+// preferences live in accounts (alert_preferences, read by the alert workers) and the plan in
+// commerce; both are reached through their internal APIs (platform/accountsClient.ts,
+// platform/commerceClient.ts).
 // ─────────────────────────────────────────────────────
 
-export class SettingsError extends Error {
-  constructor(message: string, public statusCode: 400 | 402 | 404 | 409 | 429 = 400, public code = 'SETTINGS_ERROR') {
-    super(message)
-  }
-}
-
-/** API field → alert_preferences column. Only these can ever reach SQL. */
-const NOTIFICATION_COLUMNS = {
-  email:       'email_enabled',
-  sms:         'sms_enabled',
-  push:        'push_enabled',
-  marketing:   'marketing_opt_in',
-  balanceDrop: 'alert_balance_drop',
-  newAccount:  'alert_new_account',
-  landChange:  'alert_land_change',
-  budgetAlerts:  'alert_budget_projection',
-  billReminders: 'alert_bill_reminder',
-  spendAlertSms: 'spend_alert_sms',
-} as const
-export type NotificationKey = keyof typeof NOTIFICATION_COLUMNS
-export type NotificationPrefs = Record<NotificationKey, boolean>
+export type NotificationPrefs = Record<string, boolean>
 
 const PLAN_NAMES: Record<string, string> = { free: 'Free', plus: 'Plus', pro: 'Pro', b2b: 'Business' }
 
@@ -69,15 +53,8 @@ const hashOtp = (otp: string) => crypto.createHash('sha256').update(`settings-em
 
 export const accountSettings = {
 
-  async getPreferences(pool: Pool, userId: string): Promise<NotificationPrefs> {
-    await pool.query('INSERT INTO alert_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [userId])
-    const r = await pool.query(
-      `SELECT ${Object.values(NOTIFICATION_COLUMNS).join(', ')} FROM alert_preferences WHERE user_id = $1`, [userId]
-    )
-    const row = r.rows[0] ?? {}
-    return Object.fromEntries(
-      Object.entries(NOTIFICATION_COLUMNS).map(([key, col]) => [key, row[col] === true])
-    ) as NotificationPrefs
+  async getPreferences(_pool: Pool, userId: string): Promise<NotificationPrefs> {
+    return getNotificationPrefs(userId, { as: 'identity' })
   },
 
   async getSettings(pool: Pool, userId: string) {
@@ -89,12 +66,14 @@ export const accountSettings = {
     if (!u.rows[0]) throw new SettingsError('Account not found', 404, 'NOT_FOUND')
     const row = u.rows[0]
 
-    const [planId, smsCheck, pushCheck, notifications] = await Promise.all([
-      planEnforcer.getCurrentPlanId(pool, userId),
-      planEnforcer.canAccess(pool, userId, 'sms_alerts'),
-      planEnforcer.canAccess(pool, userId, 'push_alerts'),
+    // If commerce is unreachable the page still renders, on the free plan (nothing allowed), with a warning logged
+    const [plan, notifications] = await Promise.all([
+      getUserPlanOrFree(userId, { as: 'identity', features: ['sms_alerts', 'push_alerts'] }),
       this.getPreferences(pool, userId),
     ])
+    const planId = plan.planId
+    const smsCheck = plan.features['sms_alerts'] ?? { allowed: false }
+    const pushCheck = plan.features['push_alerts'] ?? { allowed: false }
     const email = safeDecrypt(row.email_encrypted)
 
     return {
@@ -116,43 +95,18 @@ export const accountSettings = {
     }
   },
 
-  async updateNotifications(pool: Pool, userId: string, changes: Partial<NotificationPrefs>): Promise<NotificationPrefs> {
-    const entries = (Object.keys(NOTIFICATION_COLUMNS) as NotificationKey[])
-      .filter(k => typeof changes[k] === 'boolean')
-      .map(k => [k, changes[k] as boolean] as const)
-    if (!entries.length) return this.getPreferences(pool, userId)
-
-    // Turning a channel ON has prerequisites; turning anything OFF is always allowed
-    const turningOn = new Set(entries.filter(([, v]) => v).map(([k]) => k))
-    if (turningOn.has('email')) {
-      const r = await pool.query('SELECT email_encrypted FROM users WHERE id = $1', [userId])
-      if (!r.rows[0]?.email_encrypted) {
-        throw new SettingsError('Add and verify an email address first to get email alerts.', 400, 'EMAIL_REQUIRED')
+  async updateNotifications(_pool: Pool, userId: string, changes: Partial<NotificationPrefs>): Promise<NotificationPrefs> {
+    // Accounts applies the changes and runs the prerequisite checks (email on file, plan); a failed
+    // check comes back as a 4xx with its error code, which becomes the SettingsError it always was.
+    const clean = Object.fromEntries(Object.entries(changes).filter(([, v]) => typeof v === 'boolean')) as Record<string, boolean>
+    try {
+      return await updateNotificationPrefs(userId, clean, { as: 'identity' })
+    } catch (err) {
+      if (err instanceof ServiceCallError && [400, 402, 404, 409, 429].includes(err.status) && err.code !== 'GENERAL_001') {
+        throw new SettingsError(err.message, err.status as 400 | 402 | 404 | 409 | 429, err.code)
       }
+      throw err
     }
-    for (const [key, feature] of [['sms', 'sms_alerts'], ['spendAlertSms', 'sms_alerts'], ['push', 'push_alerts']] as const) {
-      if (turningOn.has(key)) {
-        const check = await planEnforcer.canAccess(pool, userId, feature)
-        if (!check.allowed) {
-          throw new SettingsError(`${key === 'push' ? 'Push' : 'SMS'} alerts are available on the Plus plan and above.`, 402, 'UPGRADE_REQUIRED')
-        }
-      }
-    }
-
-    const cols = entries.map(([k]) => NOTIFICATION_COLUMNS[k])
-    const vals = entries.map(([, v]) => v)
-    const marketingChanged = entries.some(([k]) => k === 'marketing')
-    // Column names come only from the NOTIFICATION_COLUMNS whitelist above
-    await pool.query(`
-      INSERT INTO alert_preferences (user_id, ${cols.join(', ')}${marketingChanged ? ', marketing_updated_at' : ''})
-      VALUES ($1, ${vals.map((_, i) => `$${i + 2}`).join(', ')}${marketingChanged ? ', NOW()' : ''})
-      ON CONFLICT (user_id) DO UPDATE SET
-        ${cols.map(c => `${c} = EXCLUDED.${c}`).join(', ')},
-        ${marketingChanged ? 'marketing_updated_at = NOW(),' : ''}
-        updated_at = NOW()
-    `, [userId, ...vals])
-
-    return this.getPreferences(pool, userId)
   },
 
   /** Step 1 of adding/changing the account email: send a 6-digit code to the new address. */
@@ -174,7 +128,7 @@ export const accountSettings = {
     if (process.env.NODE_ENV === 'development' && process.env.MOCK_MODE === 'true') {
       console.log(`[Settings] Email verification code: ${otp}`)
     }
-    const sent = await alertService.sendEmail({
+    const sent = await sendEmail({
       to:      email,
       subject: 'Verify your email for AssetMap',
       html:    `<p>Your AssetMap verification code is <strong style="font-size:20px;letter-spacing:2px">${otp}</strong>.</p>` +
@@ -245,45 +199,22 @@ export const accountSettings = {
       aadhaar:      'Not stored — only a one-way salted hash is kept for identity matching',
     } : null
 
+    const [plan, notificationPreferences, accountsData] = await Promise.all([
+      getUserPlan(userId, { as: 'identity' }),
+      this.getPreferences(pool, userId),
+      getAccountsDataExport(userId, { as: 'identity' }),
+    ])
+
     return {
       exportedAt: new Date().toISOString(),
       notice:     'This file contains your personal and financial data. Store it securely.',
       profile:    decrypted,
-      plan:       await planEnforcer.getCurrentPlanId(pool, userId),
-      notificationPreferences: await this.getPreferences(pool, userId),
-      consents: await q(`
-        SELECT consent_id, status, fi_types, purpose, date_range_start, date_range_end, created_at, revoked_at
-          FROM consents WHERE user_id = $1 ORDER BY created_at DESC`),
-      assets: (await q(`
-        SELECT asset_class, asset_name, institution_name, account_ref_enc, folio_number_enc, policy_number_enc,
-               current_value_paise, has_nominee, nominee_name_enc,
-               COALESCE(primary_source, source) AS source, is_active, last_synced_at
-          FROM canonical_assets WHERE user_id = $1 ORDER BY asset_class, institution_name`))
-        .map((a: any) => ({
-          assetClass: a.asset_class, assetName: a.asset_name ?? null, institution: a.institution_name,
-          accountReference: safeDecrypt(a.account_ref_enc),
-          folioNumber: safeDecrypt(a.folio_number_enc),
-          policyNumber: safeDecrypt(a.policy_number_enc),
-          currentValueRupees: a.current_value_paise == null ? null : Number(a.current_value_paise) / 100,
-          // null = the source didn't say whether a nominee is registered
-          hasNominee: a.has_nominee, nomineeName: safeDecrypt(a.nominee_name_enc),
-          source: a.source, active: a.is_active, lastSyncedAt: a.last_synced_at,
-        })),
-      landRecords: (await q(`
-        SELECT state, district, taluka, village, survey_number_enc, khasra_number_enc, area_value, area_unit,
-               land_type, ownership_type, estimated_value_paise, source, created_at
-          FROM land_records WHERE user_id = $1 ORDER BY created_at DESC`))
-        .map((l: any) => ({
-          state: l.state, district: l.district, taluka: l.taluka, village: l.village,
-          surveyNumber: safeDecrypt(l.survey_number_enc), khasraNumber: safeDecrypt(l.khasra_number_enc),
-          area: l.area_value == null ? null : `${l.area_value} ${l.area_unit ?? ''}`.trim(),
-          landType: l.land_type, ownershipType: l.ownership_type,
-          estimatedValueRupees: l.estimated_value_paise == null ? null : Number(l.estimated_value_paise) / 100,
-          source: l.source, addedAt: l.created_at,
-        })),
-      alerts: await q(`
-        SELECT alert_type, severity, title, body, is_read, created_at
-          FROM user_alerts WHERE user_id = $1 ORDER BY created_at DESC LIMIT 500`),
+      plan:       plan.planId,
+      notificationPreferences,
+      consents:   accountsData.consents,
+      assets:     accountsData.assets,
+      landRecords: accountsData.landRecords,
+      alerts:     accountsData.alerts,
       auditTrail: await q(`
         SELECT action, entity_type, "timestamp" AS at
           FROM audit_logs WHERE user_id = $1 ORDER BY "timestamp" DESC LIMIT 1000`),

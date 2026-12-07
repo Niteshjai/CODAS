@@ -10,6 +10,7 @@
     "test": "tsx tests/runAllTests.ts",
     "ownership:baseline": "tsx scripts/ownershipBaseline.ts baseline",
     "ownership:report": "tsx scripts/ownershipBaseline.ts report",
+    "erasure:status": "tsx --env-file=.env scripts/erasureStatus.ts",
     "typecheck": "tsc --noEmit",
     "security:check": "npm audit --audit-level=high && npx snyk test",
     "tunnel": "npx smee-client --url https://smee.io/assetmap-webhook --path /api/consent/callback --port 3000",

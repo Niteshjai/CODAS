@@ -1,0 +1,113 @@
+// Identity's internal API, /internal/identity/* (guarded by the service-token hook in
+// platform/internalRoutes.ts, never forwarded by the edge). It is the only way other services
+// read user data. PII columns are returned ENCRYPTED, exactly as stored; consumers decrypt with
+// the shared ENCRYPTION_KEY, so cleartext identifiers never cross the wire or reach a log.
+// Request bodies are never logged.
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { pool } from '../db/connection'
+import { registerInternalRoutes } from '../platform/internalRoutes'
+import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
+import { evaluateStepUp } from '../auth/twoFactorMiddleware'
+
+/** Services allowed to read PAN and the Aadhaar hash: legacy uses them for nominee-change forms and wills. */
+export const IDENTIFIER_CALLERS: readonly string[] = ['legacy']
+
+const IdParam = z.object({ id: z.string().uuid() })
+const ContactsBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) })
+const StepUpBody = z.object({
+  userId: z.string().uuid(),
+  deviceToken: z.string().min(1).max(512).optional(),
+  twoFactorVerified: z.boolean().optional(),
+})
+const EventsQuery = z.object({ events: z.string().min(1).max(1000) })
+
+const CONTACT_COLUMNS = 'id, name_encrypted, mobile_encrypted, email_encrypted, fcm_token, subscription_tier'
+
+function toContact(r: any) {
+  return {
+    id: r.id as string,
+    nameEnc: (r.name_encrypted ?? null) as string | null,
+    mobileEnc: (r.mobile_encrypted ?? null) as string | null,
+    emailEnc: (r.email_encrypted ?? null) as string | null,
+    fcmToken: (r.fcm_token ?? null) as string | null,
+    subscriptionTier: (r.subscription_tier ?? null) as string | null,
+  }
+}
+
+const badRequest = (reply: any, message = 'Invalid request') =>
+  reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, message))
+const notFound = (reply: any) =>
+  reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'User not found'))
+
+export async function registerIdentityInternalRoutes(app: FastifyInstance): Promise<void> {
+  await registerInternalRoutes(app, 'identity', (scope) => {
+
+    scope.get('/users/:id/contact', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return badRequest(reply)
+      const r = await pool.query(`SELECT ${CONTACT_COLUMNS} FROM users WHERE id = $1`, [p.data.id])
+      if (!r.rows[0]) return notFound(reply)
+      return successResponse(toContact(r.rows[0]))
+    })
+
+    scope.post('/users/contacts', async (request, reply) => {
+      const b = ContactsBody.safeParse(request.body)
+      if (!b.success) return badRequest(reply)
+      const r = await pool.query(`SELECT ${CONTACT_COLUMNS} FROM users WHERE id = ANY($1::uuid[])`, [[...new Set(b.data.ids)]])
+      return successResponse({ users: r.rows.map(toContact) })
+    })
+
+    // PAN and Aadhaar hash: only the callers on the allowlist
+    scope.get('/users/:id/identifiers', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return badRequest(reply)
+      if (!IDENTIFIER_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read user identifiers'))
+      }
+      const r = await pool.query('SELECT pan_encrypted, aadhaar_hash FROM users WHERE id = $1', [p.data.id])
+      if (!r.rows[0]) return notFound(reply)
+      return successResponse({ panEnc: r.rows[0].pan_encrypted ?? null, aadhaarHash: r.rows[0].aadhaar_hash ?? null })
+    })
+
+    // Two-factor status and recent events: what the notification feed shows
+    scope.get('/users/:id/two-factor', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return badRequest(reply)
+      const r = await pool.query('SELECT is_enabled, disabled_at FROM user_two_factor WHERE user_id = $1', [p.data.id])
+      const row = r.rows[0]
+      return successResponse({
+        status: row ? { isEnabled: !!row.is_enabled, disabledAt: row.disabled_at ? new Date(row.disabled_at).toISOString() : null } : null,
+      })
+    })
+
+    scope.get('/users/:id/two-factor-events', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      const q = EventsQuery.safeParse(request.query)
+      if (!p.success || !q.success) return badRequest(reply)
+      const events = q.data.events.split(',').map(s => s.trim()).filter(Boolean).slice(0, 50)
+      const r = await pool.query(`
+        SELECT id, event, method, ip_address, user_agent, metadata, created_at
+          FROM two_factor_audit_log
+         WHERE user_id = $1 AND created_at > NOW() - INTERVAL '30 days' AND event = ANY($2)
+         ORDER BY created_at DESC
+         LIMIT 30
+      `, [p.data.id, events])
+      return successResponse({
+        events: r.rows.map((row: any) => ({
+          id: String(row.id), event: row.event, method: row.method ?? null,
+          ipAddress: row.ip_address ?? null, userAgent: row.user_agent ?? null,
+          metadata: row.metadata ?? null, createdAt: new Date(row.created_at).toISOString(),
+        })),
+      })
+    })
+
+    // Step-up 2FA decision for routes in other services (see platform/stepUp.ts)
+    scope.post('/step-up/verify', async (request, reply) => {
+      const b = StepUpBody.safeParse(request.body)
+      if (!b.success) return badRequest(reply)
+      const satisfied = await evaluateStepUp(pool, b.data)
+      return successResponse({ satisfied })
+    })
+  })
+}

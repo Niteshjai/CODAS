@@ -5,6 +5,8 @@
 import type { FastifyInstance } from 'fastify'
 import type { Pool } from 'pg'
 import { API_SERVICES, JOBS, type JobName } from './serviceMap'
+import type { EventService } from '../platform/events'
+import type { SubscriptionLoader } from '../platform/subscriptions'
 
 type Register = (app: FastifyInstance) => Promise<void>
 
@@ -85,6 +87,20 @@ export const API_ROUTE_MODULES: Record<string, RouteModule[]> = {
   ],
 }
 
+/**
+ * Internal (/internal/<service>/*) route registrars of each service, lazy like the public routes.
+ * httpApp registers them for the services the process serves, next to the health route.
+ */
+export const INTERNAL_ROUTE_MODULES: Record<string, Array<(app: FastifyInstance) => Promise<void>>> = {
+  identity: [async (app) => (await import('../identity/internalRoutes')).registerIdentityInternalRoutes(app)],
+  accounts: [async (app) => (await import('../accounts/internalRoutes')).registerAccountsInternalRoutes(app)],
+  commerce: [async (app) => (await import('../commerce/internalRoutes')).registerCommerceInternalRoutes(app)],
+}
+
+/** MOCK_MODE startup: makes sure the fixed mock user exists (identity owns the users table). */
+export const ensureMockUser = async (pool: Pool): Promise<void> =>
+  (await import('../identity/mockUser')).ensureMockUser(pool)
+
 /** All API service names, for `services: 'all'`. */
 export const ALL_API_SERVICES: string[] = API_SERVICES.map(s => s.name)
 
@@ -95,6 +111,25 @@ export async function registerServiceRoutes(app: FastifyInstance, services: stri
     if (!modules) throw new Error(`Unknown API service "${name}"`)
     for (const m of modules) await m.register(app)
   }
+}
+
+/**
+ * Event consumers of each service (src/platform/subscriptions.ts), lazy like routes and jobs: a
+ * process imports only the consumer modules of the services it hosts. Each loader returns one or
+ * more SubscriptionSpecs whose `service` must be the key it is listed under.
+ */
+export const EVENT_SUBSCRIPTIONS: Record<EventService, SubscriptionLoader[]> = {
+  // Account deletion saga (platform/erasure.ts): identity consumes the acknowledgements, every
+  // other service runs its eraser
+  identity: [
+    async () => (await import('../identity/userErasure')).erasureAckSubscription(),
+    async () => (await import('../identity/subscriptionTier')).subscriptionTierSubscription,
+  ],
+  accounts: [async () => (await import('../accounts/userErasure')).erasureSubscription()],
+  spend: [async () => (await import('../spend/userErasure')).erasureSubscription()],
+  legacy: [async () => (await import('../legacy/userErasure')).erasureSubscription()],
+  family: [async () => (await import('../family/userErasure')).erasureSubscription()],
+  commerce: [async () => (await import('../commerce/userErasure')).erasureSubscription()],
 }
 
 /** Lazy starters for background jobs: each imports only its own worker module. */
@@ -109,6 +144,7 @@ export const JOB_STARTERS: Record<JobName, (pool: Pool) => Promise<unknown> | un
   'family-snapshot': async (pool) => (await import('../workers/familySnapshotWorker')).startFamilySnapshotWorker(pool),
   'ancestral-search': async (pool) => (await import('../workers/ancestralSearchWorker')).startAncestralSearchWorker(pool),
   'two-factor-sweeper': async () => (await import('../cron/twoFactorSweeper')).startTwoFactorSweeper(),
+  'erasure-reconciler': async () => (await import('../cron/erasureReconciler')).startErasureReconciler(),
   'spend-alerts': async (pool) => (await import('../spend/spendAlerts')).startSpendAlertWorker(pool),
 }
 

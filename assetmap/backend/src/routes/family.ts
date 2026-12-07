@@ -6,6 +6,7 @@ import { familyVault, FamilyError, RELATIONSHIPS, safeDecrypt } from '../family/
 import { familyAggregator, verifyVaultAccess } from '../family/familyAggregator'
 import { familyGoals, GOAL_TYPES, MAX_GOAL_PAISE } from '../family/familyGoals'
 import { logger }             from '../utils/logger'
+import { mergeUserContacts }  from '../platform/identityClient'
 
 // Rejects with 403 unless the caller is the vault owner or an active member
 async function requireVaultAccess(req: FastifyRequest, reply: FastifyReply) {
@@ -314,14 +315,13 @@ export async function familyRoutes(app: FastifyInstance) {
     handler: async (req) => {
       const { vaultId } = req.params as { vaultId:string }
       const result = await pool.query(`
-        SELECT fa.id, fa.activity_type, fa.title, fa.body, fa.created_at, fa.user_id,
-               u.name_encrypted
+        SELECT fa.id, fa.activity_type, fa.title, fa.body, fa.created_at, fa.user_id
           FROM family_activity_feed fa
-          LEFT JOIN users u ON u.id = fa.user_id
          WHERE fa.vault_id = $1 AND fa.is_visible_to_all = true
          ORDER BY fa.created_at DESC
          LIMIT 30
       `, [vaultId])
+      await mergeUserContacts(result.rows, 'user_id', 'family', { name_encrypted: 'nameEnc' })
 
       const activities = result.rows.map((r: any) => ({
         id:           r.id,

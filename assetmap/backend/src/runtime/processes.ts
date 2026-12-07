@@ -11,7 +11,8 @@ import { startOutboxRelay, EVENT_SERVICES, type EventService } from '../platform
 import { successResponse } from '../utils/constants'
 import { env } from '../config/env'
 import { buildApiApp } from './httpApp'
-import { ALL_JOBS, startJobs } from './catalog'
+import { ALL_JOBS, startJobs, EVENT_SUBSCRIPTIONS, ensureMockUser } from './catalog'
+import { startSubscriptions } from '../platform/subscriptions'
 import type { Role } from './role'
 import type { JobName } from './serviceMap'
 
@@ -70,11 +71,7 @@ async function connectDependencies(): Promise<void> {
     logger.info('PostgreSQL connection established for MOCK_MODE');
 
     // Ensure mock user exists to prevent foreign key violations (e.g. net worth history)
-    await pool.query(`
-      INSERT INTO users (id, name_encrypted, registered_at)
-      VALUES ('00000000-0000-4000-a000-000000000001', 'Mock User', NOW())
-      ON CONFLICT (id) DO NOTHING
-    `);
+    await ensureMockUser(pool);
 
     const redisConnected = await connectRedis();
     if (redisConnected) {
@@ -113,6 +110,22 @@ function startEventRelay(role: Extract<Role, { kind: 'all' | 'api' }>): void {
   onShutdown('Event relay', stop)
 }
 
+/**
+ * Starts the event consumers (runtime/catalog.ts EVENT_SUBSCRIPTIONS) of the service(s) this
+ * process hosts. Same gates as the relay: needs Redis, and `all` follows RUN_BACKGROUND_JOBS so a
+ * staging slot never consumes production events. Stopped in graceful shutdown.
+ */
+async function startEventSubscriptions(role: Extract<Role, { kind: 'all' | 'api' }>): Promise<void> {
+  if (!isRedisAvailable()) {
+    logger.info('Event subscriptions not started: Redis is not available')
+    return
+  }
+  if (role.kind === 'all' && env.RUN_BACKGROUND_JOBS !== 'true') return
+  const services: EventService[] = role.kind === 'all' ? [...EVENT_SERVICES] : [role.name as EventService]
+  const { stop } = await startSubscriptions(pool, services, EVENT_SUBSCRIPTIONS)
+  onShutdown('Event subscriptions', stop)
+}
+
 /** `all`, or one API service: routes on a port, jobs only when `all` and RUN_BACKGROUND_JOBS=true. */
 export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Promise<FastifyInstance> {
   let app: FastifyInstance | undefined
@@ -122,6 +135,7 @@ export async function runApi(role: Extract<Role, { kind: 'all' | 'api' }>): Prom
     await connectDependencies()
 
     startEventRelay(role)
+    await startEventSubscriptions(role)
 
     if (role.kind === 'all') {
       // Cron sweepers and BullMQ workers. RUN_BACKGROUND_JOBS is a slot-sticky App Service setting:

@@ -81,7 +81,7 @@ export function buildSpecs(opts: SupervisorOptions = {}, env: NodeJS.ProcessEnv 
     const g = JOB_GROUPS.find(x => x.name === name)!
     specs.push({
       name: `jobs:${name}`, kind: 'jobs', service: `jobs:${name}`, port: g.port,
-      env: { SERVICE: `jobs:${name}`, PORT: String(g.port), PG_POOL_MAX: String(g.pgPoolMax), INTERNAL_SERVICE_SECRET: internalSecret },
+      env: { SERVICE: `jobs:${name}`, PORT: String(g.port), PG_POOL_MAX: String(g.pgPoolMax), INTERNAL_SERVICE_SECRET: internalSecret, ...upstreams },
     })
   }
   if (withEdge) {

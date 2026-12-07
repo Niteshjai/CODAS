@@ -6,6 +6,7 @@ import { AUDIT_ACTIONS } from '../utils/constants'
 import { familyVault } from '../family/familyVault'
 import { CATEGORY_BY_ID } from '../classifier/categoryConfig'
 import { planEnforcer } from '../plans/planEnforcer'
+import { getTwoFactorStatus, getTwoFactorEvents } from '../platform/identityClient'
 import { budgetBurn, loadAnalysisTxs, MonthTotals } from '../spend/spendAnalysis'
 import {
   billMessage, findDueBills, istDate, projectedExhaustionDate, rupees as spendRupees, shortDay, SPEND_ANALYSER_URLS,
@@ -792,10 +793,10 @@ const insightSource: NotificationSource = {
 const twoFactorSource: NotificationSource = {
   name: 'two_factor',
   async load({ pool, userId, now }) {
-    const r = await pool.query(`SELECT is_enabled, disabled_at FROM user_two_factor WHERE user_id = $1`, [userId])
-    const row = r.rows[0]
-    if (row?.is_enabled) return []
-    const since = row?.disabled_at ? new Date(row.disabled_at) : null
+    // Two-factor state belongs to identity; a failure here only degrades this source of the feed
+    const row = await getTwoFactorStatus(userId, { as: 'accounts' })
+    if (row?.isEnabled) return []
+    const since = row?.disabledAt ? new Date(row.disabledAt) : null
     return [{
       id: `action:2fa-off:${since ? since.getTime() : 'never'}`,
       kind: 'action',
@@ -952,6 +953,7 @@ export const ACTIVITY_COPY: Record<(typeof AUDIT_ACTIONS)[number], ActivityCopy 
   ESTATE_ASSETS_VIEWED: { title: 'Estate assets viewed', body: 'Assets in an estate case were viewed.', label: 'View case', url: '/estate' },
   AUDIT_LOG_VIEWED: null,
   USER_DATA_DELETED: { title: 'Personal data deleted', body: 'A request to erase your personal data was processed.', severity: 'warning', security: true },
+  USER_DELETION_REQUESTED: { title: 'Account deletion requested', body: 'A request to delete your account and erase your personal data was received.', severity: 'warning', security: true },
   INSURANCE_GAP_ANALYSED: { title: 'Insurance gap check run', body: 'Your insurance cover was compared against your needs.', label: 'View results', url: '/dashboard?tab=insurance' },
   AFFILIATE_CLICK: null,
   LAND_DATA_FETCHED: { title: 'Property records fetched', body: 'Land records were fetched from the state registry.', severity: 'success', label: 'View property', url: '/dashboard?tab=land' },
@@ -1054,23 +1056,17 @@ const activitySource: NotificationSource = {
 const twoFactorActivitySource: NotificationSource = {
   name: 'two_factor_activity',
   async load({ pool, userId, now }) {
-    const r = await pool.query(`
-      SELECT id, event, method, ip_address, user_agent, metadata, created_at
-        FROM two_factor_audit_log
-       WHERE user_id = $1 AND created_at > NOW() - INTERVAL '30 days' AND event = ANY($2)
-       ORDER BY created_at DESC
-       LIMIT 30
-    `, [userId, Object.keys(TWO_FACTOR_COPY)])
-    return r.rows.map((row): RawNotification => {
+    const events = await getTwoFactorEvents(userId, Object.keys(TWO_FACTOR_COPY), { as: 'accounts' })
+    return events.map((row): RawNotification => {
       const copy = TWO_FACTOR_COPY[row.event]
-      const at = new Date(row.created_at)
+      const at = new Date(row.createdAt)
       const method = row.method && METHOD_LABEL[row.method] ? ` Method: ${METHOD_LABEL[row.method]}.` : ''
       return {
         id: `activity:2fa:${row.id}`,
         kind: 'activity',
         severity: copy.severity ?? 'info',
         title: copy.title,
-        body: `${copy.body}${row.event === '2fa_enabled' ? method : ''}${securityContext(row.user_agent, row.ip_address ?? row.metadata?.ip)}`,
+        body: `${copy.body}${row.event === '2fa_enabled' ? method : ''}${securityContext(row.userAgent, row.ipAddress ?? row.metadata?.ip)}`,
         createdAt: at,
         actionLabel: copy.label ?? null,
         actionUrl: copy.url ?? null,

@@ -1,6 +1,7 @@
 import { Pool }    from 'pg'
 import { memberName, FamilyError } from './familyVault'
 import { COUNTED_ASSET_CLASSES } from '../scoring/assetClasses'
+import { mergeUserContacts } from '../platform/identityClient'
 
 // Classes whose current_value_paise is a holding. The rest (INSURANCE_* sum assured or
 // surrender value, UNCLAIMED registry money not yet recovered, unverified
@@ -58,17 +59,18 @@ export const familyAggregator = {
     const members = await pool.query(`
       SELECT
         fvm.id AS member_id, fvm.user_id,
-        fvm.display_name, fvm.invited_name, u.name_encrypted AS user_name_enc,
+        fvm.display_name, fvm.invited_name,
         fvm.avatar_color, fvm.relationship,
         fvm.share_bank_accounts, fvm.share_fixed_deposits,
         fvm.share_mutual_funds, fvm.share_equity,
         fvm.share_nps, fvm.share_epf, fvm.share_insurance,
         fvm.share_land, fvm.share_gold, fvm.share_total_networth
       FROM family_vault_members fvm
-      LEFT JOIN users u ON u.id = fvm.user_id
       WHERE fvm.vault_id = $1 AND fvm.status = 'active'
       AND fvm.user_id IS NOT NULL
     `, [vaultId])
+    // The account name belongs to identity: one batched lookup instead of a join
+    await mergeUserContacts(members.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const memberSummaries: MemberSummary[] = []
     const byAssetClass: Record<string, number> = {}
@@ -163,11 +165,11 @@ export const familyAggregator = {
     await verifyVaultAccess(pool, vaultId, requestingUserId)
 
     const member = await pool.query(`
-      SELECT fvm.*, u.name_encrypted AS user_name_enc
+      SELECT fvm.*
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.id = $2 AND fvm.status = 'active' AND fvm.user_id IS NOT NULL
     `, [vaultId, memberId])
+    await mergeUserContacts(member.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const m = member.rows[0]
     if (!m) throw new FamilyError('Member not found', 404, 'NOT_FOUND')
 
@@ -251,12 +253,12 @@ export const familyAggregator = {
 
     const members = await pool.query(`
       SELECT fvm.id AS member_id, fvm.user_id, fvm.display_name, fvm.invited_name, fvm.avatar_color,
-             fvm.share_total_networth, u.name_encrypted AS user_name_enc
+             fvm.share_total_networth
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status = 'active' AND fvm.user_id IS NOT NULL
        ORDER BY fvm.accepted_at ASC NULLS LAST
     `, [vaultId])
+    await mergeUserContacts(members.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const results: EstateReadinessPerMember[] = []
 

@@ -18,7 +18,7 @@ import { formFiller } from '../recovery/documents/formFiller'
 import * as digilocker from '../services/digilocker'
 import { ROLES, PERMISSIONS } from '../config/roles'
 import { planEnforcer } from '../plans/planEnforcer'
-import { require2FA } from '../auth/twoFactorMiddleware'
+import { requireStepUp } from '../platform/stepUp'
 
 // ─────────────────────────────────────────────
 // NOTE: All success_fee_recovery routes are EXPLICITLY UNGATED.
@@ -33,7 +33,7 @@ const ALLOWED_DOC_TYPES: Record<string, string> = {
 }
 
 export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
-  const auth2FA = [verifyAccessToken, require2FA()]
+  const auth2FA = [verifyAccessToken, requireStepUp({ as: 'legacy' })]
 
   // Middleware to ensure role is correct, if needed
   const requireRole = (allowedRoles: readonly string[]) => {
@@ -299,7 +299,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── GET /digilocker/auth — Initiate OAuth ───
   fastify.get('/digilocker/auth', {
-    preHandler: [verifyAccessToken, require2FA(), planEnforcer.requireFeature('digilocker_vault', pool)]
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('digilocker_vault', pool)]
   }, async (request, reply) => {
     try {
       const authUrl = await digilocker.getAuthorizationUrl(request.user!.id)
@@ -312,7 +312,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── GET /digilocker/callback — OAuth redirect callback ───
   fastify.get('/digilocker/callback', {
-    preHandler: [verifyAccessToken, require2FA(), planEnforcer.requireFeature('digilocker_vault', pool)]
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('digilocker_vault', pool)]
   }, async (request, reply) => {
     try {
       // Setu uses 'id' for the session identifier

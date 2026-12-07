@@ -137,6 +137,7 @@ const ACTION_DESCRIPTIONS: Record<AuditAction, string> = {
   ESTATE_ASSETS_VIEWED: 'Estate assets viewed',
   AUDIT_LOG_VIEWED: 'Audit trail accessed',
   USER_DATA_DELETED: 'Personal data deleted (right to erasure)',
+  USER_DELETION_REQUESTED: 'Account deletion requested (right to erasure)',
   INSURANCE_GAP_ANALYSED: 'Insurance gap analysis performed',
   AFFILIATE_CLICK: 'Affiliate link clicked',
   LAND_DATA_FETCHED: 'Land data fetched from registry',

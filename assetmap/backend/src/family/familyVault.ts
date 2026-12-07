@@ -4,6 +4,7 @@ import { auditLogger } from '../services/auditLogger'
 import { alertService } from '../services/alertService'
 import { decryptPII, encryptPII, hashMobile } from '../utils/encryption'
 import { logger } from '../utils/logger'
+import { getUserContact, getUserContacts, mergeUserContacts } from '../platform/identityClient'
 
 // ─────────────────────────────────────────────────────
 // Family Vault — one owner (Pro) plus invited family members.
@@ -55,16 +56,24 @@ export function memberName(row: { display_name?: string | null; user_name_enc?: 
   return row.display_name?.trim() || safeDecrypt(row.user_name_enc) || row.invited_name?.trim() || 'Family member'
 }
 
-async function userMobile10(db: Pool | PoolClient, userId: string): Promise<string | null> {
-  const r = await db.query('SELECT mobile_encrypted FROM users WHERE id = $1', [userId])
-  const mobile = safeDecrypt(r.rows[0]?.mobile_encrypted)
+// Account data (name, mobile) belongs to identity: read through its internal API, encrypted as stored.
+async function userMobile10(_db: Pool | PoolClient, userId: string): Promise<string | null> {
+  const mobile = safeDecrypt((await getUserContact(userId, { as: 'family' }))?.mobileEnc)
   const digits = mobile ? last10(mobile) : ''
   return digits.length === 10 ? digits : null
 }
 
-async function userName(db: Pool | PoolClient, userId: string): Promise<string> {
-  const r = await db.query('SELECT name_encrypted FROM users WHERE id = $1', [userId])
-  return safeDecrypt(r.rows[0]?.name_encrypted) || 'A family member'
+async function userName(_db: Pool | PoolClient, userId: string): Promise<string> {
+  return safeDecrypt((await getUserContact(userId, { as: 'family' }))?.nameEnc) || 'A family member'
+}
+
+/**
+ * Adds owner_name_enc from identity to rows carrying the owner's user id. Like the inner join it
+ * replaces, rows whose owner no longer exists are dropped.
+ */
+async function withOwnerName<T extends Record<string, any>>(rows: T[], idKey: string): Promise<Array<T & { owner_name_enc: string | null }>> {
+  const contacts = await getUserContacts(rows.map(r => r[idKey]), { as: 'family' })
+  return rows.filter(r => contacts.has(r[idKey])).map(r => ({ ...r, owner_name_enc: contacts.get(r[idKey])!.nameEnc }))
 }
 
 // Does this pending invite belong to the user? Legacy rows (before hashing) kept the plaintext number.
@@ -194,11 +203,11 @@ export const familyVault = {
     const mobileHash = inviteMobileHash(mobile)
     const rows = await pool.query(`
       SELECT fvm.id, fvm.status, fvm.invite_token_expires, fvm.invited_mobile_hash, fvm.invited_mobile,
-             u.mobile_encrypted
+             fvm.user_id
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status IN ('invited','active')
     `, [vaultId])
+    await mergeUserContacts(rows.rows, 'user_id', 'family', { mobile_encrypted: 'mobileEnc' })
 
     let reuseId: string | null = null
     let occupied = 0
@@ -318,17 +327,16 @@ export const familyVault = {
     const r = await pool.query(`
       SELECT fvm.id, fvm.relationship, fvm.invited_at, fvm.invite_token_expires,
              fvm.invited_mobile_hash, fvm.invited_mobile,
-             fv.vault_name, fv.primary_user_id, u.name_encrypted AS owner_name_enc
+             fv.vault_name, fv.primary_user_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        JOIN users u ON u.id = fv.primary_user_id
        WHERE fvm.status = 'invited' AND fvm.invite_token_expires > NOW()
          AND fv.primary_user_id <> $1
          AND (fvm.invited_mobile_hash = $2
               OR (fvm.invited_mobile_hash IS NULL AND right(regexp_replace(fvm.invited_mobile, '[^0-9]', '', 'g'), 10) = $3))
        ORDER BY fvm.invited_at DESC
     `, [userId, mobile10 ? inviteMobileHash(mobile10) : null, mobile10])
-    return r.rows.map(row => this.toInvitation(row))
+    return (await withOwnerName(r.rows, 'primary_user_id')).map(row => this.toInvitation(row))
   },
 
   toInvitation(row: any) {
@@ -344,15 +352,14 @@ export const familyVault = {
 
   async findInvite(db: Pool | PoolClient, userId: string, by: { token?: string; inviteId?: string }, lock = false) {
     const r = await db.query(`
-      SELECT fvm.*, fv.vault_name, fv.max_members, fv.primary_user_id AS owner_id, u.name_encrypted AS owner_name_enc
+      SELECT fvm.*, fv.vault_name, fv.max_members, fv.primary_user_id AS owner_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        JOIN users u ON u.id = fv.primary_user_id
        WHERE ${by.token ? 'fvm.invite_token = $1' : 'fvm.id = $1'}
          AND fvm.status = 'invited' AND fvm.invite_token_expires > NOW()
        ${lock ? 'FOR UPDATE OF fvm' : ''}
     `, [by.token ?? by.inviteId])
-    const invite = r.rows[0]
+    const invite = (await withOwnerName(r.rows, 'owner_id'))[0]
     if (!invite) throw new FamilyError('This invitation is invalid, was cancelled, or has expired. Ask the vault owner to resend it.', 404, 'INVITE_INVALID')
     if (invite.owner_id === userId) throw new FamilyError("This is an invitation from your own vault — it's for the family member you invited.", 400, 'OWN_INVITE')
     if (!inviteMatchesMobile(invite, await userMobile10(db, userId))) {
@@ -489,12 +496,12 @@ export const familyVault = {
   async removeMember(pool: Pool, ownerId: string, memberId: string): Promise<void> {
     const r = await pool.query(`
       SELECT fvm.id, fvm.user_id, fvm.status, fvm.invited_name, fvm.display_name,
-             fv.id AS vault_id, u.name_encrypted AS user_name_enc
+             fv.id AS vault_id
         FROM family_vault_members fvm
         JOIN family_vaults fv ON fv.id = fvm.vault_id AND fv.is_active = true
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.id = $1 AND fv.primary_user_id = $2 AND fvm.status IN ('invited','active','paused')
     `, [memberId, ownerId])
+    await mergeUserContacts(r.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const m = r.rows[0]
     if (!m) throw new FamilyError('Member not found', 404, 'NOT_FOUND')
     if (m.user_id === ownerId) throw new FamilyError("You can't remove yourself. Close the vault instead.")
@@ -571,14 +578,14 @@ export const familyVault = {
     const v = vault.rows[0]
 
     const rows = await pool.query(`
-      SELECT fvm.*, u.name_encrypted AS user_name_enc
+      SELECT fvm.*
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.status IN ('invited','active','paused')
        ORDER BY (fvm.user_id = $2) DESC NULLS LAST,
                 (fvm.status = 'active') DESC,
                 fvm.accepted_at ASC NULLS LAST, fvm.invited_at ASC
     `, [v.id, v.primary_user_id])
+    await mergeUserContacts(rows.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
 
     const now = Date.now()
     const members = rows.rows.map((m: any) => {

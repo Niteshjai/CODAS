@@ -47,6 +47,9 @@ import { registerEdgeRouterTests } from './runtime/edgeRouter.test';
 import { registerServiceCallTests } from './runtime/serviceCalls.test';
 import { registerDataOwnershipTests } from './runtime/dataOwnership.test';
 import { registerEventBusTests } from './runtime/eventBus.test';
+import { registerIdentityApiTests } from './identity/identityApi.test';
+import { buildApiApp } from '../src/runtime/httpApp';
+import { registerUserErasureTests } from './runtime/userErasure.test';
 async function main() {
   const startTime = Date.now();
 
@@ -61,6 +64,12 @@ async function main() {
   } as any);
   agentTestQueue.on('error', () => {});
   setAgentQueueForTests(agentTestQueue as unknown as AgentQueueLike);
+
+  // Code under test reads user data through identity's internal API (platform/identityClient.ts),
+  // and settings/preferences through accounts and commerce. Host those three services in this
+  // process (never listening) so the service client dispatches to them in-process; the other
+  // services stay unreachable, as the service-call tests expect.
+  const internalApp = await buildApiApp({ services: ['identity', 'accounts', 'commerce'], logger: false });
 
   // Register all suites
   registerTotpServiceTests();
@@ -102,6 +111,8 @@ async function main() {
   registerServiceCallTests();
   registerDataOwnershipTests();
   registerEventBusTests();
+  registerIdentityApiTests();
+  registerUserErasureTests();
 
   // Execute all tests
   const { totalPassed, totalFailed, suites } = await runner.run();
@@ -138,6 +149,7 @@ async function main() {
       new Promise((resolve) => setTimeout(resolve, 5000)),
     ]);
   } catch (e) {}
+  try { await internalApp.close(); } catch (e) {}
   try {
     await pool.end();
     if (typeof (kvStore as any).quit === 'function') {

@@ -5,6 +5,7 @@ import { planEnforcer } from '../plans/planEnforcer'
 import { decryptPII } from '../utils/encryption'
 import { logger } from '../utils/logger'
 import { cronExclusive } from '../runtime/jobLock'
+import { getUserContact } from '../platform/identityClient'
 import {
   AnalysisTx, BudgetBurn, RecurringSeries, budgetBurn, computeMonthTotals, dayDiff, detectRecurring,
   loadAnalysisTxs, loadBudgets,
@@ -149,12 +150,17 @@ interface UserContact {
 }
 
 async function loadContact(pool: Pool, userId: string): Promise<UserContact> {
-  const r = await pool.query(`
-    SELECT u.mobile_encrypted, u.email_encrypted, ap.sms_enabled, ap.email_enabled, ap.push_enabled,
-           ap.alert_budget_projection, ap.alert_bill_reminder, ap.spend_alert_sms
-      FROM users u LEFT JOIN alert_preferences ap ON ap.user_id = u.id
-     WHERE u.id = $1`, [userId])
-  return r.rows[0] ?? {}
+  // Mobile and email belong to identity; the preferences row is read here as before
+  const [contact, prefs] = await Promise.all([
+    getUserContact(userId, { as: 'spend' }),
+    pool.query(`
+      SELECT ap.sms_enabled, ap.email_enabled, ap.push_enabled,
+             ap.alert_budget_projection, ap.alert_bill_reminder, ap.spend_alert_sms
+        FROM alert_preferences ap WHERE ap.user_id = $1`, [userId]),
+  ])
+  // A user that no longer exists had no row before: an empty contact
+  if (!contact) return {} as UserContact
+  return { mobile_encrypted: contact.mobileEnc, email_encrypted: contact.emailEnc, ...(prefs.rows[0] ?? {}) } as UserContact
 }
 
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')

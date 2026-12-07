@@ -3,7 +3,7 @@ import { totpService } from './totpService'
 import { otpService } from './otpService'
 import { backupCodeService } from './backupCodeService'
 import { trustedDeviceService } from './trustedDeviceService'
-import { alertService } from '../services/alertService'
+import { sendEmail } from '../utils/mailer'
 import { kvStore } from '../db/connection'
 import crypto from 'crypto'
 
@@ -410,7 +410,7 @@ export const twoFactorAuth = {
     }
     if (!email) return
 
-    await alertService.sendEmail({
+    await sendEmail({
       to: email,
       subject: 'Two-factor authentication enabled on AssetMap',
       html: `
@@ -431,7 +431,7 @@ export const twoFactorAuth = {
     }
     if (!email) return
 
-    await alertService.sendEmail({
+    await sendEmail({
       to: email,
       subject: 'Two-factor authentication disabled — AssetMap',
       html: `
@@ -452,7 +452,7 @@ export const twoFactorAuth = {
         try { email = decryptPII(user.rows[0].email_encrypted) } catch(e){}
       }
       if (!email) return
-      await alertService.sendEmail({
+      await sendEmail({
         to: email,
         subject: 'AssetMap account temporarily locked',
         html: `
@@ -475,7 +475,7 @@ export const twoFactorAuth = {
 
     const remaining = await backupCodeService.getRemainingCount(pool, userId)
 
-    await alertService.sendEmail({
+    await sendEmail({
       to: email,
       subject: 'Backup code used — AssetMap',
       html: `

@@ -5,7 +5,7 @@ import { nomineeOrchestrator, NomineeInput } from '../nominee/nomineeOrchestrato
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { planEnforcer } from '../plans/planEnforcer';
-import { require2FA } from '../auth/twoFactorMiddleware';
+import { requireStepUp } from '../platform/stepUp';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Update Routes — "Fill Once, Update Everywhere"
@@ -17,7 +17,7 @@ const VALID_RELATIONSHIPS = [
 ];
 
 export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
-  const auth2FA = [verifyAccessToken, require2FA()]
+  const auth2FA = [verifyAccessToken, requireStepUp({ as: 'legacy' })]
 
   // ─────────────────────────────────────────────
   // GET /missing — Accounts missing nominees
@@ -85,7 +85,7 @@ export const nomineeRoutes: FastifyPluginAsync = async (fastify) => {
   // POST /start — Save nominees + create batch + auto-run
   // ─────────────────────────────────────────────
   fastify.post('/start', {
-    preHandler: [verifyAccessToken, require2FA(), planEnforcer.requireFeature('nominee_checker', pool)],
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), planEnforcer.requireFeature('nominee_checker', pool)],
   }, async (request, reply) => {
     try {
       const userId   = request.user!.id;

@@ -10,6 +10,7 @@ import { insuranceHandler } from './handlers/insuranceHandler';
 import { dematHandler } from './handlers/dematHandler';
 import { nomineeNotifier } from './notifications/nomineeNotifier';
 import { snapshotFromCanonical } from './nomineeSnapshot';
+import { getUserContact, getUserIdentifiers } from '../platform/identityClient';
 
 // ═══════════════════════════════════════════════════════════════
 // Nominee Orchestrator — "Fill Once, Update Everywhere"
@@ -359,12 +360,9 @@ export const nomineeOrchestrator = {
     };
 
     // Get user PAN
-    const userResult = await pool.query(
-      'SELECT pan_encrypted FROM users WHERE id = $1',
-      [userId]
-    );
-    const pan = userResult.rows[0]?.pan_encrypted
-      ? decryptPII(userResult.rows[0].pan_encrypted)
+    const identifiers = await getUserIdentifiers(userId, { as: 'legacy' });
+    const pan = identifiers?.panEnc
+      ? decryptPII(identifiers.panEnc)
       : '';
 
     // Get all folio numbers
@@ -550,17 +548,16 @@ export const nomineeOrchestrator = {
     };
 
     // Get user details
-    const userResult = await pool.query(
-      `SELECT name_encrypted, mobile_encrypted, email_encrypted, pan_encrypted
-       FROM users WHERE id = $1`,
-      [userId]
-    );
-    const u = userResult.rows[0];
+    const [contact, ids] = await Promise.all([
+      getUserContact(userId, { as: 'legacy' }),
+      getUserIdentifiers(userId, { as: 'legacy' }),
+    ]);
+    if (!contact || !ids) throw new Error('User not found');
     const user = {
-      name:   u.name_encrypted   ? decryptPII(u.name_encrypted)   : 'User',
-      mobile: u.mobile_encrypted ? decryptPII(u.mobile_encrypted) : '',
-      email:  u.email_encrypted  ? decryptPII(u.email_encrypted)  : '',
-      pan:    u.pan_encrypted    ? decryptPII(u.pan_encrypted)    : '',
+      name:   contact.nameEnc   ? decryptPII(contact.nameEnc)   : 'User',
+      mobile: contact.mobileEnc ? decryptPII(contact.mobileEnc) : '',
+      email:  contact.emailEnc  ? decryptPII(contact.emailEnc)  : '',
+      pan:    ids.panEnc        ? decryptPII(ids.panEnc)        : '',
     };
 
     for (const task of tasks.rows) {

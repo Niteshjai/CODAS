@@ -96,7 +96,14 @@ const CATCH_UP_SQL = `
                 WHERE ca.user_id = u.id AND ca.primary_source = 'setu_aa' AND ca.is_active IS NOT FALSE)
        AND NOT EXISTS (SELECT 1 FROM consents c WHERE c.user_id = u.id AND c.status = 'ACTIVE')
       ) AS aa_orphaned
-    FROM users u
+    -- Candidates come from the accounts-owned tables the agent reads, not from the users table
+    -- (identity's): a user with none of these has nothing to refresh.
+    FROM (
+      SELECT user_id AS id FROM asset_snapshots_aa
+      UNION SELECT user_id FROM land_records
+      UNION SELECT user_id FROM unclaimed_assets_found
+      UNION SELECT user_id FROM canonical_assets
+    ) u
   ), runs AS (
     SELECT r.user_id,
       MAX(r.completed_at) FILTER (WHERE r.status IN ('completed', 'partial'))           AS last_ok_at,

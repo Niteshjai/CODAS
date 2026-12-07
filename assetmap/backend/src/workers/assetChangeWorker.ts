@@ -4,6 +4,7 @@ import { alertService } from '../services/alertService'
 import { decryptPII as decrypt } from '../utils/encryption'
 import { logger } from '../utils/logger'
 import { cronExclusive } from '../runtime/jobLock'
+import { getUserContacts } from '../platform/identityClient'
 
 export function startAssetChangeWorker(pool: Pool) {
 
@@ -14,7 +15,7 @@ export function startAssetChangeWorker(pool: Pool) {
     let users
     try {
       users = await pool.query(`
-      SELECT DISTINCT u.id, u.mobile_encrypted, u.email_encrypted,
+      SELECT DISTINCT c.user_id AS id,
              ap.email_enabled,
              ap.balance_drop_pct,
              ap.balance_drop_min_paise,
@@ -23,13 +24,22 @@ export function startAssetChangeWorker(pool: Pool) {
              ap.alert_balance_drop,
              ap.alert_new_account,
              ap.alert_land_change
-      FROM users u
-      LEFT JOIN alert_preferences ap ON ap.user_id = u.id
-      WHERE EXISTS (SELECT 1 FROM asset_snapshots s WHERE s.user_id = u.id AND s.snapshot_date = CURRENT_DATE - 1)
-         -- land alerts also reach users who have land records but no AA accounts
-         OR EXISTS (SELECT 1 FROM land_records l WHERE l.user_id = u.id AND l.is_active
-                     AND l.registry_changed_at >= NOW() - INTERVAL '24 hours')
+      FROM (
+        SELECT s.user_id FROM asset_snapshots s WHERE s.snapshot_date = CURRENT_DATE - 1
+        UNION
+        -- land alerts also reach users who have land records but no AA accounts
+        SELECT l.user_id FROM land_records l WHERE l.is_active
+           AND l.registry_changed_at >= NOW() - INTERVAL '24 hours'
+      ) c
+      LEFT JOIN alert_preferences ap ON ap.user_id = c.user_id
     `)
+      // Contact details belong to identity. Only users that still exist are alerted, as when this
+      // query joined the users table: a deleted user's leftover rows are skipped.
+      const contacts = await getUserContacts(users.rows.map((r: any) => r.id), { as: 'accounts' })
+      users.rows = users.rows.filter((r: any) => contacts.has(r.id)).map((r: any) => {
+        const c = contacts.get(r.id)!
+        return { ...r, mobile_encrypted: c.mobileEnc, email_encrypted: c.emailEnc }
+      })
     } catch (err) {
       logger.error('[AssetChange] Job failed', { error: (err as Error).message })
       return

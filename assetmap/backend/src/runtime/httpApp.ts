@@ -15,7 +15,7 @@ import { logger } from '../utils/logger'
 import { isShuttingDown } from '../utils/lifecycle'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 import { env } from '../config/env'
-import { ALL_API_SERVICES, registerServiceRoutes } from './catalog'
+import { ALL_API_SERVICES, INTERNAL_ROUTE_MODULES, registerServiceRoutes } from './catalog'
 import { registerInternalHealth } from '../platform/internalRoutes'
 import { setLocalApp } from '../platform/serviceClient'
 
@@ -223,6 +223,9 @@ export async function buildApiApp(opts: BuildApiAppOptions): Promise<FastifyInst
   registerHealthRoutes(app)
   await registerServiceRoutes(app, services)
   await registerInternalHealth(app, services)
+  for (const name of services) {
+    for (const register of INTERNAL_ROUTE_MODULES[name] ?? []) await register(app)
+  }
   setLocalApp(app, services)
   return app
 }

@@ -7,7 +7,8 @@ import { netWorthTracker } from '../services/netWorthTracker'
 import { pool } from '../db/connection'
 import { AlertsPreferencesSchema } from '../utils/validators'
 import { planEnforcer } from '../plans/planEnforcer'
-import { accountSettings, SettingsError } from '../services/accountSettings'
+import { getNotificationPrefs, updateNotificationPrefs } from '../accounts/alertPreferences'
+import { SettingsError } from '../utils/settingsError'
 
 export async function engagementRoutes(app: FastifyInstance) {
 
@@ -36,7 +37,7 @@ export async function engagementRoutes(app: FastifyInstance) {
   app.get('/alerts/preferences', {
     preHandler: [verifyAccessToken],
     handler: async (request) => {
-      const prefs = await accountSettings.getPreferences(pool, request.user!.id)
+      const prefs = await getNotificationPrefs(pool, request.user!.id)
       return { success: true, data: prefs }
     }
   })
@@ -46,7 +47,7 @@ export async function engagementRoutes(app: FastifyInstance) {
     preHandler: [verifyAccessToken],
     handler: async (request, reply) => {
       try {
-        const prefs = await accountSettings.updateNotifications(pool, request.user!.id, request.body as Record<string, boolean>)
+        const prefs = await updateNotificationPrefs(pool, request.user!.id, request.body as Record<string, boolean>)
         return { success: true, data: prefs }
       } catch (err) {
         if (err instanceof SettingsError) {

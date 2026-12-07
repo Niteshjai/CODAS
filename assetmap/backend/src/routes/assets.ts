@@ -5,7 +5,6 @@ import { FinancialAccountModel } from '../models/financialAccount';
 import { TransactionModel } from '../models/transaction';
 import { InvestmentHoldingModel } from '../models/investmentHolding';
 import { InsurancePolicyModel } from '../models/insurancePolicy';
-import { UserModel } from '../models/user';
 import { getLandRecordsByUser } from '../db/queries/landRecords';
 import { pool } from '../db/connection';
 import { ConsentModel } from '../models/consent';
@@ -164,10 +163,6 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   }, async (request, reply) => {
     try {
       const userId = request.user!.id;
-      const user = await UserModel.findById(userId);
-
-
-
       // Every active consent holds its own set of accounts (each fetch replaces only that
       // consent's snapshots), so refreshing just the newest one left the others stale forever.
       const consents = await ConsentModel.getActiveConsents(userId);

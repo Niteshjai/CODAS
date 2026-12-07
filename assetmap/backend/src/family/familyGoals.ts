@@ -1,5 +1,6 @@
 import { Pool } from 'pg'
 import { FamilyError, familyVault, memberName } from './familyVault'
+import { getUserContact, mergeUserContacts } from '../platform/identityClient'
 
 export const GOAL_TYPES = [
   'education', 'home_purchase', 'emergency_fund', 'wedding', 'vacation',
@@ -26,13 +27,17 @@ function validTarget(paise: number): number {
 
 /** The name the family sees for a user in this vault (their display name, else account name). */
 async function familyNameOf(pool: Pool, vaultId: string, userId: string): Promise<string> {
-  const r = await pool.query(`
-    SELECT fvm.display_name, fvm.invited_name, u.name_encrypted AS user_name_enc
-      FROM users u
-      LEFT JOIN family_vault_members fvm ON fvm.user_id = u.id AND fvm.vault_id = $1 AND fvm.status = 'active'
-     WHERE u.id = $2
-  `, [vaultId, userId])
-  return memberName(r.rows[0] ?? {})
+  const [r, contact] = await Promise.all([
+    pool.query(`
+      SELECT fvm.display_name, fvm.invited_name
+        FROM family_vault_members fvm
+       WHERE fvm.user_id = $2 AND fvm.vault_id = $1 AND fvm.status = 'active'
+    `, [vaultId, userId]),
+    getUserContact(userId, { as: 'family' }),
+  ])
+  // An unknown (deleted) user had no row at all before: nothing to name
+  if (!contact) return memberName({})
+  return memberName({ ...(r.rows[0] ?? {}), user_name_enc: contact.nameEnc })
 }
 
 async function activeMemberUserIds(pool: Pool, vaultId: string): Promise<string[]> {
@@ -289,11 +294,11 @@ export const familyGoals = {
 
     // Resolve contributor names once (only people who are or were in this vault)
     const names = await pool.query(`
-      SELECT fvm.user_id, fvm.display_name, fvm.invited_name, u.name_encrypted AS user_name_enc
+      SELECT fvm.user_id, fvm.display_name, fvm.invited_name
         FROM family_vault_members fvm
-        LEFT JOIN users u ON u.id = fvm.user_id
        WHERE fvm.vault_id = $1 AND fvm.user_id IS NOT NULL
     `, [vaultId])
+    await mergeUserContacts(names.rows, 'user_id', 'family', { user_name_enc: 'nameEnc' })
     const nameOf = new Map(names.rows.map((r: any) => [r.user_id, memberName(r)]))
 
     return result.rows.map((g: any) => {
