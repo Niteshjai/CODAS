@@ -1,3 +1,5 @@
+// zod 4. IDs use z.guid() (any 8-4-4-4-12 hex), which accepts what zod 3's .uuid() accepted; zod 4's
+// .uuid() would also reject ids without RFC 9562 version/variant bits. Unknown keys are stripped by default.
 import { z } from 'zod'
 
 // ─────────────────────────────────────────────
@@ -23,14 +25,14 @@ export const RiskLevelEnum = z.enum([
 ])
 
 export const CanonicalAssetSchema = z.object({
-  userId:             z.string().uuid(),
-  runId:              z.string().uuid().optional(),
+  userId:             z.guid(),
+  runId:              z.guid().optional(),
 
   assetClass:         AssetClassEnum,
 
   primarySource:      PrimarySourceEnum,
   secondarySources:   z.array(z.string()).default([]),
-  sourceRecordIds:    z.record(z.string()).default({}),
+  sourceRecordIds:    z.record(z.string(), z.string()).default({}),
 
   institutionName:    z.string().optional(),
   institutionType:    z.string().optional(),
@@ -78,7 +80,7 @@ export const CanonicalAssetSchema = z.object({
   ai_summary:         z.string().optional(),
   ai_enriched_at:     z.string().optional(),
 
-  rawData:            z.record(z.any()).default({}),
+  rawData:            z.record(z.string(), z.any()).default({}),
 })
 
 export type CanonicalAsset = z.infer<typeof CanonicalAssetSchema>
@@ -131,10 +133,10 @@ export type TriggerType = z.infer<typeof TriggerTypeEnum>
  * ids only, never PII (no name, mobile, PAN or consent ids in Redis).
  */
 export const AgentJobDataSchema = z.object({
-  runId:       z.string().uuid(),
-  userId:      z.string().uuid(),
+  runId:       z.guid(),
+  userId:      z.guid(),
   triggerType: TriggerTypeEnum,
-}).strip()
+})
 export type AgentJobData = z.infer<typeof AgentJobDataSchema>
 
 export interface AgentOptions {

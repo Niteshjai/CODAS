@@ -1,4 +1,7 @@
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:3000';
+// Same base URL as every API call (services/api.ts): empty means same-origin /api, which the Vite
+// proxy forwards in development. The old VITE_BACKEND_URL default (http://localhost:3000) was never
+// set in production builds, so runtime errors were posted to each visitor's own machine.
+const BACKEND_URL = import.meta.env.VITE_API_URL || '';
 
 export const initErrorLogger = () => {
   // Capture unhandled runtime errors

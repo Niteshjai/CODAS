@@ -99,7 +99,7 @@ export async function b2bRoutes(app: FastifyInstance) {
   // ── ADMIN: Get client usage
   app.get('/admin/b2b/clients/:clientId/usage', {
     preHandler: [verifyAccessToken, requireRole('admin')],
-    handler: async (req, reply) => {
+    handler: async (req) => {
       const { clientId } = req.params as { clientId: string }
       const result = await app.pg.query(`
         SELECT
@@ -163,7 +163,7 @@ export async function b2bRoutes(app: FastifyInstance) {
   // ── USER: Revoke consent
   app.delete('/api/b2b/consent/:clientId', {
     preHandler: [verifyAccessToken],
-    handler: async (req, reply) => {
+    handler: async (req) => {
       const { clientId } = req.params as { clientId: string }
       await app.pg.query(`
         UPDATE b2b_user_consents
@@ -290,7 +290,7 @@ export async function b2bRoutes(app: FastifyInstance) {
   // Client checks their own usage
   app.get('/b2b/v1/usage', {
     preHandler: [withB2BAuth],
-    handler: async (req, reply) => {
+    handler: async (req) => {
       const client = (req as any).b2bClient
       const result = await app.pg.query(`
         SELECT
@@ -311,7 +311,7 @@ export async function b2bRoutes(app: FastifyInstance) {
   // Dynamic OpenAPI spec generation
   app.get('/b2b/v1/docs', {
     preHandler: [withB2BAuth],
-    handler: async (req, reply) => {
+    handler: async (req) => {
       const client = (req as any).b2bClient
       return generateOpenApiSpec(client.business_type)
     }

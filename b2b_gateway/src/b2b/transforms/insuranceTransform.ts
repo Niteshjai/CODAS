@@ -148,7 +148,6 @@ export async function transformForInsurance(
     })
   }
 
-  const monthlyIncome = 0  // derived from AA tx data (simplified)
   const totalAssets   = assets.reduce(
     (s, a) => s + parseInt(a.current_value_paise ?? '0', 10), 0
   )

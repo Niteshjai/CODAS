@@ -28,7 +28,7 @@ export async function verifyAccessToken(
     }
 
     request.user = { id: payload.sub, role: payload.role, sessionId: payload.sessionId };
-  } catch (err) {
+  } catch {
     return reply.status(401).send({ success: false, error: { code: 'TOKEN_INVALID', message: 'Invalid or expired token' } });
   }
 }
