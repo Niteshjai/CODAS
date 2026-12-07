@@ -77,7 +77,7 @@ export async function transformForNBFC(
 ): Promise<NBFCResponse> {
 
   const result = await pool.query(`
-    SELECT * FROM loan_scorecards
+    SELECT * FROM commerce.loan_scorecards
     WHERE id = $1 AND user_id = $2
   `, [scorecardId, userId])
 

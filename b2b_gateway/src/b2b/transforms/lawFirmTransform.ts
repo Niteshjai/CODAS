@@ -104,7 +104,7 @@ export async function transformForLawFirm(
       ai_anomaly_flag, ai_anomaly_reason,
       ai_risk_level, ai_summary,
       last_synced_at
-    FROM canonical_assets
+    FROM accounts.canonical_assets
     WHERE user_id = $1 AND is_active = true
     ORDER BY current_value_paise DESC
   `, [userId])
@@ -115,7 +115,7 @@ export async function transformForLawFirm(
   const identity = await pool.query(`
     SELECT aadhaar_hash IS NOT NULL AS has_aadhaar,
            pan_encrypted IS NOT NULL AS has_pan
-    FROM users WHERE id = $1
+    FROM identity.users WHERE id = $1
   `, [userId])
   const hasAadhaar = identity.rows[0]?.has_aadhaar ?? false
   const hasPan     = identity.rows[0]?.has_pan ?? false

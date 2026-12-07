@@ -92,6 +92,9 @@ test('the tenant role cannot self-approve, enable production or read consumer ta
   )
   await assert.rejects(withTenant(A.ctx(), c => c.query(`SELECT count(*) FROM public.users`)), /permission denied/)
   await assert.rejects(withTenant(A.ctx(), c => c.query(`SELECT count(*) FROM public.canonical_assets`)), /permission denied/)
+  // Since migration 056 the tables live in their owner's schema (public only has compatibility views)
+  await assert.rejects(withTenant(A.ctx(), c => c.query(`SELECT count(*) FROM identity.users`)), /permission denied/)
+  await assert.rejects(withTenant(A.ctx(), c => c.query(`SELECT count(*) FROM accounts.canonical_assets`)), /permission denied/)
 })
 
 test('audit events cannot be altered or removed, even by their own org', async () => {

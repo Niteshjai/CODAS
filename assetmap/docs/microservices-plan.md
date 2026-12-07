@@ -1,6 +1,6 @@
 # Microservices: schema per service
 
-Status: in progress (M1 done: ownership ratchet, internal calls, event bus, migration 055). Decided 2026-12-07: schema per service in one Postgres server, each
+Status: in progress (M1 and M2 done: ownership ratchet, internal calls, event bus, migrations 055 and 056). Decided 2026-12-07: schema per service in one Postgres server, each
 service its own package and deploy. Follows the process split in `service-architecture.md`.
 
 ## Goal
@@ -54,6 +54,38 @@ The B2B gateway already owns schema `b2b` (and the legacy 009 tables); the agent
   - Audit is an append-only `platform.audit_logs` that every service may INSERT into, in its own
     transaction.
 
+## Schemas and compatibility views (M2)
+
+Migration 056 is generated from `ownership.ts` by `scripts/genSchemaMove.ts` (rerun it, do not edit
+the SQL). After it, a table lives in the schema of its owner (`identity.users`,
+`accounts.canonical_assets`, `platform.audit_logs`, ...). `_migrations_tracker`, the gateway's tables
+and the three tables no code uses (`backup_codes`, `health_check_results`, `unclaimed_assets`) stay
+in `public`.
+
+- **Search path.** Every connection uses `identity, accounts, spend, legacy, family, commerce,
+  platform, public` (`SEARCH_PATH` in `ownership.ts`), so unqualified SQL in the services keeps
+  working and resolves to the real tables. The backend pool sends it as a startup option
+  (`PG_SEARCH_PATH_MODE=query` sets it with a query instead, for a pooler that rejects startup
+  options; `off` relies on the database default that 056 also sets). The agent worker sends the same
+  option. A role-level `search_path` setting would override the database default but not the option.
+- **Compatibility views (temporary, dropped in M7).** `public.<table>` is a `security_invoker`
+  view `SELECT * FROM <schema>.<table>` carrying the table's old SELECT/INSERT/UPDATE/DELETE
+  grants, so connections opened before the migration (`search_path = public`, the old revision
+  during a zero-downtime deploy) still work. Checked through the views: `INSERT ... RETURNING`,
+  `ON CONFLICT (...) DO UPDATE / DO NOTHING`, `SELECT ... FOR UPDATE SKIP LOCKED`,
+  `UPDATE/DELETE ... RETURNING`, `UPDATE ... FROM`, CTEs, serial defaults, row triggers and RLS.
+  Not supported through a view: `ON CONFLICT ON CONSTRAINT <name>` and `TRUNCATE` (the code uses
+  neither). The views are a frozen column list: a later migration that changes the type of, or
+  drops, a column of a moved table must `DROP VIEW public.<table>` first, and may recreate it.
+- **New tables are schema-qualified.** An unqualified `CREATE TABLE` would land in `identity` (the
+  first schema of the path), and `CREATE TABLE IF NOT EXISTS x` would not even see an existing
+  `public.x`. A test fails on an unqualified `CREATE TABLE` in any migration numbered 056 or later,
+  and on a table that is not in its owner's schema in the connected database. Runtime SQL that names
+  a bookkeeping table qualifies it too (`public._migrations_tracker` in `migrate_azure.js`).
+- **Grants.** Each `svc_<service>` role has ALL on its schema's tables and sequences (and on future
+  ones); every service role may INSERT into `platform.audit_logs`, `svc_identity` may also read it.
+  The login switch itself is M7.
+
 ## Ratchet
 
 `tests/runtime/dataOwnership.test.ts` scans `src/` for SQL table references and imports. It fails
@@ -73,12 +105,12 @@ own schema, which enforces the boundary in the database.
 | Phase | Scope |
 |---|---|
 | M1 | Foundation, no behaviour change: ownership map and ratchet test; internal service tokens, `/internal` route guard, service client with in-process dispatch; outbox/relay/inbox event bus; migration 055 creating the service schemas, the outbox/inbox tables and the group roles (rollback script) |
-| M2 | Migration 056 moves each table into its owner's schema (`ALTER TABLE ... SET SCHEMA`, metadata only, rollback moves them back). Each process sets `search_path`: all schemas for `SERVICE=all`, all schemas for a service until it is finished. Gateway and agent worker updated |
+| M2 (done) | Migration 056 moves each table into its owner's schema (`ALTER TABLE ... SET SCHEMA`, metadata only, rollback moves them back; 85 tables: identity 8, accounts 27, spend 8, legacy 18, family 9, commerce 14, platform 1) and leaves a temporary compatibility view `public.<table>` for each, so the previous revision keeps working during a deploy. Every connection sets `search_path` to all service schemas, then `public` (backend pool startup option, agent worker pool, database default). Gateway legacy routes and checks use schema-qualified names. See "Schemas and compatibility views" |
 | M3 | `identity`: user profile API and `user.registered` / `user.deleted` events; other services stop reading `users`, sessions and two-factor tables. Account deletion becomes a saga: identity publishes `user.deleted`, each service erases its own rows and acknowledges |
 | M4 | `commerce`: entitlements API (plan, feature, quota) replaces direct `planEnforcer` table access; support, loans and scoring read assets through `accounts` |
 | M5 | `accounts`: assets API (canonical assets, transactions, nominee status, anomalies); notification feed built from events instead of reading other services' tables |
 | M6 | `spend`, `legacy` and `family` decoupled; each job moves to the job group of the service that owns its data |
-| M7 | Packages: npm workspaces under `assetmap/` (`packages/service-kit`, `services/<name>`), one image per service, compose and edge updated, and each service's login restricted to its schema |
+| M7 | Packages: npm workspaces under `assetmap/` (`packages/service-kit`, `services/<name>`), one image per service, compose and edge updated, each service's login restricted to its schema, and the public compatibility views from M2 dropped (migration with rollback) |
 | M8 | CI: per-service build and deploy (Cloud Run, building on the Google Cloud move in `deploy/gcp/`), edge as the public origin, migrations per service; the gateway's legacy routes call `accounts` |
 
 Each phase: tests and `npm run verify:split` pass, rollback scripts for every migration, a

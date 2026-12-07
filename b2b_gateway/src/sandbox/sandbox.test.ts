@@ -223,14 +223,17 @@ async function vendorLedgerChecks(): Promise<void> {
 test('the tenant role cannot read AssetMap\'s own consumer data at all', async () => {
   assert.equal((await tenantRoleConfinedCheck().run()).status, 'pass')
   const consumerTables = (await platformPool().query(`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('users', 'canonical_assets', 'land_records', 'asset_snapshots_aa')`)).rows.map(r => r.tablename as string)
+    SELECT schemaname || '.' || tablename AS t FROM pg_tables
+     WHERE (schemaname, tablename) IN (('identity', 'users'), ('accounts', 'canonical_assets'), ('accounts', 'land_records'), ('accounts', 'asset_snapshots_aa'))`)).rows.map(r => r.t as string)
   assert.ok(consumerTables.length > 0, 'consumer tables exist in this database')
   for (const t of consumerTables) {
     // No privilege at all (some tables' own RLS policies error out even before the permission check)
     const priv = await withTenant(S.ctx(), c => c.query(
-      `SELECT has_table_privilege(current_user, $1, 'SELECT') OR has_table_privilege(current_user, $1, 'INSERT')
-           OR has_table_privilege(current_user, $1, 'UPDATE') OR has_table_privilege(current_user, $1, 'DELETE') AS any`, [`public.${t}`]))
+      // By oid, not by name: resolving a name needs USAGE on the schema, which the tenant role lacks too
+      `SELECT has_table_privilege(current_user, c.oid, 'SELECT') OR has_table_privilege(current_user, c.oid, 'INSERT')
+           OR has_table_privilege(current_user, c.oid, 'UPDATE') OR has_table_privilege(current_user, c.oid, 'DELETE') AS any
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname || '.' || c.relname = $1`, [t]))
     assert.equal(priv.rows[0].any, false, t)
-    await assert.rejects(withTenant(S.ctx(), c => c.query(`SELECT 1 FROM public.${t} LIMIT 1`)), t)
+    await assert.rejects(withTenant(S.ctx(), c => c.query(`SELECT 1 FROM ${t} LIMIT 1`)), t)
   }
 })

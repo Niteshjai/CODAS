@@ -43,7 +43,7 @@ export function schemaVersionCheck(pool: Pool, required = REQUIRED_MIGRATION): H
         return { status: 'fail', detail: '_migrations_tracker is missing: run the migration runner (assetmap/backend: npm run migrate)' }
       }
       const r = await pool.query(
-        `SELECT max(filename) AS latest, bool_or(filename LIKE $1 || '\\_%') AS has_required FROM _migrations_tracker`,
+        `SELECT max(filename) AS latest, bool_or(filename LIKE $1 || '\\_%') AS has_required FROM public._migrations_tracker`,
         [required]
       )
       const { latest, has_required } = r.rows[0]

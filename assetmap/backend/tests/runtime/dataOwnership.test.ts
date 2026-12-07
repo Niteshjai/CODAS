@@ -1,6 +1,8 @@
 import * as fs from 'fs';
+import * as path from 'path';
 import { describe, it, expect } from '../testFramework';
-import { MODULE_OWNERS, ownerOfModule, ownerOfTable, TABLE_OWNERS, SERVICES } from '../../src/platform/ownership';
+import { MODULE_OWNERS, ownerOfModule, ownerOfTable, TABLE_OWNERS, SERVICES, SEARCH_PATH, schemaOfTable } from '../../src/platform/ownership';
+import { pool } from '../../src/db/connection';
 import { findImports, findTableRefs, parseSqlTables, scanFile } from '../../src/platform/ownershipScan';
 import { listSourceFiles, listSqlFiles, readBaseline, scanTree } from '../../src/platform/ownershipTree';
 
@@ -118,6 +120,114 @@ export function registerDataOwnershipTests() {
       const src =
         "// SELECT * FROM users\n/* JOIN consents */\nconst u = 'https://x.test/a'; // import from '../models/user'\n-- FROM wills";
       expect(scanFile('spend/spendAlerts', src).length).toBe(0);
+    });
+  });
+
+  describe('data ownership: schemas (migration 056)', () => {
+    // Skipped, with a message, when the database cannot be reached; the schema checks need the
+    // migrated local database (docker compose, or `node migrate_azure.js`).
+    async function dbReachable(): Promise<boolean> {
+      try {
+        await pool.query('SELECT 1');
+        return true;
+      } catch (err) {
+        console.log(`    (skipped: database unreachable: ${(err as Error).message})`);
+        return false;
+      }
+    }
+
+    it('every CREATE TABLE in migrations numbered 056 or later is schema-qualified', () => {
+      const bad: string[] = [];
+      for (const f of listSqlFiles()) {
+        const name = path.basename(f);
+        const num = /^(\d+)_/.exec(name);
+        if (!num || parseInt(num[1], 10) < 56) continue;
+        for (const t of parseSqlTables(fs.readFileSync(f, 'utf8'))) {
+          if (!t.includes('.')) bad.push(`${t} (${name})`);
+        }
+      }
+      expect(
+        bad.length
+          ? 'Unqualified CREATE TABLE would land in the first schema of the search path (identity): ' + bad.join(', ')
+          : '',
+      ).toBe('');
+    });
+
+    it('the connection search path lists the service schemas before public', () => {
+      expect(SEARCH_PATH).toBe('identity, accounts, spend, legacy, family, commerce, platform, public');
+      expect(schemaOfTable('users')).toBe('identity');
+      expect(schemaOfTable('audit_logs')).toBe('platform');
+      expect(schemaOfTable('_migrations_tracker')).toBe(undefined);
+      expect(schemaOfTable('b2b_clients')).toBe(undefined);
+    });
+
+    it("every owned table lives in its owner's schema in the connected database", async () => {
+      if (!(await dbReachable())) return;
+      const { rows } = await pool.query(
+        `SELECT table_schema, table_name FROM information_schema.tables WHERE table_type = 'BASE TABLE'`,
+      );
+      const where = new Map<string, string[]>();
+      for (const r of rows) {
+        const list = where.get(r.table_name) ?? [];
+        list.push(r.table_schema);
+        where.set(r.table_name, list);
+      }
+      const wrong: string[] = [];
+      let checked = 0;
+      for (const table of Object.keys(TABLE_OWNERS)) {
+        const schema = schemaOfTable(table);
+        if (!schema) continue;
+        const found = where.get(table);
+        if (!found) continue; // not in this database at all (older database): nothing to move
+        checked++;
+        if (!found.includes(schema) || found.includes('public')) {
+          wrong.push(`${table}: in ${found.join('+')}, expected ${schema}`);
+        }
+      }
+      expect(wrong.length ? 'Run migration 056: ' + wrong.join('; ') : '').toBe('');
+      expect(checked).toBeGreaterThan(80);
+    });
+
+    it('unqualified names resolve to the real tables on the app pool, not the public views', async () => {
+      if (!(await dbReachable())) return;
+      const r = await pool.query(`SELECT relkind, relnamespace::regnamespace::text AS ns FROM pg_class WHERE oid = to_regclass('users')`);
+      expect(r.rows[0].relkind).toBe('r');
+      expect(r.rows[0].ns).toBe('identity');
+    });
+
+    it('public compatibility views exist and accept insert, update, delete (for connections opened before 056)', async () => {
+      if (!(await dbReachable())) return;
+      const view = await pool.query(
+        `SELECT 1 FROM pg_views WHERE schemaname = 'public' AND viewname = 'promo_codes'`,
+      );
+      expect(view.rowCount).toBe(1);
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        await client.query('SET LOCAL search_path TO public'); // what a pre-056 connection sees
+        const ins = await client.query(
+          `INSERT INTO promo_codes (code, discount_pct) VALUES ('M2-VIEW-TEST', 10) RETURNING id`,
+        );
+        expect(ins.rowCount).toBe(1);
+        const up = await client.query(
+          `INSERT INTO promo_codes (code, discount_pct) VALUES ('M2-VIEW-TEST', 5)
+             ON CONFLICT (code) DO UPDATE SET discount_pct = EXCLUDED.discount_pct RETURNING discount_pct`,
+        );
+        expect(up.rows[0].discount_pct).toBe(5);
+        const locked = await client.query(
+          `SELECT id FROM promo_codes WHERE code = 'M2-VIEW-TEST' FOR UPDATE SKIP LOCKED`,
+        );
+        expect(locked.rowCount).toBe(1);
+        const upd = await client.query(`UPDATE promo_codes SET discount_pct = 7 WHERE code = 'M2-VIEW-TEST' RETURNING discount_pct`);
+        expect(upd.rows[0].discount_pct).toBe(7);
+        const real = await client.query(`SELECT discount_pct FROM commerce.promo_codes WHERE code = 'M2-VIEW-TEST'`);
+        expect(real.rows[0].discount_pct).toBe(7); // the row is in the real table
+        const del = await client.query(`DELETE FROM promo_codes WHERE code = 'M2-VIEW-TEST' RETURNING id`);
+        expect(del.rowCount).toBe(1);
+      } finally {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
     });
   });
 }

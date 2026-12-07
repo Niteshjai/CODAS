@@ -11,7 +11,7 @@ class AuditLogger {
     if (process.env.MOCK_MODE === 'true') return;
     try {
       await pool.query(
-        `INSERT INTO audit_logs (user_id, action, entity_type, entity_id, metadata)
+        `INSERT INTO platform.audit_logs (user_id, action, entity_type, entity_id, metadata)
          VALUES ($1, $2::audit_action, $3, $4, $5::jsonb)`,
         [
           data.userId,

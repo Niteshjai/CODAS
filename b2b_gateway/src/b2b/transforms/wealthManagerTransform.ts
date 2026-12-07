@@ -101,21 +101,21 @@ export async function transformForWealthManager(
         ai_summary, ai_anomaly_flag,
         title_status, ownership_type,
         document_available
-      FROM canonical_assets
+      FROM accounts.canonical_assets
       WHERE user_id = $1 AND is_active = true
       ORDER BY current_value_paise DESC
     `, [userId]),
 
     pool.query(`
       SELECT month, total_paise
-      FROM networth_monthly
+      FROM accounts.networth_monthly
       WHERE user_id = $1
       ORDER BY month DESC LIMIT 24
     `, [userId]),
 
     pool.query(`
       SELECT *
-      FROM insurance_gap_analysis
+      FROM accounts.insurance_gap_analysis
       WHERE user_id = $1
       ORDER BY created_at DESC LIMIT 1
     `, [userId])

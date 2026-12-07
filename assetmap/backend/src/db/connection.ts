@@ -2,12 +2,21 @@ import 'dotenv/config';
 import { Pool, PoolConfig } from 'pg';
 import Redis, { RedisOptions } from 'ioredis';
 import { logger } from '../utils/logger';
+import { SEARCH_PATH } from '../platform/ownership';
 
 // ─────────────────────────────────────────────
 // PostgreSQL Connection Pool
 // ─────────────────────────────────────────────
 
 const STATEMENT_TIMEOUT_MS = parseInt(process.env.PG_STATEMENT_TIMEOUT_MS ?? '15000', 10);
+
+// Every connection resolves unqualified table names against the service schemas first (migration
+// 056 moved the tables there; public only holds temporary compatibility views). Default: sent as a
+// startup option, which works over TCP and Cloud SQL unix sockets and wins over the database
+// default. PG_SEARCH_PATH_MODE=query sets it with a query on connect instead, for a pooler that
+// rejects startup options (PgBouncer without ignore_startup_parameters=options); =off leaves it to
+// the database default set by 056.
+const SEARCH_PATH_MODE = process.env.PG_SEARCH_PATH_MODE ?? 'options';
 
 const pgConfig: PoolConfig = {
   connectionString: process.env.DATABASE_URL,
@@ -18,6 +27,7 @@ const pgConfig: PoolConfig = {
   idle_in_transaction_session_timeout: 30000,
   idleTimeoutMillis: 120000, // 2 minutes, prevents reconnect every minute for cron workers
   connectionTimeoutMillis: 5000,
+  ...(SEARCH_PATH_MODE === 'options' ? { options: `-c search_path=${SEARCH_PATH.replace(/\s+/g, '')}` } : {}),
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: true } : undefined,
 };
 
@@ -27,7 +37,13 @@ pool.on('error', (err) => {
   logger.error('Unexpected PostgreSQL pool error', { error: err.message });
 });
 
-pool.on('connect', () => {
+pool.on('connect', (client) => {
+  if (SEARCH_PATH_MODE === 'query') {
+    // Queued on the client ahead of anything the pool hands it to, so it runs first
+    client.query(`SET search_path TO ${SEARCH_PATH}`).catch((err) => {
+      logger.error('Could not set search_path', { error: err.message });
+    });
+  }
   logger.debug('New PostgreSQL client connected');
 });
 

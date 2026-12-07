@@ -51,17 +51,17 @@ async function main() {
 
   try {
     await client.query(`
-      CREATE TABLE IF NOT EXISTS _migrations_tracker (
+      CREATE TABLE IF NOT EXISTS public._migrations_tracker (
         filename   VARCHAR(255) PRIMARY KEY,
         applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )`);
-    const applied = new Set((await client.query('SELECT filename FROM _migrations_tracker')).rows.map((r) => r.filename));
+    const applied = new Set((await client.query('SELECT filename FROM public._migrations_tracker')).rows.map((r) => r.filename));
 
     if (baselineThrough) {
       const toMark = allFiles.filter((f) => prefix(f) <= baselineThrough && !applied.has(f));
       for (const f of toMark) {
         console.log(`${dryRun ? 'would mark' : 'marking'} ${f} as already applied`);
-        if (!dryRun) await client.query('INSERT INTO _migrations_tracker (filename) VALUES ($1) ON CONFLICT DO NOTHING', [f]);
+        if (!dryRun) await client.query('INSERT INTO public._migrations_tracker (filename) VALUES ($1) ON CONFLICT DO NOTHING', [f]);
       }
       console.log(`Baseline: ${toMark.length} file(s) ${dryRun ? 'would be' : ''} recorded without running.`);
       return 0;
@@ -82,7 +82,7 @@ async function main() {
       try {
         await client.query('BEGIN');
         await client.query(sql);
-        await client.query('INSERT INTO _migrations_tracker (filename) VALUES ($1)', [file]);
+        await client.query('INSERT INTO public._migrations_tracker (filename) VALUES ($1)', [file]);
         await client.query('COMMIT');
         console.log(`done (${Date.now() - started} ms)`);
       } catch (err) {

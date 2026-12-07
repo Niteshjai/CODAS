@@ -59,6 +59,30 @@ export const TABLE_OWNERS: Record<string, Owner> = (() => {
   return out;
 })();
 
+/**
+ * Postgres schema that holds an owner's tables (migration 056): one schema per service plus
+ * `platform`. The gateway keeps its own schemas (b2b, b2b_legacy) and is not listed.
+ */
+export const SERVICE_SCHEMAS = [...SERVICES, 'platform'] as const;
+export type ServiceSchema = (typeof SERVICE_SCHEMAS)[number];
+
+/** Tables that stay in `public`: the migrator's own bookkeeping. */
+export const PUBLIC_TABLES: readonly string[] = ['_migrations_tracker'];
+
+/**
+ * Connection search_path for every backend process and the agent worker: service schemas first so
+ * an unqualified table name resolves to the real table, `public` last (it holds only the temporary
+ * compatibility views until phase M7, and _migrations_tracker).
+ */
+export const SEARCH_PATH: string = [...SERVICE_SCHEMAS, 'public'].join(', ');
+
+/** Schema where a table lives after migration 056, or undefined for tables that stay put. */
+export function schemaOfTable(table: string): ServiceSchema | undefined {
+  const owner = TABLE_OWNERS[table.toLowerCase()];
+  if (!owner || owner === 'gateway' || PUBLIC_TABLES.includes(table)) return undefined;
+  return owner;
+}
+
 const ALL_OWNERS = new Set<string>([...SERVICES, 'platform', 'gateway']);
 
 /**

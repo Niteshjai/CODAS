@@ -74,12 +74,12 @@ export async function transformForInsurance(
     pool.query(`
       SELECT asset_class, current_value_paise,
              institution_name
-      FROM canonical_assets
+      FROM accounts.canonical_assets
       WHERE user_id = $1 AND is_active = true
     `, [userId]),
 
     pool.query(`
-      SELECT * FROM insurance_gap_analysis
+      SELECT * FROM accounts.insurance_gap_analysis
       WHERE user_id = $1
       ORDER BY created_at DESC LIMIT 1
     `, [userId]),
@@ -88,7 +88,7 @@ export async function transformForInsurance(
       SELECT policy_type, insurer_name,
              sum_assured_paise, policy_status,
              policy_end_date, has_nominee
-      FROM insurance_policies
+      FROM accounts.insurance_policies
       WHERE user_id = $1 AND is_active = true
     `, [userId])
   ])

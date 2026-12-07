@@ -59,7 +59,7 @@ export async function transformForHRPayroll(
           DATE_TRUNC('month', t.date)               AS month_date,
           MAX(t.date)                               AS last_credit,
           SUM(ROUND(ABS(t.amount) * 100))::BIGINT   AS monthly_total
-        FROM transactions t
+        FROM accounts.transactions t
         WHERE t.user_id = $1
         AND UPPER(t.type) IN ('CREDIT', 'CR')
         AND COALESCE(t.narration, '') ILIKE ANY(
@@ -72,7 +72,7 @@ export async function transformForHRPayroll(
 
     pool.query(`
       SELECT asset_class, current_value_paise
-      FROM canonical_assets
+      FROM accounts.canonical_assets
       WHERE user_id = $1 AND is_active = true
     `, [userId])
   ])
