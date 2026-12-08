@@ -33,6 +33,7 @@ export interface Statement {
   usage: {
     apiCallsByOperation: { operation: string; calls: number; errors: number }[]
     llmTokensByModel: { model: string; tokens: number }[]
+    statementsByInputKind: { inputKind: string; statements: number; pages: number; ocrPages: number }[]
     vendorCallsByVendor: { vendor: string; calls: number; costPaise: number }[]
     daily: { day: string; meter: string; dimension: string; quantity: number; amountPaise: number }[]
   }
@@ -80,6 +81,9 @@ export async function buildStatement(client: pg.PoolClient, ctx: TenantContext, 
     overageLine('assessments', 'Lending assessments', 'per assessment', sum('assessments'), plan.monthlyAssessments, plan, plan.overage.perAssessmentPaise, 1),
     overageLine('estate_reports', 'Estate reports', 'per report', sum('estate_reports'), plan.monthlyEstateReports, plan, plan.overage.perEstateReportPaise, 1),
     overageLine('llm_tokens', 'AI narrative tokens', 'per 1,000 tokens', sum('llm_tokens'), plan.monthlyLlmTokens, plan, plan.overage.per1000TokensPaise, 1000),
+    overageLine('statements', 'Bank statements analysed', 'per statement', sum('statements'), plan.monthlyStatements, plan, plan.overage.perStatementPaise, 1),
+    overageLine('statement_pages', 'Bank statement pages parsed', 'per 100 pages', sum('statement_pages'), plan.monthlyStatementPages, plan, plan.overage.per100StatementPagesPaise, 100),
+    overageLine('statement_ocr_pages', 'Bank statement pages read with OCR', 'per page', sum('statement_ocr_pages'), plan.monthlyStatementOcrPages, plan, plan.overage.perStatementOcrPagePaise, 1),
     { code: 'vendor_pass_through', description: 'Third-party data costs, at cost', unit: 'at cost', used: sum('vendor_calls'), included: null, billable: null, unitPricePaise: null, amountPaise: vendorCost },
   ]
   return {
@@ -91,6 +95,8 @@ export async function buildStatement(client: pg.PoolClient, ctx: TenantContext, 
       apiCallsByOperation: [...new Set([...calls.keys(), ...errors.keys()])].sort()
         .map(operation => ({ operation, calls: calls.get(operation)?.q ?? 0, errors: errors.get(operation)?.q ?? 0 })),
       llmTokensByModel: [...group('llm_tokens')].map(([model, v]) => ({ model, tokens: v.q })),
+      statementsByInputKind: [...new Set([...group('statements').keys(), ...group('statement_pages').keys(), ...group('statement_ocr_pages').keys()])].sort()
+        .map(inputKind => ({ inputKind, statements: group('statements').get(inputKind)?.q ?? 0, pages: group('statement_pages').get(inputKind)?.q ?? 0, ocrPages: group('statement_ocr_pages').get(inputKind)?.q ?? 0 })),
       vendorCallsByVendor: [...vendors].map(([vendor, v]) => ({ vendor, calls: v.q, costPaise: v.a })),
       daily: rows,
     },

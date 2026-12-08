@@ -36,6 +36,10 @@
       "value": ""
     },
     {
+      "key": "statementSetId",
+      "value": ""
+    },
+    {
       "key": "assessmentId",
       "value": ""
     },
@@ -611,7 +615,7 @@
                 "statements"
               ]
             },
-            "description": "operationId: uploadStatement\n\nRequired scopes: statements:write\n\nUpload a customer's bank statement as multipart/form-data (`file`, and `password` for an encrypted PDF). Needs a consent for purpose bank_statement_analysis covering the statements scope. The file is scanned, stored encrypted and processed asynchronously; the response is 202 with the statement id. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Other refusals: 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / FILE_TYPE_MISMATCH, 422 FILE_REJECTED_BY_SCANNER / PASSWORD_REQUIRED / PASSWORD_INCORRECT / TOO_MANY_PAGES / STATEMENT_UNREADABLE, 503 VIRUS_SCANNER_UNAVAILABLE. A refused upload stores nothing."
+            "description": "operationId: uploadStatement\n\nRequired scopes: statements:write\n\nUpload a customer's bank statement as multipart/form-data (`file`, and `password` for an encrypted PDF). Needs a consent for purpose bank_statement_analysis covering the statements scope. The file is scanned, stored encrypted and processed asynchronously; the response is 202 with the statement id. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Other refusals: 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / FILE_TYPE_MISMATCH, 400 VALIDATION_ERROR (a malformed application_date), 402 PLAN_LIMIT_REACHED (a hard-capped plan: monthly statement allowance is used up), 422 FILE_REJECTED_BY_SCANNER / PASSWORD_REQUIRED / PASSWORD_INCORRECT / TOO_MANY_PAGES / STATEMENT_UNREADABLE, 503 VIRUS_SCANNER_UNAVAILABLE. A refused upload stores nothing."
           },
           "response": []
         },
@@ -645,6 +649,282 @@
               ]
             },
             "description": "operationId: getStatement\n\nRequired scopes: statements:read\n\nStatus, period, detected bank (template), balances and the parsing quality report of an uploaded statement. Read through the customer's consent for bank_statement_analysis; the read is audited. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        },
+        {
+          "name": "Get the analysis of a statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statements/{{statementId}}/analysis",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statements",
+                "{{statementId}}",
+                "analysis"
+              ],
+              "query": [
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: getStatementAnalysis\n\nRequired scopes: statements:read\n\nThe computed sections of the statement's analysis (monthly cash flow, income and salary, obligations and FOIR, balance behaviour, bounces and charges, cash, large and unusual transactions, categories, assumptions), with data freshness (analysed at, statement period, methodology version) and data completeness (months covered, rows and pages read, OCR pages, unclassified share, items that could not be evaluated). Decision support: every figure carries its assumptions and, where it rests on rows, their ids. Needs consent for bank_statement_analysis covering statements; the read is audited. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get the integrity signals of a statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statements/{{statementId}}/integrity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statements",
+                "{{statementId}}",
+                "integrity"
+              ],
+              "query": [
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: getStatementIntegrity\n\nRequired scopes: statements:read\n\nRisk signals for human review: inconsistencies in the document or its data (each with severity, evidence ids, a plain-language explanation and possible innocent causes), the summary (overall level, counts, what to check manually), the checks that could not be evaluated, the methodology version and a fixed disclaimer. A signal is never a conclusion and nothing here is a decision. Keys of the signals and the summary keep the snake_case they are stored with. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get the statement report (JSON or PDF)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statements/{{statementId}}/report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statements",
+                "{{statementId}}",
+                "report"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "json",
+                  "disabled": true
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: getStatementReport\n\nRequired scopes: statements:read\n\nThe standardised report of a statement: summary, income, obligations, cash flow (monthly series), integrity signals, parsing quality, assumptions and a disclaimer that the results are decision support requiring human review. `format=json` (default) or `format=pdf` (with a monthly credits and debits bar chart and a month-end balance line). Generated on demand from the stored analysis and never stored. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which)."
+          },
+          "response": []
+        },
+        {
+          "name": "List the transactions of a statement",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statements/{{statementId}}/transactions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statements",
+                "{{statementId}}",
+                "transactions"
+              ],
+              "query": [
+                {
+                  "key": "cursor",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Opaque cursor from the previous page's pagination.nextCursor"
+                },
+                {
+                  "key": "limit",
+                  "value": "50",
+                  "disabled": true,
+                  "description": "Page size (1-200)"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-11-01T00:00:00Z",
+                  "disabled": true,
+                  "description": "Transactions on or after this date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-11-30T23:59:59Z",
+                  "disabled": true,
+                  "description": "Transactions on or before this date (YYYY-MM-DD)"
+                },
+                {
+                  "key": "direction",
+                  "value": "credit",
+                  "disabled": true
+                },
+                {
+                  "key": "category",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Category code, e.g. SALARY, EMI, ATM"
+                },
+                {
+                  "key": "flag",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Rows carrying this flag, e.g. cash_deposit, cheque_bounce, own_transfer, recurring"
+                },
+                {
+                  "key": "needs_review",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Only rows the classifier could not settle (true) or only settled rows (false)"
+                },
+                {
+                  "key": "min_amount_paise",
+                  "value": "0",
+                  "disabled": true,
+                  "description": "Amount of the row (debit or credit), in paise, at least"
+                },
+                {
+                  "key": "max_amount_paise",
+                  "value": "0",
+                  "disabled": true,
+                  "description": "Amount of the row, in paise, at most"
+                },
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: listStatementTransactions\n\nRequired scopes: statements:read\n\nThe statement's transactions in date order, with category, confidence, who classified them, flags and the recognised merchant. The raw narration is included ONLY when the organisation's allow_raw_narration setting is on (default off). Filters: from / to (dates), direction, category, flag, needs_review and an amount range in paise. Keyset pagination: pass pagination.nextCursor back as cursor. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Before the statement is analysed the classification fields are null."
+          },
+          "response": []
+        },
+        {
+          "name": "Analyse several statements of a customer together",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"statement_ids\": [\n    \"3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/statement-sets",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "statement-sets"
+              ]
+            },
+            "description": "operationId: createStatementSet\n\nRequired scopes: statements:write\n\nCombine a customer's analysed statements (2 to 12) into one analysis: duplicate rows of overlapping periods of the same account are removed (same date, direction, amount and printed balance, and the same payment reference when both rows have one), matching debit and credit pairs across the customer's different accounts become own-account transfers, and the statements' integrity summaries are aggregated. Returns 202 with a set id; read it with GET /v1/statement-sets/{statementSetId} or wait for the statement_set.analysis_completed webhook. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 404 STATEMENT_NOT_FOUND (a statement is not this organisation's, not in this environment, or was deleted), 409 STATEMENT_NOT_ANALYSED, 422 STATEMENT_SET_MIXED_CUSTOMERS (a statement belongs to another customer)."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a statement set",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statement-sets/{{statementSetId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statement-sets",
+                "{{statementSetId}}"
+              ],
+              "query": [
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: getStatementSet\n\nRequired scopes: statements:read\n\nStatus, members, de-duplication statistics, own-account transfer pairs and, once completed, the combined analysis (the same sections as GET /v1/statements/{statementId}/analysis) and the aggregated integrity summaries. A set is deleted together with any of its statements. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 404 STATEMENT_SET_NOT_FOUND."
           },
           "response": []
         }
@@ -1037,7 +1317,7 @@
                 "webhooks"
               ]
             },
-            "description": "operationId: createWebhook\n\nRequired scopes: webhooks:manage\n\nHTTPS only, public addresses only, at most 10 per environment. Events: assessment.completed, estate_report.completed, consent.revoked, data.refreshed, key.expiring. The signing secret is returned once."
+            "description": "operationId: createWebhook\n\nRequired scopes: webhooks:manage\n\nHTTPS only, public addresses only, at most 10 per environment. Events: assessment.completed, estate_report.completed, consent.revoked, data.refreshed, key.expiring, statement.analysis_completed, statement_set.analysis_completed. The signing secret is returned once."
           },
           "response": []
         },

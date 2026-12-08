@@ -2,7 +2,7 @@ import { looksLikePersonName } from './ruleEngine'
 
 // ═══════════════════════════════════════════════════════════════
 // PII masking for anything that leaves our systems in an AI prompt (DPDP data minimisation).
-// Removes VPAs, emails, phone numbers, account / card / reference numbers, IFSC codes and,
+// Removes PANs, VPAs, emails, phone numbers, account / card / reference numbers, IFSC codes and,
 // where detectable, individuals' names. Business names are kept: they are the main
 // classification signal. User identity (name, mobile, email, ids) is never put in a prompt.
 // ═══════════════════════════════════════════════════════════════
@@ -13,6 +13,7 @@ import { looksLikePersonName } from './ruleEngine'
 const EMAIL_RE   = /[A-Z0-9._%+]+@[A-Z0-9\-]+(\.[A-Z0-9\-]+)+/gi
 const VPA_RE     = /[A-Z0-9._]{2,}@[A-Z][A-Z0-9]{1,}/gi
 const PHONE_RE   = /(\+?91[\s\-]?)?\b[6-9]\d{4}[\s\-]?\d{5}\b/g
+const PAN_RE     = /\b[A-Z]{5}\d{4}[A-Z]\b/gi
 const IFSC_RE    = /\b[A-Z]{4}0[A-Z0-9]{6}\b/gi
 const CARD_RE    = /\b[0-9X*]{4,}[\s\-]?[0-9X*]{2,}[\s\-]?[0-9X*]{2,}[\s\-]?\d{2,4}\b/gi
 const MASKED_ACC = /\b(X{2,}|\*{2,})\d{2,6}\b/gi
@@ -53,6 +54,7 @@ export function maskPersonNames(text: string, names: Array<string | null | undef
 export function maskForPrompt(text: string | null | undefined, personNames: Array<string | null | undefined> = []): string {
   if (!text) return ''
   let s = String(text)
+    .replace(PAN_RE, '[PAN]')
     .replace(EMAIL_RE, '[EMAIL]')
     .replace(VPA_RE, '[VPA]')
     .replace(PHONE_RE, '[PHONE]')

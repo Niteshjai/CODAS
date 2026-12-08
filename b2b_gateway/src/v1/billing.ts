@@ -11,15 +11,16 @@ import { component, successOf } from './schemas.js'
 const nInt = { type: ['integer', 'null'] }
 const Plan = component('Plan', {
   type: 'object',
-  required: ['code', 'name', 'monthlyFeePaise', 'perKeyPerMinute', 'perOrgPerMinute', 'dailyQuota', 'monthlyApiCalls', 'monthlyAssessments', 'monthlyEstateReports', 'monthlyLlmTokens', 'overageRule', 'overage'],
+  required: ['code', 'name', 'monthlyFeePaise', 'perKeyPerMinute', 'perOrgPerMinute', 'dailyQuota', 'monthlyApiCalls', 'monthlyAssessments', 'monthlyEstateReports', 'monthlyLlmTokens', 'monthlyStatements', 'monthlyStatementPages', 'monthlyStatementOcrPages', 'overageRule', 'overage'],
   properties: {
     code: { type: 'string' }, name: { type: 'string' }, monthlyFeePaise: { type: 'integer' },
     perKeyPerMinute: { type: 'integer' }, perOrgPerMinute: { type: 'integer' }, dailyQuota: { type: 'integer' },
     monthlyApiCalls: { ...nInt, description: 'null = unlimited' }, monthlyAssessments: nInt, monthlyEstateReports: nInt, monthlyLlmTokens: nInt,
+    monthlyStatements: { ...nInt, description: 'Bank statements accepted per month (null = unlimited)' }, monthlyStatementPages: { ...nInt, description: 'PDF pages parsed per month' }, monthlyStatementOcrPages: { ...nInt, description: 'Scanned pages read with OCR per month' },
     overageRule: { enum: ['hard_cap', 'bill'], description: 'hard_cap: 402 PLAN_LIMIT_REACHED at the allowance; bill: excess billed at the overage prices' },
     overage: {
-      type: 'object', required: ['per1000CallsPaise', 'perAssessmentPaise', 'perEstateReportPaise', 'per1000TokensPaise'],
-      properties: { per1000CallsPaise: { type: 'integer' }, perAssessmentPaise: { type: 'integer' }, perEstateReportPaise: { type: 'integer' }, per1000TokensPaise: { type: 'integer' } },
+      type: 'object', required: ['per1000CallsPaise', 'perAssessmentPaise', 'perEstateReportPaise', 'per1000TokensPaise', 'perStatementPaise', 'per100StatementPagesPaise', 'perStatementOcrPagePaise'],
+      properties: { per1000CallsPaise: { type: 'integer' }, perAssessmentPaise: { type: 'integer' }, perEstateReportPaise: { type: 'integer' }, per1000TokensPaise: { type: 'integer' }, perStatementPaise: { type: 'integer' }, per100StatementPagesPaise: { type: 'integer' }, perStatementOcrPagePaise: { type: 'integer' } },
     },
   },
 })
@@ -40,10 +41,11 @@ const Statement = component('UsageStatement', {
     },
     subtotalPaise: { type: 'integer' }, taxNote: { type: 'string' },
     usage: {
-      type: 'object', required: ['apiCallsByOperation', 'llmTokensByModel', 'vendorCallsByVendor', 'daily'],
+      type: 'object', required: ['apiCallsByOperation', 'llmTokensByModel', 'statementsByInputKind', 'vendorCallsByVendor', 'daily'],
       properties: {
         apiCallsByOperation: { type: 'array', items: { type: 'object', required: ['operation', 'calls', 'errors'], properties: { operation: { type: 'string' }, calls: { type: 'integer' }, errors: { type: 'integer' } } } },
         llmTokensByModel: { type: 'array', items: { type: 'object', required: ['model', 'tokens'], properties: { model: { type: 'string' }, tokens: { type: 'integer' } } } },
+        statementsByInputKind: { type: 'array', items: { type: 'object', required: ['inputKind', 'statements', 'pages', 'ocrPages'], properties: { inputKind: { type: 'string' }, statements: { type: 'integer' }, pages: { type: 'integer' }, ocrPages: { type: 'integer' } } } },
         vendorCallsByVendor: { type: 'array', items: { type: 'object', required: ['vendor', 'calls', 'costPaise'], properties: { vendor: { type: 'string' }, calls: { type: 'integer' }, costPaise: { type: 'integer' } } } },
         daily: {
           type: 'array',
@@ -66,12 +68,12 @@ export function registerBillingRoutes(app: FastifyInstance): void {
           properties: {
             plan: Plan, month: { type: 'string' },
             monthToDate: {
-              type: 'object', required: ['apiCalls', 'apiErrors', 'assessments', 'estateReports', 'llmTokens', 'vendorCalls', 'vendorCostPaise'],
-              properties: { apiCalls: { type: 'integer' }, apiErrors: { type: 'integer' }, assessments: { type: 'integer' }, estateReports: { type: 'integer' }, llmTokens: { type: 'integer' }, vendorCalls: { type: 'integer' }, vendorCostPaise: { type: 'integer' } },
+              type: 'object', required: ['apiCalls', 'apiErrors', 'assessments', 'estateReports', 'llmTokens', 'vendorCalls', 'vendorCostPaise', 'statements', 'statementPages', 'statementOcrPages'],
+              properties: { apiCalls: { type: 'integer' }, apiErrors: { type: 'integer' }, assessments: { type: 'integer' }, estateReports: { type: 'integer' }, llmTokens: { type: 'integer' }, vendorCalls: { type: 'integer' }, vendorCostPaise: { type: 'integer' }, statements: { type: 'integer' }, statementPages: { type: 'integer' }, statementOcrPages: { type: 'integer' } },
             },
             remaining: {
-              type: 'object', required: ['apiCalls', 'assessments', 'estateReports', 'llmTokens'],
-              description: 'null = no allowance (unlimited)', properties: { apiCalls: nInt, assessments: nInt, estateReports: nInt, llmTokens: nInt },
+              type: 'object', required: ['apiCalls', 'assessments', 'estateReports', 'llmTokens', 'statements', 'statementPages', 'statementOcrPages'],
+              description: 'null = no allowance (unlimited)', properties: { apiCalls: nInt, assessments: nInt, estateReports: nInt, llmTokens: nInt, statements: nInt, statementPages: nInt, statementOcrPages: nInt },
             },
           },
         }),

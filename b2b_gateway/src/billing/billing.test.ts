@@ -154,7 +154,7 @@ test('statements: included usage, overage at plan prices, vendor costs at cost, 
 test('CSV cells cannot inject spreadsheet formulas', () => {
   const csv = statementCsv({
     organizationId: 'x', environment: 'production', month: '2026-11', status: 'final', plan: { code: 'p', name: '=HYPERLINK("evil")', overageRule: 'bill' },
-    currency: 'INR', lines: [], subtotalPaise: 0, taxNote: 't', usage: { apiCallsByOperation: [], llmTokensByModel: [], vendorCallsByVendor: [], daily: [{ day: '2026-11-01', meter: 'api_calls', dimension: '+cmd', quantity: 1, amountPaise: 0 }] },
+    currency: 'INR', lines: [], subtotalPaise: 0, taxNote: 't', usage: { apiCallsByOperation: [], llmTokensByModel: [], statementsByInputKind: [], vendorCallsByVendor: [], daily: [{ day: '2026-11-01', meter: 'api_calls', dimension: '+cmd', quantity: 1, amountPaise: 0 }] },
     generatedAt: new Date().toISOString(),
   })
   assert.ok(!/(^|,)=HYPERLINK/m.test(csv) && !/(^|,)\+cmd/m.test(csv), csv)

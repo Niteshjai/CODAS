@@ -22,6 +22,10 @@ export const blobAad = (ctx: TenantContext, statementId: string, kind: BlobKind,
   `statement:${ctx.orgId}:${ctx.environment}:${statementId}:${kind}:${page}:${chunk}`
 export const narrationAad = (ctx: TenantContext, rowId: string) => `statement_transactions.narration:${ctx.orgId}:${ctx.environment}:${rowId}`
 export const referenceAad = (ctx: TenantContext, rowId: string) => `statement_transactions.reference:${ctx.orgId}:${ctx.environment}:${rowId}`
+export const merchantAad = (ctx: TenantContext, rowId: string) => `statement_transactions.merchant:${ctx.orgId}:${ctx.environment}:${rowId}`
+export const analysisAad = (ctx: TenantContext, analysisId: string) => `statement_analysis.result:${ctx.orgId}:${ctx.environment}:${analysisId}`
+
+export const integrityAad = (ctx: TenantContext, integrityId: string) => `statement_integrity.result:${ctx.orgId}:${ctx.environment}:${integrityId}`
 
 export const newDataKey = (): Buffer => randomBytes(32)
 export const wrapDataKey = (dek: Buffer, ctx: TenantContext, statementId: string): string => encryptField(dek.toString('base64'), dekAad(ctx, statementId))
@@ -52,3 +56,5 @@ export function openBlob(dek: Buffer, ctx: TenantContext, statementId: string, k
     return Buffer.concat([d.update(c.ciphertext), d.final()])
   }))
 }
+
+export const setAad = (ctx: TenantContext, setId: string) => `statement_sets.result:${ctx.orgId}:${ctx.environment}:${setId}`

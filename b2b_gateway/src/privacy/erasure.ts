@@ -52,7 +52,7 @@ export async function eraseCustomer(client: pg.PoolClient, ctx: TenantContext, c
     assessmentResultsDeleted: await n(`UPDATE b2b.assessments SET result_enc = NULL, request = '{}'::jsonb, status = CASE WHEN status IN ('queued', 'running', 'completed') THEN 'withdrawn' ELSE status END WHERE customer_id = $1 AND (result_enc IS NOT NULL OR request <> '{}'::jsonb OR status IN ('queued', 'running', 'completed'))`, [customerId]),
     estateReportsDeleted: await n(`UPDATE b2b.estate_reports SET result_enc = NULL, status = CASE WHEN status IN ('queued', 'running', 'completed') THEN 'withdrawn' ELSE status END WHERE customer_id = $1 AND (result_enc IS NOT NULL OR status IN ('queued', 'running', 'completed'))`, [customerId]),
     webhookEventsDeleted: await n(`DELETE FROM b2b.webhook_events WHERE payload->>'customerId' = $1`, [customerId]),
-    statementsDeleted: (await deleteStatements(client, ctx, { customerId }, 'customer_erasure')).statements,
+    ...await (async () => { const d = await deleteStatements(client, ctx, { customerId }, 'customer_erasure'); return { statementsDeleted: d.statements, statementSetsDeleted: d.sets } })(),
   }
   await client.query(`UPDATE b2b.end_customers SET status = 'erased', erased_at = NOW(), external_ref_hash = NULL WHERE id = $1`, [customerId])
 
@@ -67,6 +67,7 @@ export async function eraseCustomer(client: pg.PoolClient, ctx: TenantContext, c
     { check: 'feedback_comments', remaining: await remaining(`SELECT count(*) AS n FROM b2b.result_feedback WHERE comment_enc IS NOT NULL AND resource_id IN ${resourceIds}`) },
     { check: 'webhook_events', remaining: await remaining(`SELECT count(*) AS n FROM b2b.webhook_events WHERE payload->>'customerId' = $1`) },
     { check: 'statements', remaining: await remaining(`SELECT count(*) AS n FROM b2b.statements WHERE customer_id = $1`) },
+    { check: 'statement_sets', remaining: await remaining(`SELECT count(*) AS n FROM b2b.statement_sets WHERE customer_id = $1`) },
     { check: 'active_consents', remaining: await remaining(`SELECT count(*) AS n FROM b2b.consent_records WHERE customer_id = $1 AND revoked_at IS NULL`) },
     { check: 'institution_reference', remaining: await remaining(`SELECT count(*) AS n FROM b2b.end_customers WHERE id = $1 AND external_ref_hash IS NOT NULL`) },
   ]

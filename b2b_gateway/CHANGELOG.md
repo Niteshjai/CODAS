@@ -63,6 +63,24 @@ First version of the institution API.
   `needs_manual_review` status means the parse confidence was below the organisation's threshold).
   New key scopes `statements:write` and `statements:read`, consent purpose `bank_statement_analysis`
   and data scope `statements`. No template has been verified against real bank statements yet.
+- Bank statements (Phase 4; ADR 0014, additive): results and report for a statement. New operations
+  `GET /v1/statements/{id}/analysis` (`getStatementAnalysis`), `/integrity` (`getStatementIntegrity`),
+  `/report` (`getStatementReport`, JSON or PDF with `?format=pdf`) and `/transactions`
+  (`listStatementTransactions`, filters and cursor pagination; the raw narration only when the
+  organisation allows it), and statement sets: `POST /v1/customers/{id}/statement-sets`
+  (`createStatementSet`, 2 to 12 statements of one customer, async) and
+  `GET /v1/statement-sets/{id}` (`getStatementSet`: de-duplication of overlapping statements of one account,
+  own-account transfer pairing across accounts, combined analysis). The upload accepts an optional
+  `application_date` field, the reference of the future-date and cash-surge integrity signals
+  (`statement-integrity` 1.1.0). `GET /v1/statements/{id}` gains `applicationDate`, `analysis`, `integrity`
+  and `links`. The quality report names unreadable rows `rowsUnreadable` / `unreadableRows` /
+  `unreadableRowsTruncated` (warning `ROWS_UNREADABLE`); these replace the Phase 1 names of the same
+  counts, which were only in a preview. New webhook events
+  `statement.analysis_completed` and `statement_set.analysis_completed` (ids only). New meters
+  `statements`, `statement_pages`, `statement_ocr_pages` in `GET /v1/usage`, `GET /v1/billing/plan` and the
+  monthly statement, with plan allowances. New error codes `STATEMENT_NOT_ANALYSED`, `STATEMENT_SET_NOT_FOUND`,
+  `STATEMENT_SET_MIXED_CUSTOMERS`, `MEMBER_NOT_ANALYSED`. All results are decision support for human
+  review, never a decision.
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

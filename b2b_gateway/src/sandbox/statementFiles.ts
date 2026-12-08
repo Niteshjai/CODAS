@@ -3,6 +3,7 @@ import { zipSync, strToU8 } from 'fflate'
 import { Rng } from './rng.js'
 import { inr } from './bankStyles.js'
 import type { TxnMode } from '../statements/types.js'
+import { FICTIONAL_BANK_PRODUCERS } from '../statements/integrity/expectations.js'
 
 // Synthetic bank statement FILES for tests and the sandbox: digital PDF (real text layer), CSV, XLSX,
 // scanned-style PDF (page images only) and password-protected PDF, with the ground truth (the rows a
@@ -30,8 +31,42 @@ export interface GeneratedStatement {
   expected: { rows: ExpectedRow[]; openingPaise: number; closingPaise: number; periodStart: string; periodEnd: string; accountNumber: string; accountMasked: string; bankName: string }
 }
 
+/** A row given explicitly (statement personas, ground-truth tests): the balance is computed. */
+export interface ScriptedRow {
+  date: string; narration: string; debitPaise?: number; creditPaise?: number; mode: TxnMode; reference?: string | null
+  /** Print this balance instead of the computed one (integrity test sets: a broken balance, an edited amount, a copied page) */
+  printedBalancePaise?: number
+}
+
+/**
+ * PDF-level variants for the integrity test set (ADR 0014, Phase 3). Each one changes ONE thing about the
+ * file, so the signal it should raise is known. All of it is synthetic: nothing imitates a real bank's file.
+ */
+export interface PdfVariants {
+  /** Producer / Creator written into the PDF info (default: what the fictional bank's engine writes) */
+  producer?: string
+  creator?: string
+  /** PDF CreationDate / ModDate (default: creation two days after the period ends, no ModDate) */
+  creationDate?: Date
+  modDate?: Date
+  /** Append an incremental update (a second cross-reference section) to the file (not with a password) */
+  appendRevision?: boolean
+  /** Display-order row indexes whose amount cells are drawn in another font */
+  mixedFontRows?: number[]
+  /** Display-order row indexes whose narration cell gets other text drawn over it */
+  overdrawRows?: number[]
+  /** Shift every item of this page horizontally by dx points */
+  shiftPage?: { page: number; dx: number }
+  /** Draw a small image on this page */
+  imagePage?: number
+  /** This page has another size (Letter) */
+  oddSizePage?: number
+}
+
 export interface GenerateOptions {
   seed: string
+  /** Use these rows (in this order) instead of random ones; `rows` is then ignored */
+  script?: { openingPaise: number; rows: ScriptedRow[] }
   layout: LayoutId
   kind: FileKind
   rows?: number
@@ -48,6 +83,8 @@ export interface GenerateOptions {
   omitBalanceRows?: boolean
   /** Replace n rows' amount with garbage (unreadable rows a parser must reject) */
   garbleRows?: number
+  /** PDF-level variants (kind 'pdf' only) */
+  pdf?: PdfVariants
 }
 
 const MENU: { narration: (r: Rng) => string; dir: 'debit' | 'credit'; mode: TxnMode; min: number; max: number; ref?: boolean }[] = [
@@ -143,6 +180,16 @@ const ACCOUNT = '99900045672381'      // obviously synthetic
 const DEFAULT_PASSWORD = 'Test-Pass-4821'
 
 function buildRows(o: GenerateOptions): { rows: ExpectedRow[]; opening: number } {
+  if (o.script) {
+    let bal = o.script.openingPaise
+    return {
+      opening: o.script.openingPaise,
+      rows: o.script.rows.map(r => {
+        bal += (r.creditPaise ?? 0) - (r.debitPaise ?? 0)
+        return { date: r.date, valueDate: r.date, narration: r.narration, debitPaise: r.debitPaise ?? null, creditPaise: r.creditPaise ?? null, balancePaise: r.printedBalancePaise ?? bal, mode: r.mode, reference: r.reference ?? null }
+      }),
+    }
+  }
   const r = new Rng(`statement:${o.seed}:${o.layout}`)
   const n = o.rows ?? 24
   const opening = r.int(20000, 90000) * 100
@@ -178,18 +225,20 @@ const wrap = (text: string, width: number): string[] => {
 // ---- painters: the same layout drawn as a text PDF or as a page image --------------------------
 
 interface Painter {
-  page(): void
-  text(s: string, x: number, y: number, o: { w: number; align: 'left' | 'right'; bold?: boolean; size?: number }): void
+  page(o?: { letter?: boolean }): void
+  text(s: string, x: number, y: number, o: { w: number; align: 'left' | 'right'; bold?: boolean; size?: number; font?: string }): void
+  image?(png: Buffer, x: number, y: number, w: number, h: number): void
   finish(): Promise<Buffer>
 }
 
-function pdfPainter(password?: string): Painter {
-  const doc = new PDFDocument({ size: 'A4', margin: 36, autoFirstPage: false, ...(password ? { userPassword: password, ownerPassword: `${password}-owner`, pdfVersion: '1.7ext3' } : {}) })
+function pdfPainter(password?: string, info?: Record<string, unknown>): Painter {
+  const doc = new PDFDocument({ size: 'A4', margin: 36, autoFirstPage: false, ...(info ? { info } : {}), ...(password ? { userPassword: password, ownerPassword: `${password}-owner`, pdfVersion: '1.7ext3' } : {}) })
   const chunks: Buffer[] = []
   doc.on('data', c => chunks.push(c))
   return {
-    page: () => { doc.addPage() },
-    text: (s, x, y, o) => { doc.font(o.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(o.size ?? 7).text(s, x, y, o.align === 'right' ? { width: o.w, align: 'right', lineBreak: false } : { lineBreak: false }) },
+    page: o => { doc.addPage(o?.letter ? { size: 'LETTER', margin: 36 } : undefined) },
+    image: (png, x, y, w, h) => { doc.image(png, x, y, { width: w, height: h }) },
+    text: (s, x, y, o) => { doc.font(o.font ?? (o.bold ? 'Helvetica-Bold' : 'Helvetica')).fontSize(o.size ?? 7).text(s, x, y, o.align === 'right' ? { width: o.w, align: 'right', lineBreak: false } : { lineBreak: false }) },
     finish: () => new Promise(res => { doc.on('end', () => res(Buffer.concat(chunks))); doc.end() }),
   }
 }
@@ -222,15 +271,21 @@ async function imagePainter(): Promise<Painter> {
   }
 }
 
-function drawStatement(p: Painter, L: Layout, o: GenerateOptions, rows: ExpectedRow[], opening: number, closing: number, period: [string, string]): void {
+function drawStatement(base: Painter, L: Layout, o: GenerateOptions, rows: ExpectedRow[], opening: number, closing: number, period: [string, string], tiny?: Buffer): void {
+  const V = o.pdf ?? {}
+  let pageNo = 0
+  // every text of a page can be shifted (a page typeset with other margins)
+  const p: Painter = { ...base, text: (s, x, y, t) => base.text(s, x + (V.shiftPage && V.shiftPage.page === pageNo ? V.shiftPage.dx : 0), y, t) }
   const perPage = o.rowsPerPage ?? 20
   const wrapAt = o.wrapAt ?? 30
   const shown = o.newestFirst ? [...rows].reverse() : rows
   let y = 0
   let rowOnPage = 0
-  let pageNo = 0
+  let rowIndex = 0
   const header = () => {
-    p.page(); pageNo++
+    pageNo++
+    p.page({ letter: V.oddSizePage === pageNo })
+    if (V.imagePage === pageNo && tiny && base.image) base.image(tiny, 470, 24, 40, 40)
     p.text(L.bankName, 36, 40, { w: 400, align: 'left', bold: true, size: 11 })
     p.text(`${L.periodLabel}: ${L.date(period[0])} to ${L.date(period[1])}`, 36, 58, { w: 400, align: 'left' })
     p.text(`Account No: ${ACCOUNT}`, 36, 68, { w: 400, align: 'left' })
@@ -255,7 +310,10 @@ function drawStatement(p: Painter, L: Layout, o: GenerateOptions, rows: Expected
       for (const k of ['debit', 'credit', 'amount']) if (cells[k]) cells[k] = 'Rs.??'
       garble--
     }
-    for (const c of L.cols) if (cells[c.role]) p.text(cells[c.role], c.x, y, { w: c.w, align: c.align })
+    const mixed = V.mixedFontRows?.includes(rowIndex)
+    for (const c of L.cols) if (cells[c.role]) p.text(cells[c.role], c.x, y, { w: c.w, align: c.align, ...(mixed && ['debit', 'credit', 'amount'].includes(c.role) ? { font: 'Courier-Bold', size: 8 } : {}) })
+    if (V.overdrawRows?.includes(rowIndex)) p.text('REVERSAL ENTRY ADJ', L.cols.find(c => c.role === 'narration')!.x + 0.5, y + 0.5, { w: 150, align: 'left' })
+    rowIndex++
     for (let i = 1; i < lines.length; i++) p.text(lines[i], L.cols.find(c => c.role === 'narration')!.x, y + i * 9, { w: 150, align: 'left' })
     y += 11 + (lines.length - 1) * 9
     rowOnPage++
@@ -305,6 +363,25 @@ function xlsx(rows: string[][], dateCol: number, serials: boolean): Buffer {
   return Buffer.from(zipSync(files))
 }
 
+/**
+ * Append an incremental update (a new object, a second cross-reference section, a trailer pointing at the
+ * first with /Prev) to an unencrypted PDF, the way a tool that edits and saves the file again does.
+ */
+export function appendIncrementalUpdate(pdf: Buffer): Buffer {
+  const text = pdf.toString('latin1')
+  const prev = [...text.matchAll(/startxref\s+(\d+)/g)].pop()?.[1]
+  const size = /\/Size\s+(\d+)/.exec(text.slice(text.lastIndexOf('trailer')))?.[1]
+  const root = /\/Root\s+(\d+ \d+ R)/.exec(text.slice(text.lastIndexOf('trailer')))?.[1]
+  const info = /\/Info\s+(\d+ \d+ R)/.exec(text.slice(text.lastIndexOf('trailer')))?.[1]
+  if (!prev || !size || !root) throw new Error('not an unencrypted pdfkit file')
+  const n = Number(size)
+  const objStart = pdf.length + 1
+  const obj = `\n${n} 0 obj\n<< /Note (rev) >>\nendobj\n`
+  const xrefPos = pdf.length + obj.length
+  const xref = `xref\n${n} 1\n${String(objStart).padStart(10, '0')} 00000 n \ntrailer\n<< /Size ${n + 1} /Root ${root}${info ? ` /Info ${info}` : ''} /Prev ${prev} >>\nstartxref\n${xrefPos}\n%%EOF\n`
+  return Buffer.concat([pdf, Buffer.from(obj + xref, 'latin1')])
+}
+
 // ---- entry -------------------------------------------------------------------------------------
 
 export async function generateStatement(o: GenerateOptions): Promise<GeneratedStatement> {
@@ -325,9 +402,21 @@ export async function generateStatement(o: GenerateOptions): Promise<GeneratedSt
     bytes = xlsx(t, 0, !!o.xlsxDateSerials && o.layout === 'zenith')
     filename += '.xlsx'; contentType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   } else {
-    const p = o.kind === 'scanned_pdf' ? await imagePainter() : pdfPainter(password ?? undefined)
-    drawStatement(p, L, o, rows, opening, closing, period)
+    const V = o.pdf ?? {}
+    const created = V.creationDate ?? new Date(Date.parse(`${period[1]}T00:00:00Z`) + 2 * 86_400_000)
+    const info = o.kind === 'pdf' || o.kind === 'encrypted_pdf'
+      ? { Producer: V.producer ?? FICTIONAL_BANK_PRODUCERS[o.layout][0], Creator: V.creator ?? FICTIONAL_BANK_PRODUCERS[o.layout][0], CreationDate: created, ...(V.modDate ? { ModDate: V.modDate } : {}) }
+      : undefined
+    const p = o.kind === 'scanned_pdf' ? await imagePainter() : pdfPainter(password ?? undefined, info)
+    let tiny: Buffer | undefined
+    if (V.imagePage) {
+      const { createCanvas } = await import('@napi-rs/canvas')
+      const cv = createCanvas(40, 40); const cx = cv.getContext('2d'); cx.fillStyle = '#336699'; cx.fillRect(0, 0, 40, 40); cx.fillStyle = '#ffffff'; cx.fillRect(10, 10, 20, 20)
+      tiny = cv.toBuffer('image/png')
+    }
+    drawStatement(p, L, o, rows, opening, closing, period, tiny)
     bytes = await p.finish()
+    if (V.appendRevision) bytes = appendIncrementalUpdate(bytes)
     filename += '.pdf'
   }
   return {

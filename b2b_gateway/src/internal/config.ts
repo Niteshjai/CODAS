@@ -6,7 +6,7 @@ import { z } from 'zod'
 // INTERNAL_SERVICE_SECRET  must equal the backend's value (min 32 chars); signs the service tokens
 // BACKEND_INTERNAL_URL     base URL of the all-in-one backend (or any host serving every service)
 // SERVICE_URL_<NAME>       base URL of one service when they run separately (IDENTITY, ACCOUNTS,
-//                          COMMERCE); wins over BACKEND_INTERNAL_URL. Never the public edge: it
+//                          COMMERCE, SPEND); wins over BACKEND_INTERNAL_URL. Never the public edge: it
 //                          does not forward /internal/*.
 // Both are optional at startup (the gateway is deployed before the backend link exists); a call
 // without them fails with a 503-style error and the sweeps skip.
@@ -19,9 +19,10 @@ export const internalApiEnvShape = {
   SERVICE_URL_IDENTITY: z.preprocess(empty, z.string().url().optional()),
   SERVICE_URL_ACCOUNTS: z.preprocess(empty, z.string().url().optional()),
   SERVICE_URL_COMMERCE: z.preprocess(empty, z.string().url().optional()),
+  SERVICE_URL_SPEND: z.preprocess(empty, z.string().url().optional()),
 }
 
-export type InternalTarget = 'identity' | 'accounts' | 'commerce'
+export type InternalTarget = 'identity' | 'accounts' | 'commerce' | 'spend'
 
 export function internalSecret(env: NodeJS.ProcessEnv = process.env): string | undefined {
   return env.INTERNAL_SERVICE_SECRET?.trim() || undefined
@@ -32,5 +33,5 @@ export function serviceUrl(target: InternalTarget, env: NodeJS.ProcessEnv = proc
 }
 
 export function internalApiConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  return !!internalSecret(env) && (['identity', 'accounts', 'commerce'] as const).some(t => serviceUrl(t, env))
+  return !!internalSecret(env) && (['identity', 'accounts', 'commerce', 'spend'] as const).some(t => serviceUrl(t, env))
 }

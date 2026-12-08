@@ -11,8 +11,11 @@ import { flushBeforeClose, trackBackground } from '../db/tenantPool.js'
 //   estate_reports           dimension: methodology
 //   llm_tokens               dimension: model                 (input + output tokens)
 //   vendor_calls             dimension: vendor                (amount_paise: the vendor's cost)
+//   statements               dimension: input kind            (an accepted statement upload, ADR 0014)
+//   statement_pages          dimension: input kind            (pages of a PDF statement that were parsed)
+//   statement_ocr_pages      dimension: input kind            (pages of a scanned PDF read with OCR)
 
-export type Meter = 'api_calls' | 'api_errors' | 'assessments' | 'estate_reports' | 'llm_tokens' | 'vendor_calls'
+export type Meter = 'api_calls' | 'api_errors' | 'assessments' | 'estate_reports' | 'llm_tokens' | 'vendor_calls' | 'statements' | 'statement_pages' | 'statement_ocr_pages'
 
 export async function meter(client: pg.PoolClient, ctx: TenantContext, m: Meter, dimension: string, quantity = 1, amountPaise = 0): Promise<void> {
   await client.query(`

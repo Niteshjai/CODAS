@@ -3,7 +3,7 @@ import { CATEGORIES, CATEGORY_BY_ID, CategoryGroup } from './categoryConfig'
 import { normaliseMerchant } from './merchantNormaliser'
 import { classifyByRulesPure, isDirectionCompatible, looksLikePersonName, RuleResult } from './ruleEngine'
 import { maskForPrompt, maskMerchant, amountBand } from './piiMasker'
-import { CLAUDE_MODELS, generateJSON, describeClaudeError } from '../ai/claudeClient'
+import { CLAUDE_MODELS, generateJSON, describeClaudeError, ClaudeUsage } from '../ai/claudeClient'
 import { aiHealth } from '../ai/aiHealth'
 import { logger } from '../utils/logger'
 
@@ -197,8 +197,9 @@ export function buildClassificationPrompt(items: AiItem[], fewShots: FewShot[]):
   ].join('\n')
 }
 
-/** Default AI layer: one structured-output call per batch via the shared Claude client. */
-export const claudeBatchClassifier: AiBatchClassifier = async (items, fewShots) => {
+/** One structured-output call per batch via the shared Claude client; `usage` collects token counts. */
+export function createClaudeBatchClassifier(usage?: ClaudeUsage): AiBatchClassifier {
+  return async (items, fewShots) => {
   const out = await generateJSON<{ results: AiLabel[] }>({
     model: CLAUDE_MODELS.fast,
     system: CLASSIFICATION_SYSTEM,
@@ -206,13 +207,18 @@ export const claudeBatchClassifier: AiBatchClassifier = async (items, fewShots) 
     schema: CLASSIFICATION_SCHEMA,
     maxTokens: 200 + items.length * 120,
     effort: 'low',
+    usage,
   })
   return Array.isArray(out?.results) ? out.results : []
+  }
 }
+
+/** Default AI layer. */
+export const claudeBatchClassifier: AiBatchClassifier = createClaudeBatchClassifier()
 
 // ─── Memory lookups ───────────────────────────────────────────────────────────
 
-async function loadMemory(pool: Pool, userId: string, merchants: string[]): Promise<{
+async function loadMemory(pool: Pool, userId: string | null, merchants: string[]): Promise<{
   user: Map<string, MemoryRow>; global: Map<string, MemoryRow>
 }> {
   const keys = Array.from(new Set(merchants.map((m) => m.toUpperCase())))
@@ -220,7 +226,7 @@ async function loadMemory(pool: Pool, userId: string, merchants: string[]): Prom
   const res = await pool.query<MemoryRow>(`
     SELECT merchant_name, category, subcategory, category_group, confidence, source, user_id
       FROM merchant_category_map
-     WHERE (user_id = $1 AND UPPER(merchant_name) = ANY($2::text[]))
+     WHERE ($1::uuid IS NOT NULL AND user_id = $1 AND UPPER(merchant_name) = ANY($2::text[]))
         OR (user_id IS NULL AND UPPER(merchant_name) = ANY($3::text[]))
   `, [userId, keys, [...keys, ...firstWords]])
   const user = new Map<string, MemoryRow>()
@@ -252,7 +258,8 @@ export async function getFewShotExamples(pool: Pool, userId: string, limit = MAX
 
 export async function classifyTransactions(
   pool: Pool,
-  userId: string,
+  /** null = no user scope (the gateway's statement classification): global merchant map and rules only, nothing learned. */
+  userId: string | null,
   txs: PipelineTx[],
   opts: { ai?: AiBatchClassifier | null; learn?: boolean } = {},
 ): Promise<PipelineRun> {
@@ -316,7 +323,7 @@ export async function classifyTransactions(
   let aiStatus: AiStatus = unsure.length === 0 ? 'not_needed' : ai ? 'used' : 'disabled'
   const aiLabels = new Map<string, AiLabel>()
   if (unsure.length > 0 && ai) {
-    const fewShots = await getFewShotExamples(pool, userId)
+    const fewShots = userId ? await getFewShotExamples(pool, userId) : []
     for (let i = 0; i < unsure.length; i += AI_BATCH_SIZE) {
       const batch = unsure.slice(i, i + AI_BATCH_SIZE)
       try {
@@ -351,7 +358,7 @@ export async function classifyTransactions(
         'claude_ai', label.reason || 'Classified by AI', 'ai')
       results.set(tx.key, r)
       byLayer.ai++
-      if (opts.learn !== false && r.confidence >= 85 && !looksLikePersonName(merchant) && merchant !== 'Unknown') {
+      if (userId && opts.learn !== false && r.confidence >= 85 && !looksLikePersonName(merchant) && merchant !== 'Unknown') {
         await rememberAiLabel(pool, userId, merchant, r)
       }
       continue

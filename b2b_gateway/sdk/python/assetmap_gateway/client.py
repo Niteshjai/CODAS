@@ -276,6 +276,62 @@ class AssetMapClient(object):
         """
         return self._request("GET", "/v1/statements/{statementId}", path={"statementId": statement_id}, query={"consentId": consent_id}, body=None, idempotent=False)
 
+    def get_statement_analysis(self, statement_id, *, consent_id=None):
+        """Get the analysis of a statement (GET /v1/statements/{statementId}/analysis)
+
+        Scopes: statements:read.
+
+        Query: consent_id.
+        """
+        return self._request("GET", "/v1/statements/{statementId}/analysis", path={"statementId": statement_id}, query={"consentId": consent_id}, body=None, idempotent=False)
+
+    def get_statement_integrity(self, statement_id, *, consent_id=None):
+        """Get the integrity signals of a statement (GET /v1/statements/{statementId}/integrity)
+
+        Scopes: statements:read.
+
+        Query: consent_id.
+        """
+        return self._request("GET", "/v1/statements/{statementId}/integrity", path={"statementId": statement_id}, query={"consentId": consent_id}, body=None, idempotent=False)
+
+    def get_statement_report(self, statement_id, *, format=None, consent_id=None):
+        """Get the statement report (JSON or PDF) (GET /v1/statements/{statementId}/report)
+
+        Scopes: statements:read.
+
+        Query: format, consent_id.
+        """
+        return self._request("GET", "/v1/statements/{statementId}/report", path={"statementId": statement_id}, query={"format": format, "consentId": consent_id}, body=None, idempotent=False)
+
+    def list_statement_transactions(self, statement_id, *, cursor=None, limit=None, from_=None, to=None, direction=None, category=None, flag=None, needs_review=None, min_amount_paise=None, max_amount_paise=None, consent_id=None):
+        """List the transactions of a statement (GET /v1/statements/{statementId}/transactions)
+
+        Scopes: statements:read.
+
+        Query: cursor, limit, from_, to, direction, category, flag, needs_review, min_amount_paise, max_amount_paise, consent_id.
+        """
+        return self._request("GET", "/v1/statements/{statementId}/transactions", path={"statementId": statement_id}, query={"cursor": cursor, "limit": limit, "from": from_, "to": to, "direction": direction, "category": category, "flag": flag, "needs_review": needs_review, "min_amount_paise": min_amount_paise, "max_amount_paise": max_amount_paise, "consentId": consent_id}, body=None, idempotent=False)
+
+    def iterate_statement_transactions(self, statement_id, **query):
+        """Yield every item of list_statement_transactions, following pagination.nextCursor until the last page."""
+        return self._iterate(self.list_statement_transactions, (statement_id,), query, ["data"])
+
+    def create_statement_set(self, customer_id, body, *, idempotency_key=None):
+        """Analyse several statements of a customer together (POST /v1/customers/{customerId}/statement-sets)
+
+        Scopes: statements:write.
+        """
+        return self._request("POST", "/v1/customers/{customerId}/statement-sets", path={"customerId": customer_id}, query={}, body=body, idempotent=True, idempotency_key=idempotency_key)
+
+    def get_statement_set(self, statement_set_id, *, consent_id=None):
+        """Get a statement set (GET /v1/statement-sets/{statementSetId})
+
+        Scopes: statements:read.
+
+        Query: consent_id.
+        """
+        return self._request("GET", "/v1/statement-sets/{statementSetId}", path={"statementSetId": statement_set_id}, query={"consentId": consent_id}, body=None, idempotent=False)
+
     def list_assessments(self, customer_id, *, cursor=None, limit=None):
         """List a customer's assessments (GET /v1/customers/{customerId}/assessments)
 
@@ -491,4 +547,4 @@ class AssetMapClient(object):
         return self._request("POST", "/v1/sandbox/reset", path={}, query={}, body=None, idempotent=True, idempotency_key=idempotency_key)
 
 API_VERSION = "1.0.0"
-WEBHOOK_EVENT_TYPES = ("assessment.completed", "estate_report.completed", "consent.revoked", "data.refreshed", "key.expiring", "webhook.test",)
+WEBHOOK_EVENT_TYPES = ("assessment.completed", "estate_report.completed", "consent.revoked", "data.refreshed", "key.expiring", "statement.analysis_completed", "statement_set.analysis_completed", "webhook.test",)

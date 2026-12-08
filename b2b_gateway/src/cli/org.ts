@@ -17,7 +17,8 @@
 //   npm run org -- set-retention <orgId> --env ... --operator <you> [--grace-days 0] [--on-consent-end delete|anonymise]
 //                  [--result-days 365] [--webhook-log-days 90]
 //   npm run org -- set-statement-settings <orgId> --env ... --operator <you> [--retention-days 30] [--allow-raw-narration true|false]
-//                  [--confidence-threshold 0.8] [--ai-classification true|false] [--large-txn-rupees 200000|none]   (ADR 0014)
+//                  [--confidence-threshold 0.8] [--ai-classification true|false] [--large-txn-rupees 200000|none]
+//                  [--low-balance-rupees 5000|none] [--count-possible-own-transfers-as-income true|false]   (ADR 0014)
 //   npm run org -- key-usage                                       ciphertexts per field-encryption key id
 //   npm run org -- reencrypt --operator <you> [--dry-run]          move every ciphertext to the active key
 //   npm run org -- export-audit <orgId> [--from <iso>] [--to <iso>] > audit.ndjson   (verified chain export)
@@ -162,10 +163,13 @@ async function main(): Promise<void> {
     case 'set-statement-settings': {
       const bool = (name: string): boolean | undefined => (flags[name] === undefined ? undefined : flags[name] === 'true')
       const large = flags['large-txn-rupees']
+      const low = flags['low-balance-rupees']
       const s = await setStatementSettings(positional[0], env(), {
         retentionDays: num('retention-days') ?? undefined, allowRawNarration: bool('allow-raw-narration'), parseConfidenceThreshold: num('confidence-threshold') ?? undefined,
         aiClassificationEnabled: bool('ai-classification'),
         largeTxnThresholdPaise: large === undefined ? undefined : large === 'none' ? null : Math.round(Number(large) * 100),
+        lowBalanceThresholdPaise: low === undefined ? undefined : low === 'none' ? null : Math.round(Number(low) * 100),
+        countPossibleOwnTransfersAsIncome: bool('count-possible-own-transfers-as-income'),
       }, { operator: need('operator') })
       console.log(JSON.stringify(s, null, 2))
       return

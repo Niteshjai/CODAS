@@ -6,7 +6,7 @@
 
 export type SourceFormat = 'pdf' | 'csv' | 'xlsx'
 export type InputKind = 'digital_pdf' | 'scanned_pdf' | 'csv' | 'xlsx'
-export type StatementStatus = 'received' | 'processing' | 'parsed' | 'needs_manual_review' | 'failed'
+export type StatementStatus = 'received' | 'processing' | 'parsed' | 'analysing' | 'analysed' | 'needs_manual_review' | 'failed'
 
 /** One cell of a table row: text and its horizontal extent (PDF points, or the column index for CSV / XLSX). */
 export interface Cell { text: string; x0: number; x1: number }
@@ -26,7 +26,9 @@ export interface StatementDoc {
 
 /** A raw text item as pdf.js reports it. Stored (encrypted) so the async job never needs the password. */
 export interface TextItem { s: string; x: number; y: number; w: number; h: number; f: string }
-export interface ExtractPage { pageNo: number; width: number; height: number; items: TextItem[] }
+/** Embedded images of a page (Phase 3, optional: extracts stored by Phase 1 and 2 do not have it). Boxes are in PDF points, capped. */
+export interface PageImages { count: number; boxes: { x: number; y: number; w: number; h: number }[] }
+export interface ExtractPage { pageNo: number; width: number; height: number; items: TextItem[]; images?: PageImages }
 export interface PdfExtract {
   version: 1
   kind: 'pdf'

@@ -110,6 +110,33 @@ test('unconfigured, unreachable and error answers become InternalCallError with 
   await assert.rejects(new BackendClient({ env: env() }).existingUsers(['a']), (e: any) => e.status === 502)
 })
 
+test('classifyStatementRows: POST /internal/spend/classify with a token for spend, the SERVICE_URL_SPEND target, and a validated answer', async () => {
+  const item = { key: 'k1', narration: 'ATM-CASH', amountPaise: 1000, type: 'debit' as const, date: '2026-05-01' }
+  const out = { results: [{ key: 'k1', category: 'ATM', subcategory: 'Cash', categoryGroup: 'transfer', confidence: 90, layer: 'rules', classifiedBy: 'rule_engine', isRecurring: false, isEmi: false, needsReview: false, merchantName: 'ATM', mode: 'ATM' }], aiStatus: 'not_needed', aiUsage: null }
+  respond = res => res.end(JSON.stringify({ success: true, data: out }))
+  const c = new BackendClient({ env: env({ BACKEND_INTERNAL_URL: 'http://127.0.0.1:1', SERVICE_URL_SPEND: base }) })
+  assert.deepEqual(await c.classifyStatementRows([item], { ai: false }), out)
+  assert.equal(lastReq.method, 'POST')
+  assert.equal(lastReq.url, '/internal/spend/classify')
+  assert.deepEqual(JSON.parse(lastReq.body!), { items: [item], ai: false })
+  const claims = verifyLikeBackend(lastReq.token!, 'spend')
+  assert.equal(claims.iss, 'gateway')
+  assert.equal(claims.sub, undefined, 'no user: statements are not tied to an AssetMap user')
+
+  // falls back to BACKEND_INTERNAL_URL like the other targets
+  await new BackendClient({ env: env() }).classifyStatementRows([item], { ai: true })
+  assert.equal(JSON.parse(lastReq.body!).ai, true)
+
+  // an answer that does not match the request is refused, as is an unreachable or refusing backend
+  respond = res => res.end(JSON.stringify({ success: true, data: { ...out, results: [] } }))
+  await assert.rejects(c.classifyStatementRows([item], { ai: false }), (e: any) => e instanceof InternalCallError && e.status === 502)
+  respond = res => { res.statusCode = 403; res.end(JSON.stringify({ success: false, error: { code: 'FORBIDDEN', message: 'nope' } })) }
+  await assert.rejects(c.classifyStatementRows([item], { ai: false }), (e: any) => e.status === 403)
+  await assert.rejects(new BackendClient({ env: env({ BACKEND_INTERNAL_URL: 'http://127.0.0.1:1' }) }).classifyStatementRows([item], { ai: false }), (e: any) => e.status === 503)
+  assert.equal(serviceUrl('spend', { SERVICE_URL_SPEND: 'http://s', BACKEND_INTERNAL_URL: 'http://b' } as any), 'http://s')
+  assert.equal(internalApiConfigured({ INTERNAL_SERVICE_SECRET: SECRET, SERVICE_URL_SPEND: 'http://s' } as any), true)
+})
+
 test('config helpers', () => {
   assert.equal(internalSecret({ INTERNAL_SERVICE_SECRET: '  s  ' } as any), 's')
   assert.equal(internalApiConfigured({} as any), false)
