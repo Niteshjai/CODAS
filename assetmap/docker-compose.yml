@@ -73,6 +73,7 @@ services:
       - ./backend/src/db/migrations/059_service_role_grants.sql:/docker-entrypoint-initdb.d/59-059_service_role_grants.sql
       - ./backend/src/db/migrations/060_gateway_consents_erasure.sql:/docker-entrypoint-initdb.d/60-060_gateway_consents_erasure.sql
       - ./backend/src/db/migrations/061_two_factor_columns.sql:/docker-entrypoint-initdb.d/61-061_two_factor_columns.sql
+      - ./backend/src/db/migrations/062_b2b_statements.sql:/docker-entrypoint-initdb.d/62-062_b2b_statements.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

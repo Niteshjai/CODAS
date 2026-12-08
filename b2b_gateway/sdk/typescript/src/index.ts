@@ -31,8 +31,8 @@ export type Pagination = {
 export type Consent = {
   id: string
   customerId: string
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
-  dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
+  dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
   status: "active" | "expired" | "revoked"
   grantedAt: string
   expiresAt: string
@@ -85,7 +85,7 @@ export type ConsentReceipt = {
 export type IngestSummary = {
   batchId: string
   consentId: string
-  storedScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
+  storedScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
   accounts: {
     received: number
     stored: number
@@ -107,14 +107,14 @@ export type IngestSummary = {
 
 export type ConsentUsed = {
   id: string
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   expiresAt: string
 }
 
 /** Data scopes this response covers, and those it would cover but the consent does not (their data is left out) */
 export type ScopeCoverage = {
-  included: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
-  omitted: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
+  included: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
+  omitted: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
 }
 
 export type Holding = {
@@ -337,6 +337,48 @@ export type InsuranceGaps = {
   reasonCodes: string[]
   disclaimer: string
   dataFreshness: DataFreshness
+}
+
+export type StatementReceived = {
+  statementId: string
+  /** Processing happens asynchronously: poll GET /v1/statements/{statementId} */
+  status: "received"
+}
+
+export type Statement = {
+  statementId: string
+  customerId: string
+  consent: ConsentUsed
+  /** needs_manual_review: parsing confidence was below the organisation's threshold (or the text could not be read); nothing was guessed */
+  status: "received" | "processing" | "parsed" | "needs_manual_review" | "failed"
+  sourceFormat: "pdf" | "csv" | "xlsx"
+  /** scanned_pdf is read with OCR, which is lower accuracy (qualityReport.warnings has OCR_LOWER_ACCURACY) */
+  inputKind: "digital_pdf" | "scanned_pdf" | "csv" | "xlsx"
+  passwordProtected: boolean
+  /** The template that read the statement, or "generic". No template has been verified against real bank statements yet */
+  bankDetected: null | string
+  templateVersion: null | string
+  /** "XX" and the last 4 characters of the account number; the number itself is never stored */
+  accountMasked: null | string
+  period: {
+    start: null | string
+    end: null | string
+  }
+  /** Indian rupees */
+  balances: {
+    opening: null | number
+    closing: null | number
+  }
+  /** 0 to 1; see the confidence model in ADR 0014 */
+  parseConfidence: null | number
+  pageCount: null | number
+  /** Counts, reason codes and page / row positions: pages and rows parsed, rows rejected (code and position, never values), confidence components, warnings */
+  qualityReport: Record<string, unknown>
+  failureCode: null | string
+  receivedAt: string
+  parsedAt: null | string
+  /** The file, its extract and the rows are deleted at the latest then (the organisation's statement retention, default 30 days), or earlier if consent ends */
+  retentionUntil: string
 }
 
 export type PackRequested = {
@@ -822,7 +864,7 @@ export type CheckAuthResponse = {
     environment: "sandbox" | "production"
     keyId: string
     keyPrefix: string
-    scopes: Array<"assets:read" | "cashflow:read" | "score:read" | "estate:read" | "consent:write" | "data:write" | "webhooks:manage" | "audit:read">
+    scopes: Array<"assets:read" | "cashflow:read" | "score:read" | "estate:read" | "consent:write" | "data:write" | "webhooks:manage" | "audit:read" | "statements:read" | "statements:write">
     expiresAt: string
     signingRequired: boolean
     ipAllowlist: string[]
@@ -885,8 +927,8 @@ export interface RecordConsentParams {
   customerId: string
 }
 export type RecordConsentBody = {
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
-  dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
+  dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
   /** RFC 3339 with offset; not in the future */
   grantedAt: string
   /** RFC 3339 with offset; at most 3650 days after grantedAt */
@@ -923,8 +965,8 @@ export type RevokeConsentResponse = {
   data: {
     id: string
     customerId: string
-    purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
-    dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions">
+    purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
+    dataScopes: Array<"accounts" | "investments" | "insurance" | "liabilities" | "property" | "transactions" | "statements">
     status: "active" | "expired" | "revoked"
     grantedAt: string
     expiresAt: string
@@ -996,7 +1038,7 @@ export interface ListHoldingsParams {
   /** Customer id */
   customerId: string
   /** Why the data is needed; a consent for this purpose must cover the data */
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   /** Use this consent (default: the valid consent for the purpose that covers the most) */
   consentId?: string
   /** Opaque cursor from the previous page's pagination.nextCursor */
@@ -1020,7 +1062,7 @@ export interface GetNetWorthParams {
   /** Customer id */
   customerId: string
   /** Why the data is needed; a consent for this purpose must cover the data */
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   /** Use this consent (default: the valid consent for the purpose that covers the most) */
   consentId?: string
 }
@@ -1033,7 +1075,7 @@ export interface GetCashflowParams {
   /** Customer id */
   customerId: string
   /** Why the data is needed; a consent for this purpose must cover the data */
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   /** Use this consent (default: the valid consent for the purpose that covers the most) */
   consentId?: string
   /** Months of history, ending with the latest transaction month */
@@ -1048,13 +1090,33 @@ export interface GetInsuranceGapsParams {
   /** Customer id */
   customerId: string
   /** Why the data is needed; a consent for this purpose must cover the data */
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   /** Use this consent (default: the valid consent for the purpose that covers the most) */
   consentId?: string
 }
 export type GetInsuranceGapsResponse = {
   success: true
   data: InsuranceGaps
+}
+
+export interface UploadStatementParams {
+  /** Customer id */
+  customerId: string
+}
+export type UploadStatementResponse = {
+  success: true
+  data: StatementReceived
+}
+
+export interface GetStatementParams {
+  /** Statement id */
+  statementId: string
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type GetStatementResponse = {
+  success: true
+  data: Statement
 }
 
 export interface ListAssessmentsParams {
@@ -1154,7 +1216,7 @@ export interface GetWealthSummaryParams {
   /** Customer id */
   customerId: string
   /** Why the data is needed; a consent for this purpose must cover the data */
-  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+  purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
   /** Use this consent (default: the valid consent for the purpose that covers the most) */
   consentId?: string
 }
@@ -1411,7 +1473,7 @@ export type ListSandboxPersonasResponse = {
     traits: string[]
     customerId: null | string
     consents: Array<{
-      purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+      purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
       consentId: string
       status?: "active" | "expired" | "revoked"
     }>
@@ -1427,7 +1489,7 @@ export type ResetSandboxResponse = {
       personaId: string
       customerId: string
       consents: Array<{
-        purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory"
+        purpose: "credit_assessment" | "wealth_advisory" | "estate_planning" | "insurance_advisory" | "bank_statement_analysis"
         consentId: string
         status?: "active" | "expired" | "revoked"
       }>
@@ -1785,6 +1847,16 @@ export class AssetMapClient {
   /** Insurance coverage and nominee gaps Scopes: assets:read. (GET /v1/customers/{customerId}/insurance-gaps) */
   async getInsuranceGaps(params: GetInsuranceGapsParams, options: RequestOptions = {}): Promise<GetInsuranceGapsResponse> {
     return this.request<GetInsuranceGapsResponse>('GET', '/v1/customers/{customerId}/insurance-gaps', { params, pathNames: ["customerId"], queryNames: ["purpose","consentId"], idempotent: false }, options)
+  }
+
+  /** Upload a bank statement Scopes: statements:write. (POST /v1/customers/{customerId}/statements) */
+  async uploadStatement(params: UploadStatementParams, options: RequestOptions = {}): Promise<UploadStatementResponse> {
+    return this.request<UploadStatementResponse>('POST', '/v1/customers/{customerId}/statements', { params, pathNames: ["customerId"], queryNames: [], idempotent: true }, options)
+  }
+
+  /** Get a statement's status and parse quality Scopes: statements:read. (GET /v1/statements/{statementId}) */
+  async getStatement(params: GetStatementParams, options: RequestOptions = {}): Promise<GetStatementResponse> {
+    return this.request<GetStatementResponse>('GET', '/v1/statements/{statementId}', { params, pathNames: ["statementId"], queryNames: ["consentId"], idempotent: false }, options)
   }
 
   /** List a customer's assessments Scopes: score:read. (GET /v1/customers/{customerId}/assessments) */

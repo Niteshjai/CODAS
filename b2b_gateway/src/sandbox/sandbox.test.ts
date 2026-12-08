@@ -15,6 +15,7 @@ import { tenantRoleConfinedCheck } from '../health/tenancyChecks.js'
 import { ItemRejected, parseAmount, parseDate, parseDirection } from '../ingest/normalise.js'
 import { PERSONAS, generatePersona } from './personas.js'
 import { DEMO_CUSTOMERS, listSandboxCustomers, seedSandbox } from './seed.js'
+import { PURPOSES } from '../consent/vocabulary.js'
 import { beginVendorCall } from './vendorGuard.js'
 
 const app: FastifyInstance = await testApp()
@@ -103,7 +104,7 @@ test('a new organisation gets a seeded sandbox: every persona with consents and 
   assert.equal(listed.length, PERSONAS.length + DEMO_CUSTOMERS.length)
   for (const p of listed.filter(x => !x.id.startsWith('demo_'))) {
     assert.ok(p.customerId, p.id)
-    assert.equal(p.consents.filter(c => c.status === 'active').length, 4, `${p.id}: one consent per purpose`)
+    assert.equal(p.consents.filter(c => c.status === 'active').length, PURPOSES.length, `${p.id}: one consent per purpose`)
   }
   const ingest = await withTenant(S.ctx(), c => c.query(`
     SELECT count(*)::int AS batches, sum(accounts_stored)::int AS accounts, sum(txns_stored)::int AS txns, sum(items_rejected)::int AS rejected

@@ -12,6 +12,8 @@ import { appendAuditEvent } from '../audit/auditLog.js'
 import { redis, withRedisDeadline } from '../db/redisSafe.js'
 import { assertOrgCanAccess } from '../tenancy/orgAccess.js'
 import { tenantContext, withTenant, type TenantContext } from '../tenancy/context.js'
+import { b2bConfig } from '../config/b2bConfig.js'
+import { parseUpload } from '../statements/multipart.js'
 
 // The request pipeline for every /v1 route, in order:
 //   1. authenticate (API key; mTLS-ready strategy chain)    401
@@ -39,6 +41,10 @@ declare module 'fastify' {
     deprecated?: { since: string; sunset: string; link: string }
     /** OpenAPI overrides for responses that are not JSON (e.g. a PDF). */
     openapiResponses?: Record<string, unknown>
+    /** Accept multipart/form-data on this route (file uploads); every other /v1 route still accepts JSON only */
+    multipart?: boolean
+    /** OpenAPI request body for a route without schema.body (multipart uploads) */
+    openapiRequestBody?: Record<string, unknown>
   }
 }
 
@@ -79,6 +85,31 @@ export function applyV1Pipeline(app: FastifyInstance): void {
     } catch (err) {
       done(Object.assign(err as Error, { statusCode: 400 }), undefined)
     }
+  })
+
+  // Multipart uploads (statements) on routes that opt in with config.multipart. Same rule as JSON: the
+  // exact bytes go to request.rawBody (signing and idempotency hash them), then the buffered body is parsed.
+  // The cap is the file limit plus form overhead; busboy enforces the file limit itself.
+  const multipartLimit = () => b2bConfig().statements.maxFileBytes + 1024 * 1024
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: multipartLimit() }, (req, body, done) => {
+    const buf = body as Buffer
+    req.rawBody = buf
+    if (!req.routeOptions.config?.multipart) return done(Object.assign(new Error('Unsupported media type'), { statusCode: 415 }), undefined)
+    parseUpload(buf, String(req.headers['content-type']), { maxFileBytes: b2bConfig().statements.maxFileBytes })
+      .then(parts => done(null, parts), err => done(err as Error, undefined))
+  })
+  // Before the body is read: a multipart body on a JSON route is refused outright, and an upload must
+  // come with a valid API key and a declared length within the limit, so nobody buffers 20 MB for free.
+  app.addHook('preParsing', async (req: FastifyRequest, _reply: FastifyReply, payload) => {
+    const type = String(req.headers['content-type'] ?? '')
+    if (!type.toLowerCase().startsWith('multipart/form-data')) return payload
+    if (!req.routeOptions.config?.multipart) throw new ApiError(415, 'UNSUPPORTED_MEDIA_TYPE', 'This endpoint accepts application/json')
+    await authenticate(req)
+    const declared = Number(req.headers['content-length'])
+    if (Number.isFinite(declared) && declared > multipartLimit()) {
+      throw new ApiError(413, 'FILE_TOO_LARGE', `The upload is larger than the ${Math.floor(b2bConfig().statements.maxFileBytes / 1024 / 1024)} MB limit`)
+    }
+    return payload
   })
 
   app.addHook('preHandler', async (req: FastifyRequest, reply: FastifyReply) => {

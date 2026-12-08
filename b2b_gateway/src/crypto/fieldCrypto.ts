@@ -64,3 +64,8 @@ export function keyIdOf(token: string): string | null {
 export function keyedHash(value: string, purpose: string): string {
   return createHmac('sha256', b2bConfig().hashKey).update(`${purpose}\u0000${value}`).digest('hex')
 }
+
+/** keyedHash for binary input (files): same construction, without turning the bytes into a string. */
+export function keyedHashBuffer(value: Buffer, purpose: string): string {
+  return createHmac('sha256', b2bConfig().hashKey).update(`${purpose}\u0000`).update(value).digest('hex')
+}

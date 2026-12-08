@@ -16,6 +16,8 @@
 //   npm run org -- seed-sandbox <orgId> [--as-of 2026-11-30]     (re)generate the synthetic sandbox personas
 //   npm run org -- set-retention <orgId> --env ... --operator <you> [--grace-days 0] [--on-consent-end delete|anonymise]
 //                  [--result-days 365] [--webhook-log-days 90]
+//   npm run org -- set-statement-settings <orgId> --env ... --operator <you> [--retention-days 30] [--allow-raw-narration true|false]
+//                  [--confidence-threshold 0.8] [--ai-classification true|false] [--large-txn-rupees 200000|none]   (ADR 0014)
 //   npm run org -- key-usage                                       ciphertexts per field-encryption key id
 //   npm run org -- reencrypt --operator <you> [--dry-run]          move every ciphertext to the active key
 //   npm run org -- export-audit <orgId> [--from <iso>] [--to <iso>] > audit.ndjson   (verified chain export)
@@ -41,6 +43,7 @@ import { redis } from '../db/redis.js'
 import { initKeyProvider } from '../crypto/keyProviders.js'
 import { keyUsage, reencryptAll } from '../crypto/reencrypt.js'
 import { setRetentionPolicy } from '../privacy/retention.js'
+import { setStatementSettings } from '../statements/store.js'
 import { exportAuditEvents } from '../audit/export.js'
 import { issueInvite, sendInviteEmail } from '../console/accounts.js'
 import { listPlans, setOrgPlan } from '../billing/plans.js'
@@ -156,6 +159,17 @@ async function main(): Promise<void> {
       console.log(JSON.stringify(p, null, 2))
       return
     }
+    case 'set-statement-settings': {
+      const bool = (name: string): boolean | undefined => (flags[name] === undefined ? undefined : flags[name] === 'true')
+      const large = flags['large-txn-rupees']
+      const s = await setStatementSettings(positional[0], env(), {
+        retentionDays: num('retention-days') ?? undefined, allowRawNarration: bool('allow-raw-narration'), parseConfidenceThreshold: num('confidence-threshold') ?? undefined,
+        aiClassificationEnabled: bool('ai-classification'),
+        largeTxnThresholdPaise: large === undefined ? undefined : large === 'none' ? null : Math.round(Number(large) * 100),
+      }, { operator: need('operator') })
+      console.log(JSON.stringify(s, null, 2))
+      return
+    }
     case 'key-usage':
       console.log(JSON.stringify(await keyUsage(), null, 2))
       return
@@ -213,7 +227,7 @@ ${inv.url}`)
       return
     }
     default:
-      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|key-usage|reencrypt|export-audit|console-invite|list-plans|set-plan|set-billing-profile|statement|invoice-draft> ... (see src/cli/org.ts)')
+      console.log('Usage: npm run org -- <create|show|approve|suspend|reinstate|enable-production|verify-audit|create-key|list-keys|revoke-key|rotate-key|set-limits|seed-sandbox|set-retention|set-statement-settings|key-usage|reencrypt|export-audit|console-invite|list-plans|set-plan|set-billing-profile|statement|invoice-draft> ... (see src/cli/org.ts)')
       process.exitCode = command ? 1 : 0
   }
 }

@@ -23,4 +23,9 @@ export const ENCRYPTED_COLUMNS: EncryptedColumn[] = [
   { table: 'result_feedback', column: 'comment_enc', key: ['id'], environmentScoped: true, aad: r => `result_feedback.comment:${r.org_id}:${r.resource_id}` },
   { table: 'webhook_endpoints', column: 'secret_enc', key: ['id'], environmentScoped: true, aad: r => `webhook_endpoints.secret:${r.org_id}:${r.environment}:${r.id}` },
   { table: 'webhook_endpoints', column: 'previous_secret_enc', key: ['id'], environmentScoped: true, aad: r => `webhook_endpoints.secret:${r.org_id}:${r.environment}:${r.id}` },
+  // Bank statements (ADR 0014). statements.dek_enc is each file's data key, wrapped by the field key, so rotation
+  // re-wraps it. statement_blobs.ciphertext is AES-GCM under that data key (not a field token): rotation leaves it alone.
+  { table: 'statements', column: 'dek_enc', key: ['id'], environmentScoped: true, aad: r => `statements.dek:${r.org_id}:${r.environment}:${r.id}` },
+  { table: 'statement_transactions', column: 'narration_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.narration:${r.org_id}:${r.environment}:${r.id}` },
+  { table: 'statement_transactions', column: 'reference_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.reference:${r.org_id}:${r.environment}:${r.id}` },
 ]

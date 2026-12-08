@@ -5,6 +5,7 @@ import { appendAuditEvent, canonicalJson } from '../audit/auditLog.js'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
 import { auditActor, isUuid, type ApiActor } from '../customers/customers.js'
 import { textPdf, type PdfLine } from '../consent/pdf.js'
+import { deleteStatements } from '../statements/store.js'
 
 // Verified erasure (right to erasure, on the institution's instruction).
 //
@@ -23,6 +24,7 @@ const RETAINED = [
   { record: 'consent_records', reason: 'Record of what the customer consented to and when it ended (purpose, data categories, dates, the institution\'s references). Contains no personal data; kept as evidence of the lawful basis for past processing.' },
   { record: 'audit_events', reason: 'Append-only, hash-chained audit trail. Holds identifiers only (no personal data); cannot be altered without breaking the chain.' },
   { record: 'end_customers (status erased)', reason: 'The pseudonymous id, kept so the audit trail and this certificate stay resolvable. The institution\'s reference to the customer is removed.' },
+  { record: 'statement_deletions', reason: 'One record per deleted bank statement (ids, counts, reason and time; no file content, narration or account number): evidence that uploaded statements were deleted.' },
   { record: 'usage and metering records', reason: 'LLM token usage, vendor calls and deletion requests: counts and identifiers only, needed for billing and accountability.' },
 ]
 
@@ -50,6 +52,7 @@ export async function eraseCustomer(client: pg.PoolClient, ctx: TenantContext, c
     assessmentResultsDeleted: await n(`UPDATE b2b.assessments SET result_enc = NULL, request = '{}'::jsonb, status = CASE WHEN status IN ('queued', 'running', 'completed') THEN 'withdrawn' ELSE status END WHERE customer_id = $1 AND (result_enc IS NOT NULL OR request <> '{}'::jsonb OR status IN ('queued', 'running', 'completed'))`, [customerId]),
     estateReportsDeleted: await n(`UPDATE b2b.estate_reports SET result_enc = NULL, status = CASE WHEN status IN ('queued', 'running', 'completed') THEN 'withdrawn' ELSE status END WHERE customer_id = $1 AND (result_enc IS NOT NULL OR status IN ('queued', 'running', 'completed'))`, [customerId]),
     webhookEventsDeleted: await n(`DELETE FROM b2b.webhook_events WHERE payload->>'customerId' = $1`, [customerId]),
+    statementsDeleted: (await deleteStatements(client, ctx, { customerId }, 'customer_erasure')).statements,
   }
   await client.query(`UPDATE b2b.end_customers SET status = 'erased', erased_at = NOW(), external_ref_hash = NULL WHERE id = $1`, [customerId])
 
@@ -63,6 +66,7 @@ export async function eraseCustomer(client: pg.PoolClient, ctx: TenantContext, c
     { check: 'estate_report_results', remaining: await remaining(`SELECT count(*) AS n FROM b2b.estate_reports WHERE customer_id = $1 AND result_enc IS NOT NULL`) },
     { check: 'feedback_comments', remaining: await remaining(`SELECT count(*) AS n FROM b2b.result_feedback WHERE comment_enc IS NOT NULL AND resource_id IN ${resourceIds}`) },
     { check: 'webhook_events', remaining: await remaining(`SELECT count(*) AS n FROM b2b.webhook_events WHERE payload->>'customerId' = $1`) },
+    { check: 'statements', remaining: await remaining(`SELECT count(*) AS n FROM b2b.statements WHERE customer_id = $1`) },
     { check: 'active_consents', remaining: await remaining(`SELECT count(*) AS n FROM b2b.consent_records WHERE customer_id = $1 AND revoked_at IS NULL`) },
     { check: 'institution_reference', remaining: await remaining(`SELECT count(*) AS n FROM b2b.end_customers WHERE id = $1 AND external_ref_hash IS NOT NULL`) },
   ]

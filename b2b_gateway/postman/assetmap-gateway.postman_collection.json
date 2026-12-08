@@ -32,6 +32,10 @@
       "value": ""
     },
     {
+      "key": "statementId",
+      "value": ""
+    },
+    {
       "key": "assessmentId",
       "value": ""
     },
@@ -573,6 +577,74 @@
               ]
             },
             "description": "operationId: getInsuranceGaps\n\nRequired scopes: assets:read\n\nRule-of-thumb coverage gaps (versioned methodology returned with the result) and holdings without a registered nominee. Needs a consent covering insurance; income (transactions) and liabilities sharpen the life-cover estimate. Decision support, not advice. 403 CONSENT_REQUIRED (no valid consent for the purpose, revoked, or not covering the data) or 403 CONSENT_EXPIRED."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Statements",
+      "item": [
+        {
+          "name": "Upload a bank statement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/customers/{{customerId}}/statements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "customers",
+                "{{customerId}}",
+                "statements"
+              ]
+            },
+            "description": "operationId: uploadStatement\n\nRequired scopes: statements:write\n\nUpload a customer's bank statement as multipart/form-data (`file`, and `password` for an encrypted PDF). Needs a consent for purpose bank_statement_analysis covering the statements scope. The file is scanned, stored encrypted and processed asynchronously; the response is 202 with the statement id. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Other refusals: 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / FILE_TYPE_MISMATCH, 422 FILE_REJECTED_BY_SCANNER / PASSWORD_REQUIRED / PASSWORD_INCORRECT / TOO_MANY_PAGES / STATEMENT_UNREADABLE, 503 VIRUS_SCANNER_UNAVAILABLE. A refused upload stores nothing."
+          },
+          "response": []
+        },
+        {
+          "name": "Get a statement's status and parse quality",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/statements/{{statementId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "statements",
+                "{{statementId}}"
+              ],
+              "query": [
+                {
+                  "key": "consentId",
+                  "value": "value",
+                  "disabled": true,
+                  "description": "Use this consent (default: the valid consent that covers statements)"
+                }
+              ]
+            },
+            "description": "operationId: getStatement\n\nRequired scopes: statements:read\n\nStatus, period, detected bank (template), balances and the parsing quality report of an uploaded statement. Read through the customer's consent for bank_statement_analysis; the read is audited. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED."
           },
           "response": []
         }

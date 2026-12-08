@@ -29,6 +29,8 @@ export interface AppOptions {
   /** Number of reverse-proxy hops to trust for request.ip (0 = use the socket address) */
   trustProxyHops?: number
   logger?: boolean
+  /** Destination for log lines (tests capture them to prove secrets never reach the logs) */
+  logStream?: { write(msg: string): void }
   isShuttingDown?: () => boolean
 }
 
@@ -48,6 +50,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     logger: opts.logger === false ? false : {
       level: b2bConfig().logLevel,
+      ...(opts.logStream ? { stream: opts.logStream } : {}),
       // Credentials never reach the logs, even if a serializer starts logging headers
       redact: ['req.headers["x-api-key"]', 'req.headers.authorization', 'req.headers.cookie',
                'req.headers["x-assetmap-signature"]'],
