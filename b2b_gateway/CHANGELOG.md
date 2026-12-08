@@ -81,6 +81,12 @@ First version of the institution API.
   monthly statement, with plan allowances. New error codes `STATEMENT_NOT_ANALYSED`, `STATEMENT_SET_NOT_FOUND`,
   `STATEMENT_SET_MIXED_CUSTOMERS`, `MEMBER_NOT_ANALYSED`. All results are decision support for human
   review, never a decision.
+- Bank statements (Phase 5; ADR 0014, additive): reviewer feedback is reflected in the results.
+  `GET /v1/statements/{id}/analysis` gains `revision` and `overrideCount` (the analysis revision and
+  the number of reviewer overrides it includes); integrity signals gain `signal_key` (stable per
+  signal) and `review` (`outcome`, `label`, `reviewed_at`, or null); transactions gain `override`
+  (kind and category, or null). No change to the integrity methodology (`statement-integrity` 1.1.0).
+  Reviewer notes are never returned. The console API gains statement routes (not in OpenAPI).
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

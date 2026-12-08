@@ -1,4 +1,4 @@
-import { backendClient, CLASSIFY_MAX_ITEMS, type ClassifiedItem, type ClassifyItem, type ClassifyResponse, type StatementClassifier } from '../internal/backendClient.js'
+import { backendClient, type BackendClient, CLASSIFY_MAX_ITEMS, type ClassifiedItem, type ClassifyItem, type ClassifyResponse, type OrgScope, type StatementClassifier } from '../internal/backendClient.js'
 
 // Classification of statement rows through the backend's classifier (ADR 0014 section 12). The gateway
 // has no classifier of its own for statements: it sends the narrations over the signed internal call
@@ -9,6 +9,12 @@ let override: StatementClassifier | null = null
 export function setStatementClassifierForTests(c: StatementClassifier | null): void { override = c }
 export const statementClassifier = (): StatementClassifier => override ?? backendClient()
 
+export interface OrgMemoryRecorder { recordOrgMerchantMemory: typeof BackendClient.prototype.recordOrgMerchantMemory }
+let orgMemoryOverride: OrgMemoryRecorder | null = null
+/** Tests: replace the call that teaches the organisation's merchant memory. */
+export function setOrgMemoryRecorderForTests(r: OrgMemoryRecorder | null): void { orgMemoryOverride = r }
+export const orgMemoryRecorder = (): OrgMemoryRecorder => orgMemoryOverride ?? backendClient()
+
 export interface ClassifyBatchResult {
   byKey: Map<string, ClassifiedItem>
   aiStatus: ClassifyResponse['aiStatus']
@@ -16,7 +22,7 @@ export interface ClassifyBatchResult {
 }
 
 /** Classify any number of rows in batches the route accepts. Throws what the client throws (InternalCallError). */
-export async function classifyInBatches(items: ClassifyItem[], opts: { ai: boolean }): Promise<ClassifyBatchResult> {
+export async function classifyInBatches(items: ClassifyItem[], opts: { ai: boolean; orgScope?: OrgScope }): Promise<ClassifyBatchResult> {
   const byKey = new Map<string, ClassifiedItem>()
   let aiStatus: ClassifyResponse['aiStatus'] = opts.ai ? 'not_needed' : 'disabled'
   let usage: ClassifyBatchResult['aiUsage'] = null

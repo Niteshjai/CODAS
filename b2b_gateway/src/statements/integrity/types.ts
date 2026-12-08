@@ -60,7 +60,7 @@ export interface IntegrityRow {
   rowNo: number
   category: string | null
   categoryGroup: string | null
-  classifiedBy: 'rules' | 'global_map' | 'ai' | 'fallback' | null
+  classifiedBy: 'rules' | 'global_map' | 'ai' | 'fallback' | 'reviewer' | null
   flags: string[]
   counterpartyHash: string | null
   /** Shape of the narration (see shape.ts), never the narration */

@@ -31,6 +31,8 @@ export interface RequestOptions {
   body?: unknown
   /** Raw bytes (logo upload) sent with this content type instead of JSON. */
   raw?: Blob
+  /** Multipart form (statement upload). The browser sets the boundary; nothing here is kept after the request. */
+  form?: FormData
   /** Query parameters; undefined, null and '' are left out. */
   query?: Record<string, string | number | boolean | null | undefined>
   /** Return the Response (for file downloads) instead of the parsed envelope. */
@@ -54,7 +56,8 @@ async function send(method: Method, path: string, o: RequestOptions): Promise<Re
     if (st.csrfToken) headers['X-CSRF-Token'] = st.csrfToken
   }
   let body: BodyInit | undefined
-  if (o.raw) { body = o.raw; headers['Content-Type'] = o.raw.type || 'application/octet-stream' }
+  if (o.form) body = o.form
+  else if (o.raw) { body = o.raw; headers['Content-Type'] = o.raw.type || 'application/octet-stream' }
   else if (o.body !== undefined) { body = JSON.stringify(o.body); headers['Content-Type'] = 'application/json' }
   try {
     return await fetch(buildUrl(path, o.query), { method, headers, body, credentials: 'include' })
@@ -104,6 +107,7 @@ export const api = {
   patch: <T>(path: string, body?: unknown) => consoleRequest<T>('PATCH', path, { body }),
   del: <T>(path: string) => consoleRequest<T>('DELETE', path),
   upload: <T>(path: string, file: Blob) => consoleRequest<T>('PUT', path, { raw: file }),
+  postForm: <T>(path: string, form: FormData) => consoleRequest<T>('POST', path, { form }),
 }
 
 /** Downloads a file route (CSV, PDF, NDJSON) through the session and saves it. */
@@ -134,6 +138,7 @@ export function errorMessage(err: unknown): string {
 export type Permission =
   | 'org:manage' | 'members:manage' | 'keys:manage' | 'webhooks:manage' | 'consents:read' | 'consents:manage'
   | 'customers:read' | 'assessments:read' | 'assessments:manage' | 'billing:read' | 'audit:read'
+  | 'statements:view' | 'statements:upload' | 'statements:review'
 
 export type Environment = 'sandbox' | 'production'
 

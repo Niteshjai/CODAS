@@ -112,17 +112,17 @@ export async function replaceTransactions(client: pg.PoolClient, ctx: TenantCont
     const ids = part.map(() => randomUUID())
     await client.query(`
       INSERT INTO b2b.statement_transactions
-        (id, org_id, environment, statement_id, page_no, row_no, transaction_date, value_date, narration_enc, debit_paise, credit_paise, balance_paise, mode, reference_enc, row_confidence, warnings)
+        (id, org_id, environment, statement_id, page_no, row_no, transaction_date, value_date, narration_enc, debit_paise, credit_paise, balance_paise, mode, reference_enc, row_confidence, warnings, y_top, y_bottom)
       SELECT t.id, $2, $3, $4, t.page_no, t.row_no, t.txn_date, t.value_date, t.narration_enc, t.debit, t.credit, t.balance, t.mode, t.reference_enc, t.conf,
-             COALESCE(string_to_array(NULLIF(t.warnings, ''), ','), '{}')
-        FROM unnest($1::uuid[], $5::int[], $6::int[], $7::date[], $8::date[], $9::text[], $10::bigint[], $11::bigint[], $12::bigint[], $13::text[], $14::text[], $15::numeric[], $16::text[])
-          AS t(id, page_no, row_no, txn_date, value_date, narration_enc, debit, credit, balance, mode, reference_enc, conf, warnings)`,
+             COALESCE(string_to_array(NULLIF(t.warnings, ''), ','), '{}'), t.y_top, t.y_bottom
+        FROM unnest($1::uuid[], $5::int[], $6::int[], $7::date[], $8::date[], $9::text[], $10::bigint[], $11::bigint[], $12::bigint[], $13::text[], $14::text[], $15::numeric[], $16::text[], $17::numeric[], $18::numeric[])
+          AS t(id, page_no, row_no, txn_date, value_date, narration_enc, debit, credit, balance, mode, reference_enc, conf, warnings, y_top, y_bottom)`,
     [ids, ctx.orgId, ctx.environment, statementId,
       part.map(r => r.pageNo), part.map(r => r.rowNo), part.map(r => r.transactionDate), part.map(r => r.valueDate),
       part.map((r, k) => encryptField(r.narration, narrationAad(ctx, ids[k]))),
       part.map(r => r.debitPaise), part.map(r => r.creditPaise), part.map(r => r.balancePaise), part.map(r => r.mode),
       part.map((r, k) => (r.reference ? encryptField(r.reference, referenceAad(ctx, ids[k])) : null)),
-      part.map(r => r.rowConfidence), part.map(r => r.warnings.join(','))])
+      part.map(r => r.rowConfidence), part.map(r => r.warnings.join(',')), part.map(r => r.yTop ?? null), part.map(r => r.yBottom ?? null)])
   }
 }
 
@@ -152,7 +152,7 @@ export async function loadTransactions(client: pg.PoolClient, ctx: TenantContext
   }))
 }
 
-export type ClassifiedBy = 'rules' | 'global_map' | 'ai' | 'fallback'
+export type ClassifiedBy = 'rules' | 'global_map' | 'ai' | 'fallback' | 'reviewer'
 export interface ClassificationUpdate {
   id: string
   category: string; subcategory: string; categoryGroup: string; confidence: number
@@ -204,22 +204,22 @@ export async function loadClassified(client: pg.PoolClient, ctx: TenantContext, 
 }
 
 /** One analysis per statement: a re-run replaces it. The result is gzip-compressed JSON, field-encrypted. */
-export async function replaceAnalysis(client: pg.PoolClient, ctx: TenantContext, statementId: string, a: { methodologyId: string; methodologyVersion: string; result: unknown; completeness: unknown; aiUsed: boolean }): Promise<string> {
+export async function replaceAnalysis(client: pg.PoolClient, ctx: TenantContext, statementId: string, a: { methodologyId: string; methodologyVersion: string; result: unknown; completeness: unknown; aiUsed: boolean; revision?: number; includedOverrideIds?: string[] }): Promise<string> {
   await client.query(`DELETE FROM b2b.statement_analyses WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
   const id = randomUUID()
   await client.query(`
-    INSERT INTO b2b.statement_analyses (id, org_id, environment, statement_id, methodology_id, methodology_version, status, result_enc, completeness, ai_used)
-    VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, $8, $9)`,
+    INSERT INTO b2b.statement_analyses (id, org_id, environment, statement_id, methodology_id, methodology_version, status, result_enc, completeness, ai_used, revision, included_override_ids)
+    VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, $8, $9, $10, $11::uuid[])`,
   [id, ctx.orgId, ctx.environment, statementId, a.methodologyId, a.methodologyVersion,
-    encryptField(gzipSync(Buffer.from(JSON.stringify(a.result), 'utf8')).toString('base64'), analysisAad(ctx, id)), JSON.stringify(a.completeness), a.aiUsed])
+    encryptField(gzipSync(Buffer.from(JSON.stringify(a.result), 'utf8')).toString('base64'), analysisAad(ctx, id)), JSON.stringify(a.completeness), a.aiUsed, a.revision ?? 1, a.includedOverrideIds ?? []])
   return id
 }
 
-export async function readAnalysis<T = unknown>(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<{ id: string; methodologyId: string; methodologyVersion: string; result: T; completeness: unknown; aiUsed: boolean; createdAt: string } | null> {
+export async function readAnalysis<T = unknown>(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<{ id: string; methodologyId: string; methodologyVersion: string; result: T; completeness: unknown; aiUsed: boolean; revision: number; includedOverrideIds: string[]; createdAt: string } | null> {
   const r = (await tenantRows(client, ctx, `SELECT * FROM b2b.statement_analyses WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
   if (!r) return null
   const raw = gunzipSync(Buffer.from(decryptField(r.result_enc as string, analysisAad(ctx, r.id as string)), 'base64')).toString('utf8')
-  return { id: r.id as string, methodologyId: r.methodology_id as string, methodologyVersion: r.methodology_version as string, result: JSON.parse(raw) as T, completeness: r.completeness, aiUsed: r.ai_used as boolean, createdAt: new Date(r.created_at as string).toISOString() }
+  return { id: r.id as string, methodologyId: r.methodology_id as string, methodologyVersion: r.methodology_version as string, result: JSON.parse(raw) as T, completeness: r.completeness, aiUsed: r.ai_used as boolean, revision: Number(r.revision ?? 1), includedOverrideIds: (r.included_override_ids as string[] | null) ?? [], createdAt: new Date(r.created_at as string).toISOString() }
 }
 
 /** One integrity result per statement (Phase 3): a re-run replaces it. Same envelope as the analysis; the clear columns hold the level, counts and methodology only. */
@@ -233,6 +233,17 @@ export async function replaceIntegrity(client: pg.PoolClient, ctx: TenantContext
   [id, ctx.orgId, ctx.environment, statementId, r.methodology.id, r.methodology.version, s.overall_level, JSON.stringify(s.counts_by_severity), s.detectors_evaluated, s.detectors_not_evaluated,
     encryptField(gzipSync(Buffer.from(JSON.stringify(r), 'utf8')).toString('base64'), integrityAad(ctx, id))])
   return id
+}
+
+/** Keep the clear-column index of the current signals (one row per instance) in step with the stored integrity result: new keys are added, keys no longer present go inactive (their reviews stay in the history). */
+export async function syncSignals(client: pg.PoolClient, ctx: TenantContext, statementId: string, entries: { key: string; detector: string; code: string; severity: string }[]): Promise<void> {
+  await client.query(`UPDATE b2b.statement_signals SET active = FALSE WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
+  if (!entries.length) return
+  await client.query(`
+    INSERT INTO b2b.statement_signals (org_id, environment, statement_id, signal_key, detector, signal_code, severity, active)
+    SELECT $1, $2, $3, u.k, u.d, u.c, u.s, TRUE FROM unnest($4::text[], $5::text[], $6::text[], $7::text[]) AS u(k, d, c, s)
+    ON CONFLICT (org_id, environment, statement_id, signal_key) DO UPDATE SET active = TRUE, severity = EXCLUDED.severity`,
+  [ctx.orgId, ctx.environment, statementId, entries.map(e => e.key), entries.map(e => e.detector), entries.map(e => e.code), entries.map(e => e.severity)])
 }
 
 export async function readIntegrity(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<{ id: string; overallLevel: string; signalCounts: Record<string, number>; methodologyVersion: string; result: IntegrityResult; createdAt: string } | null> {

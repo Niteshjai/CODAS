@@ -17,7 +17,8 @@ import { INTEGRITY_METHODOLOGY_LABEL } from '../integrity/methodology.js'
 import { STATEMENT_DISCLAIMER } from '../report/disclaimer.js'
 import { notEvaluatedItems, publicQualityReport } from '../report/build.js'
 import { STATEMENT_PURPOSE, STATEMENT_SCOPES } from '../service.js'
-import { getStatementSettings, loadClassified, readIntegrity } from '../store.js'
+import { getStatementSettings, readIntegrity } from '../store.js'
+import { loadEffectiveClassified } from '../review/effective.js'
 import { aggregateIntegrity, combineStatements, type AggregatedIntegrity, type CombineResult, type MemberStats, type SetMember, type SetRow } from './combine.js'
 import { SET_METHODOLOGY_LABEL, STATEMENT_SET_METHODOLOGY as M } from './methodology.js'
 
@@ -122,7 +123,7 @@ async function loadMember(c: pg.PoolClient, ctx: TenantContext, statementId: str
   const s = (await tenantRows(c, ctx, `SELECT *, period_start::text AS ps, period_end::text AS pe FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
   if (!s || s.status !== 'analysed') throw new ApiError(409, 'MEMBER_NOT_ANALYSED', 'A statement of the set is not analysed')
   const quality = publicQualityReport(s.quality_report)
-  const classified = await loadClassified(c, ctx, statementId)
+  const classified = (await loadEffectiveClassified(c, ctx, statementId)).rows        // reviewer overrides are inputs of the combined analysis too
   const refs = await tenantRows(c, ctx, `SELECT id, org_id, environment, reference_enc FROM b2b.statement_transactions WHERE statement_id = $1 AND org_id = $2 AND environment = $3 AND reference_enc IS NOT NULL`, [statementId, ctx.orgId, ctx.environment])
   const refHash = new Map(refs.map(r => [r.id as string, keyedHash(decryptField(r.reference_enc as string, referenceAad(ctx, r.id as string)).trim().toUpperCase(), `statement_ref:${ctx.orgId}:${ctx.environment}`)]))
   const chronological = quality.order === 'newest_first' ? [...classified].reverse() : classified

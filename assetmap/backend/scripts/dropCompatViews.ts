@@ -32,7 +32,7 @@ export const REQUIRED_MIGRATIONS = [
 export interface ViewRef { schema: string; table: string }
 
 /** Tables created after 056 (they never had a compatibility view): later migrations add theirs here. */
-const CREATED_AFTER_056 = new Set(['user_erasures']);
+const CREATED_AFTER_056 = new Set(['user_erasures', 'org_merchant_memory']);
 
 /** Every table migration 056 left a compatibility view for, in 056's order (schema, then name). */
 export function compatViewList(): ViewRef[] {

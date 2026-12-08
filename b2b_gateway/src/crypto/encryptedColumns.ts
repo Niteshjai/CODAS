@@ -34,4 +34,7 @@ export const ENCRYPTED_COLUMNS: EncryptedColumn[] = [
   // Phase 3 (migration 064): the integrity result holds ids, dates, amounts, positions and counts as evidence, never text from the document
   { table: 'statement_integrity', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_integrity.result:${r.org_id}:${r.environment}:${r.id}` },
   { table: 'statement_sets', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_sets.result:${r.org_id}:${r.environment}:${r.id}` },
+  // Reviewer notes (Phase 5): free text that may contain personal data, field-encrypted, never in audit metadata or logs
+  { table: 'statement_signal_reviews', column: 'note_enc', key: ['id'], environmentScoped: true, aad: r => `statement_signal_reviews.note:${r.org_id}:${r.environment}:${r.id}` },
+  { table: 'statement_overrides', column: 'note_enc', key: ['id'], environmentScoped: true, aad: r => `statement_overrides.note:${r.org_id}:${r.environment}:${r.id}` },
 ]

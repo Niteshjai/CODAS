@@ -19,6 +19,9 @@ import Customers from './pages/Customers'
 import CustomerDetail from './pages/CustomerDetail'
 import Assessments from './pages/Assessments'
 import AssessmentDetail from './pages/AssessmentDetail'
+import Statements from './pages/Statements'
+import StatementDetail from './pages/StatementDetail'
+import StatementReviewStats from './pages/StatementReviewStats'
 import Billing from './pages/Billing'
 import Audit from './pages/Audit'
 import Team from './pages/Team'
@@ -77,6 +80,9 @@ export default function ConsoleApp() {
           <Route path="customers/:id" element={<Gate permission={['customers:read']}><CustomerDetail /></Gate>} />
           <Route path="assessments" element={<Gate permission={['assessments:read']}><Assessments /></Gate>} />
           <Route path="assessments/:id" element={<Gate permission={['assessments:read']}><AssessmentDetail /></Gate>} />
+          <Route path="statements" element={<Gate permission={['statements:view']}><Statements /></Gate>} />
+          <Route path="statements/:id" element={<Gate permission={['statements:view']}><StatementDetail /></Gate>} />
+          <Route path="statement-review-stats" element={<Gate permission={['statements:view']}><StatementReviewStats /></Gate>} />
           <Route path="billing" element={<Gate permission={['billing:read']}><Billing /></Gate>} />
           <Route path="audit" element={<Gate permission={['audit:read']}><Audit /></Gate>} />
           <Route path="team" element={<Team />} />

@@ -17,11 +17,12 @@ import { classifyInBatches, type ClassifyBatchResult } from './classify.js'
 import { analyseStatement } from './analysis/engine.js'
 import { STATEMENT_ANALYSIS_METHODOLOGY } from './analysis/methodology.js'
 import { namesOwnAccount, statementFlags, withoutMonthNames, type RowFlag } from './rules.js'
-import { deleteStatements, getBlob, getStatementSettings, loadClassified, loadTransactions, replaceAnalysis, replaceIntegrity, saveClassification, type ClassificationUpdate, type StatementSettings } from './store.js'
+import { deleteStatements, getBlob, getStatementSettings, loadClassified, loadTransactions, replaceAnalysis, replaceIntegrity, saveClassification, syncSignals, type ClassificationUpdate, type StatementSettings } from './store.js'
 import { unwrapDataKey } from './crypto.js'
 import { buildIntegrityInput } from './integrity/input.js'
 import { runIntegrity } from './integrity/registry.js'
 import { INTEGRITY_METHODOLOGY_LABEL } from './integrity/methodology.js'
+import { signalKeys } from './review/signalKey.js'
 import { scanPdfStructure, type PdfStructure } from './integrity/pdfStructure.js'
 import type { IntegrityResult, InputKind as IntegrityInputKind } from './integrity/types.js'
 import type { PdfExtract, QualityReport } from './types.js'
@@ -91,7 +92,7 @@ export const processStatementAnalysis: JobProcessor = async (c, ctx, statementId
   // Pass 1: rules and the global merchant map only (no AI)
   let pass: ClassifyBatchResult
   try {
-    pass = await classifyInBatches(items, { ai: false })
+    pass = await classifyInBatches(items, { ai: false, orgScope: { orgId: ctx.orgId, environment: ctx.environment } })       // this organisation's reviewer-taught merchants first
   } catch (err) {
     if (err instanceof InternalCallError) { log.warn({ statementId, status: err.status }, 'statement classifier unreachable'); throw unavailable() }
     throw err
@@ -200,7 +201,7 @@ type Log = { warn: (o: object, m: string) => void }
  * a code in the log and the statement is analysed without an integrity result: the job never fails
  * because of it. The storage is inside a savepoint so a database error cannot abort the job's transaction.
  */
-async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s: Record<string, unknown>, statementId: string,
+export async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s: Record<string, unknown>, statementId: string,
   d: { rows: Awaited<ReturnType<typeof loadClassified>>; txns: Awaited<ReturnType<typeof loadTransactions>>; analysis: ReturnType<typeof analyseStatement>; report: Partial<QualityReport> }, log: Log): Promise<IntegrityResult | null> {
   try {
     let pdf: { extract: PdfExtract; structure: PdfStructure | null } | null = null
@@ -225,6 +226,8 @@ async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s:
     await c.query('SAVEPOINT statement_integrity')
     try {
       await replaceIntegrity(c, ctx, statementId, result)
+      const keys = signalKeys(result.signals)
+      await syncSignals(c, ctx, statementId, result.signals.map((g, i) => ({ key: keys[i], detector: g.detector, code: g.signal_code, severity: g.severity })))
       await c.query('RELEASE SAVEPOINT statement_integrity')
     } catch (err) {
       await c.query('ROLLBACK TO SAVEPOINT statement_integrity')

@@ -11,6 +11,8 @@ import { merchantAad, narrationAad } from './crypto.js'
 import { getStatementSettings, readAnalysis, readIntegrity, type StatementSettings } from './store.js'
 import { statementCustomer, STATEMENT_PURPOSE, STATEMENT_SCOPES } from './service.js'
 import { buildReport, dataCompleteness, notEvaluatedItems, publicQualityReport, type PublicQuality, type ReportStatement } from './report/build.js'
+import { activeOverrideInfo, latestReviews } from './review/read.js'
+import { signalKeys } from './review/signalKey.js'
 import { INTEGRITY_DISCLAIMER, STATEMENT_DISCLAIMER } from './report/disclaimer.js'
 
 // The read side of the statement API (ADR 0014, Phase 4): analysis, integrity, report and transactions.
@@ -87,6 +89,8 @@ export async function readStatementAnalysis(ctx: TenantContext, statementId: str
       freshness: { analysedAt: a.createdAt, statementPeriod: a.result.period, methodology: a.result.methodology, applicationDate: row.applicationDate },
       dataCompleteness: dataCompleteness(reportStatement(row), a.result, integrity),
       analysis: { ...a.result, completeness: undefined, methodology: undefined },
+      // Phase 5: which revision this is, and how many reviewer overrides it includes (the overrides themselves: GET .../transactions)
+      revision: a.revision, overrideCount: a.includedOverrideIds.length,
       disclaimer: STATEMENT_DISCLAIMER,
     }
   })
@@ -101,9 +105,16 @@ export async function readStatementIntegrity(ctx: TenantContext, statementId: st
     const stored = await readIntegrity(c, ctx, row.id)
     if (!stored) throw new ApiError(409, 'STATEMENT_NOT_ANALYSED', 'Integrity signals were not computed for this statement.', { status: 'not_computed' })
     const r: IntegrityResult = stored.result
+    // Phase 5: a stable key per signal and the latest reviewer outcome (no note, no reviewer identity)
+    const keys = signalKeys(r.signals)
+    const reviews = await latestReviews(c, ctx, row.id)
+    const signals = r.signals.map((sg, i) => {
+      const rv = reviews.get(keys[i])
+      return { ...sg, signal_key: keys[i], review: rv ? { outcome: rv.outcome, label: rv.label, reviewed_at: rv.reviewedAt } : null }
+    })
     return {
       statementId: row.id, customerId: row.customerId, computedAt: stored.createdAt, methodology: r.methodology, reference: r.reference,
-      integrity_summary: r.integrity_summary, signals: r.signals, detector_runs: r.detector_runs,
+      integrity_summary: r.integrity_summary, signals, detector_runs: r.detector_runs,
       notEvaluated: notEvaluatedItems(analysed.result as StatementAnalysis, r).filter(n => n.item.startsWith('integrity.')),
       disclaimer: INTEGRITY_DISCLAIMER,
     }
@@ -132,6 +143,8 @@ export interface TransactionItem {
   mode: string; category: string | null; subcategory: string | null; categoryGroup: string | null
   confidence: number | null; classifiedBy: string | null; needsReview: boolean; flags: string[]
   merchant: string | null
+  /** The reviewer's active override of this row (the classification above is the original); null when none */
+  override: { overrideId: string; kind: string; category: string | null; subcategory: string | null; categoryGroup: string | null; createdAt: string } | null
   narration?: string
 }
 
@@ -160,6 +173,7 @@ export async function listStatementTransactions(ctx: TenantContext, statementId:
       SELECT id, org_id, environment, page_no, row_no, transaction_date::text AS d, value_date::text AS vd, debit_paise, credit_paise, balance_paise, mode, category, subcategory, category_group,
              confidence, classified_by, needs_review, flags, merchant_enc, narration_enc
         FROM b2b.statement_transactions WHERE ${where.join(' AND ')} ORDER BY transaction_date, page_no, row_no LIMIT $${params.length}`, params)
+    const overrides = await activeOverrideInfo(c, ctx, row.id)
     const hasMore = rows.length > opts.limit
     const kept = hasMore ? rows.slice(0, opts.limit) : rows
     const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
@@ -168,6 +182,7 @@ export async function listStatementTransactions(ctx: TenantContext, statementId:
       mode: r.mode as string, category: (r.category as string | null) ?? null, subcategory: (r.subcategory as string | null) ?? null, categoryGroup: (r.category_group as string | null) ?? null,
       confidence: n(r.confidence), classifiedBy: (r.classified_by as string | null) ?? null, needsReview: r.needs_review as boolean, flags: (r.flags as string[]) ?? [],
       merchant: r.merchant_enc ? decryptField(r.merchant_enc as string, merchantAad(ctx, r.id as string)) : null,
+      override: (() => { const o = overrides.get(r.id as string); return o ? { overrideId: o.id, kind: o.kind, category: o.category, subcategory: o.subcategory, categoryGroup: o.categoryGroup, createdAt: o.createdAt } : null })(),
       // The raw narration only when the organisation's setting allows it (default off): merchant and category otherwise
       ...(settings.allowRawNarration ? { narration: decryptField(r.narration_enc as string, narrationAad(ctx, r.id as string)) } : {}),
     }))

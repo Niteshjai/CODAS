@@ -66,6 +66,16 @@ Bank-specific expectations (the producer string a statement engine writes, the n
 - The detectors look for patterns they were written for. Absence of a signal is not evidence of absence of a problem.
 - Evaluation on the labelled synthetic set is in `docs/statement-integrity-eval.md`. **Results on synthetic data do not predict real-world performance.**
 
+## Reviewer outcomes and signal keys (Phase 5)
+
+Each signal instance has a stable `signal_key`: sha256 of the detector, the code and the sorted evidence row ids (or the canonical evidence JSON), truncated to 32 hex characters, with an ordinal suffix if two signals collide. It is derived when the result is read, so the stored result and the methodology version (1.1.0) do not change. Reviewers record an outcome per signal in the console: "Reviewed: benign", "Reviewed: concern" or "Escalated", with an optional note (field-encrypted, never in audit metadata). The history is append-only; the latest outcome counts. /v1 integrity signals carry `signal_key` and `review`.
+
+When a reviewer overrides a row's classification the analysis and integrity are recomputed with the same detectors and thresholds, the analysis gets a new revision, and the signals that no longer apply become inactive in the signal index. A signal's evidence rows are highlighted on the source page in the console (digital PDFs only; CSV and XLSX show the table).
+
+### Observed review outcomes, not accuracy
+
+The console page "Detector review" (`GET /console/statements/review-stats`) counts, per detector, signal code and month, how an organisation's reviewers resolved the signals. These are **observed review outcomes**. A "benign" outcome is a reviewer's judgement, not ground truth, reviewers see signals selectively, and unreviewed signals are shown separately; the shares are therefore not detector accuracy, precision or a false-positive rate. They are useful for noticing a detector that mostly produces innocent explanations for this organisation. Only statements still held (retention, default 30 days) are counted because the index is deleted with its statement.
+
 ## Storage and deletion
 
 The result is stored in `b2b.statement_integrity` (migration 064): the whole result gzip-compressed then field-encrypted (`result_enc`, bound to the organisation, environment and result id), and clear columns for the overall level, the counts by severity and the methodology version. Row-level security is enabled and forced. The result is deleted with its statement by every deletion path (retention, consent revocation, customer erasure) through a cascading foreign key. For PDFs the job decrypts the stored original in memory to count the structure markers, keeps only the counts, and never logs bytes.
