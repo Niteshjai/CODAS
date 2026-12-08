@@ -25,6 +25,17 @@ export function getClaude(): Anthropic | null {
   return client;
 }
 
+/** Test seam: replaces the SDK client (null = no key). Pass undefined to go back to the environment. */
+export function setClaudeForTests(c: Anthropic | null | undefined): void {
+  client = c;
+}
+
+/** Token counts a caller can collect from generateJSON; counters only, never content. */
+export interface ClaudeUsage { inputTokens: number; outputTokens: number; calls: number; model: string | null }
+export function newClaudeUsage(): ClaudeUsage {
+  return { inputTokens: 0, outputTokens: 0, calls: 0, model: null };
+}
+
 export class ClaudeUnavailableError extends Error {}
 
 /**
@@ -39,6 +50,8 @@ export async function generateJSON<T>(params: {
   system?: string;
   maxTokens: number;
   effort?: 'low' | 'medium' | 'high';
+  /** Optional accumulator for the response's token usage (existing callers omit it). */
+  usage?: ClaudeUsage;
 }): Promise<T> {
   const claude = getClaude();
   if (!claude) throw new ClaudeUnavailableError('ANTHROPIC_API_KEY is not configured');
@@ -53,6 +66,13 @@ export async function generateJSON<T>(params: {
     },
     messages: [{ role: 'user', content: params.prompt }],
   });
+
+  if (params.usage) {
+    params.usage.calls += 1;
+    params.usage.model = params.model;
+    params.usage.inputTokens += response.usage?.input_tokens ?? 0;
+    params.usage.outputTokens += response.usage?.output_tokens ?? 0;
+  }
 
   if (response.stop_reason === 'refusal') {
     throw new ClaudeUnavailableError('Claude declined the request');

@@ -15,6 +15,7 @@ import { isScanned } from './sandbox/pdf.js'
 import { SandboxError, sandboxedAnalyse, sandboxedPdfExtract, toApiError, type AnalyseSource } from './sandbox/run.js'
 import { deleteStatements, getBlob, getStatementSettings, putBlob, renderedPageNumbers, replaceTransactions } from './store.js'
 import { needsReview } from './parsing/parse.js'
+import { enqueueAnalysis } from './analyse.js'
 import type { InputKind, PdfExtract, QualityReport, SourceFormat } from './types.js'
 import type { UploadParts } from './multipart.js'
 
@@ -132,6 +133,13 @@ export async function statementCustomer(c: pg.PoolClient, ctx: TenantContext, st
   return r.customer_id as string
 }
 
+/**
+ * The public vocabulary (GET /v1/statements/{id}, OpenAPI) has not changed in Phase 2: a statement that is
+ * being analysed or has been analysed is `parsed` there. The analysis status is exposed with the analysis
+ * endpoints (Phase 4).
+ */
+const publicStatus = (status: string): string => (status === 'analysing' || status === 'analysed' ? 'parsed' : status)
+
 /** Status of a statement: consent and tenant enforced, the read audited with key and consent. */
 export async function readStatement(ctx: TenantContext, statementId: string, actor: ApiActor, opts: { consentId?: string } = {}): Promise<{ view: StatementView; grant: ConsentGrant }> {
   return withTenant(ctx, async c => {
@@ -143,7 +151,7 @@ export async function readStatement(ctx: TenantContext, statementId: string, act
     return {
       grant,
       view: {
-        statementId, customerId, status: r.status as string, sourceFormat: r.source_format as string, inputKind: r.input_kind as string,
+        statementId, customerId, status: publicStatus(r.status as string), sourceFormat: r.source_format as string, inputKind: r.input_kind as string,
         passwordProtected: r.password_protected as boolean, bankDetected: (r.bank_detected as string | null) ?? null, templateVersion: (r.template_version as string | null) ?? null,
         accountMasked: (r.account_masked as string | null) ?? null,
         period: { start: (r.ps as string | null) ?? null, end: (r.pe as string | null) ?? null },
@@ -245,6 +253,8 @@ export const processStatement: JobProcessor = async (c, ctx, statementId, log) =
     p.accountNumber ? keyedHash(p.accountNumber, `statement_account:${ctx.orgId}:${ctx.environment}`) : null,
     p.periodStart, p.periodEnd, p.openingBalancePaise, p.closingBalancePaise, p.report.confidence, JSON.stringify(p.report)])
   await auditParsed(c, ctx, statementId, { status, rowsParsed: p.rows.length, rowsRejected: p.report.rowsRejected, confidence: p.report.confidence, bank: p.bankId })
+  // Classification and analysis follow a clean parse (statements in manual review are not analysed automatically)
+  if (status === 'parsed') await enqueueAnalysis(c, ctx, statementId)
 }
 
 async function auditParsed(c: pg.PoolClient, ctx: TenantContext, statementId: string, metadata: Record<string, unknown>): Promise<void> {

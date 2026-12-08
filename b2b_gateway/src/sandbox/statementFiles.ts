@@ -30,8 +30,13 @@ export interface GeneratedStatement {
   expected: { rows: ExpectedRow[]; openingPaise: number; closingPaise: number; periodStart: string; periodEnd: string; accountNumber: string; accountMasked: string; bankName: string }
 }
 
+/** A row given explicitly (statement personas, ground-truth tests): the balance is computed. */
+export interface ScriptedRow { date: string; narration: string; debitPaise?: number; creditPaise?: number; mode: TxnMode; reference?: string | null }
+
 export interface GenerateOptions {
   seed: string
+  /** Use these rows (in this order) instead of random ones; `rows` is then ignored */
+  script?: { openingPaise: number; rows: ScriptedRow[] }
   layout: LayoutId
   kind: FileKind
   rows?: number
@@ -143,6 +148,16 @@ const ACCOUNT = '99900045672381'      // obviously synthetic
 const DEFAULT_PASSWORD = 'Test-Pass-4821'
 
 function buildRows(o: GenerateOptions): { rows: ExpectedRow[]; opening: number } {
+  if (o.script) {
+    let bal = o.script.openingPaise
+    return {
+      opening: o.script.openingPaise,
+      rows: o.script.rows.map(r => {
+        bal += (r.creditPaise ?? 0) - (r.debitPaise ?? 0)
+        return { date: r.date, valueDate: r.date, narration: r.narration, debitPaise: r.debitPaise ?? null, creditPaise: r.creditPaise ?? null, balancePaise: bal, mode: r.mode, reference: r.reference ?? null }
+      }),
+    }
+  }
   const r = new Rng(`statement:${o.seed}:${o.layout}`)
   const n = o.rows ?? 24
   const opening = r.int(20000, 90000) * 100

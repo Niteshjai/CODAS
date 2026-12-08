@@ -6,7 +6,7 @@
 
 export type SourceFormat = 'pdf' | 'csv' | 'xlsx'
 export type InputKind = 'digital_pdf' | 'scanned_pdf' | 'csv' | 'xlsx'
-export type StatementStatus = 'received' | 'processing' | 'parsed' | 'needs_manual_review' | 'failed'
+export type StatementStatus = 'received' | 'processing' | 'parsed' | 'analysing' | 'analysed' | 'needs_manual_review' | 'failed'
 
 /** One cell of a table row: text and its horizontal extent (PDF points, or the column index for CSV / XLSX). */
 export interface Cell { text: string; x0: number; x1: number }

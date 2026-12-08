@@ -5,8 +5,11 @@
 //   * per-category totals and averages;
 //   * recurring payments and recurring income, detected by counterparty (a keyed hash of a
 //     digit-free narration token), amount stability and spacing.
+// Recurrence detection lives in ./recurrence.ts (shared with the bank statement analysis).
 // Averages use full months only: the current month, and a first month the data starts part-way
 // through, are marked partial and left out of averages.
+
+import { findRecurringGroups, monthIndex, monthOf, round2 } from './recurrence.js'
 
 export interface TxnRow {
   booked_on: string           // YYYY-MM-DD
@@ -31,14 +34,6 @@ export function groupOf(direction: string, category: string): Group {
   return direction === 'credit' ? 'otherInflows' : 'otherOutflows'
 }
 
-const round2 = (n: number) => Math.round(n * 100) / 100
-const median = (xs: number[]) => {
-  const s = [...xs].sort((a, b) => a - b)
-  const m = Math.floor(s.length / 2)
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2
-}
-const monthOf = (d: string) => d.slice(0, 7)
-const monthIndex = (m: string) => Number(m.slice(0, 4)) * 12 + Number(m.slice(5, 7)) - 1
 
 export interface MonthTotals { month: string; partial: boolean; transactions: number; income: number; otherInflows: number; obligations: number; spending: number; otherOutflows: number; net: number }
 export interface Recurring {
@@ -67,46 +62,24 @@ export interface Cashflow {
 }
 
 const OBLIGATION_CATEGORIES = new Set(GROUPS.obligations.categories)
-const AMOUNT_TOLERANCE = 0.2
-const MIN_OCCURRENCES = 3
 
 function detectRecurring(rows: TxnRow[], windowEnd: string): Recurring[] {
-  const groups = new Map<string, TxnRow[]>()
-  for (const r of rows) {
-    if (!r.counterparty_hash) continue
-    const key = `${r.direction}|${r.counterparty_hash}`
-    groups.set(key, [...(groups.get(key) ?? []), r])
-  }
   const out: Recurring[] = []
-  for (const txns of groups.values()) {
-    const months = [...new Set(txns.map(t => monthIndex(monthOf(t.booked_on))))].sort((a, b) => a - b)
-    if (months.length < MIN_OCCURRENCES) continue
-    const amounts = txns.map(t => Number(t.amount))
-    const typical = median(amounts)
-    const stable = amounts.filter(a => Math.abs(a - typical) <= typical * AMOUNT_TOLERANCE).length
-    if (stable < Math.ceil(amounts.length * 2 / 3)) continue
-    // Many payments a month to one party (a grocer) is spending, not a recurring obligation
-    if (txns.length > months.length * 1.5) continue
-    const gaps = months.slice(1).map((m, i) => m - months[i])
-    const gap = median(gaps)
-    const frequency = gap <= 1.5 ? 'monthly' : gap >= 2.5 && gap <= 3.5 ? 'quarterly' : null
-    if (!frequency) continue
-    const dates = txns.map(t => t.booked_on).sort()
-    const categories = txns.map(t => t.category)
+  for (const g of findRecurringGroups(rows, r => ({ date: r.booked_on, direction: r.direction, amount: Number(r.amount), counterparty: r.counterparty_hash }))) {
+    const categories = g.items.map(t => t.category)
     const category = [...new Set(categories)].sort((a, b) => categories.filter(c => c === b).length - categories.filter(c => c === a).length)[0]
-    const direction = txns[0].direction
-    const lastMonth = monthIndex(monthOf(dates[dates.length - 1]))
+    const lastMonth = monthIndex(monthOf(g.lastSeen))
     out.push({
-      ref: txns[0].counterparty_hash!.slice(0, 16),
+      ref: g.counterparty.slice(0, 16),
       category,
-      kind: direction === 'credit' ? 'income' : OBLIGATION_CATEGORIES.has(category) ? 'obligation' : 'regular_payment',
-      frequency,
-      typicalAmount: round2(typical),
-      dayOfMonth: Math.round(median(txns.map(t => Number(t.booked_on.slice(8, 10))))),
-      occurrences: txns.length,
-      firstSeen: dates[0],
-      lastSeen: dates[dates.length - 1],
-      active: monthIndex(monthOf(windowEnd)) - lastMonth <= (frequency === 'monthly' ? 1 : 3),
+      kind: g.direction === 'credit' ? 'income' : OBLIGATION_CATEGORIES.has(category) ? 'obligation' : 'regular_payment',
+      frequency: g.frequency,
+      typicalAmount: round2(g.typicalAmount),
+      dayOfMonth: g.dayOfMonth,
+      occurrences: g.items.length,
+      firstSeen: g.firstSeen,
+      lastSeen: g.lastSeen,
+      active: monthIndex(monthOf(windowEnd)) - lastMonth <= (g.frequency === 'monthly' ? 1 : 3),
     })
   }
   return out.sort((a, b) => b.typicalAmount - a.typicalAmount)

@@ -25,8 +25,10 @@ import { setScannerForTests, ClamdScanner, type VirusScanner } from './scanner.j
 import { setStatementSettings, getBlob } from './store.js'
 import { unwrapDataKey } from './crypto.js'
 import { ENCRYPTED_COLUMNS } from '../crypto/encryptedColumns.js'
+import { useClassifier } from '../testing/statementClassifier.js'
 
 const app: FastifyInstance = await testApp()
+useClassifier()                         // Phase 2: parsed statements are classified through the backend, which a test run cannot reach
 const log = { info: () => {}, warn: () => {}, error: () => {} }
 let A: TestOrg
 let B: TestOrg

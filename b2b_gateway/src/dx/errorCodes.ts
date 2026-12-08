@@ -23,6 +23,7 @@ export const MEANINGS: Record<string, string> = {
   STATEMENT_EXTRACT_MISSING: 'Internal: the stored extract of the statement is missing.',
   STATEMENT_ORIGINAL_MISSING: 'Internal: the stored original of the statement is missing.',
   STATEMENT_PROCESSING_ERROR: 'Internal: processing the statement failed unexpectedly.',
+  CLASSIFIER_UNAVAILABLE: 'The transaction classifier could not be reached after the retries, so the statement could not be analysed. Its parsed rows are kept; upload again later.',
   VALIDATION_ERROR: 'The request does not match the schema. `details.fields` lists each field and the rule that failed (never the value).',
   INVALID_CURSOR: 'The `cursor` is not valid for this list. Start again without a cursor.',
   INVALID_IDEMPOTENCY_KEY: '`Idempotency-Key` must be 8 to 255 characters.',

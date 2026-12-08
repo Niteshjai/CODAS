@@ -16,6 +16,7 @@ import { buildOpenApi } from './openapi.js'
 import { runNextJob } from '../packs/jobs.js'
 import { multipartBody } from '../testing/multipart.js'
 import { generateStatement } from '../sandbox/statementFiles.js'
+import { useClassifier } from '../testing/statementClassifier.js'
 import { setWebhookTransportForTests } from '../webhooks/transport.js'
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => void
@@ -314,6 +315,7 @@ test('contract: billing plan and statements', async () => {
 })
 
 test('contract: bank statements (multipart upload and read)', async () => {
+  useClassifier()                      // the backend's classifier is not reachable from a test run
   const cid = (await call('POST', '/customers', {})).json().data.id
   await call('POST', `/customers/${cid}/consents`, { purpose: 'bank_statement_analysis', dataScopes: ['statements'], grantedAt: iso(-1), expiresAt: iso(30), collectedBy: 'institution_digital' })
   const g = await generateStatement({ seed: 'contract', layout: 'zenith', kind: 'csv', rows: 5 })

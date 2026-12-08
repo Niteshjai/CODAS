@@ -33,6 +33,51 @@ export interface PartnerDataSource {
   identifierPresence(userId: string): Promise<{ hasAadhaar: boolean; hasPan: boolean }>
 }
 
+// ---- statement classification (ADR 0014 section 12) ----------------------------------------------
+// The spend service's classifier (rules + the global merchant map, optionally a Haiku tier) labels
+// uploaded statement rows. Narrations travel only over this signed internal call; nothing is stored
+// or learned on the backend side and narrations are not logged there.
+
+export interface ClassifyItem {
+  /** The caller's id for the row (the statement_transactions id): echoed back */
+  key: string
+  narration: string
+  amountPaise: number
+  type: 'debit' | 'credit'
+  /** YYYY-MM-DD */
+  date: string
+  mode?: string | null
+}
+export type ClassifyLayer = 'rules' | 'global_map' | 'ai' | 'fallback'
+export interface ClassifiedItem {
+  key: string
+  category: string
+  subcategory: string
+  categoryGroup: 'expense' | 'revenue' | 'transfer' | 'ignore'
+  /** 0 to 100 */
+  confidence: number
+  /** Which tier produced the label; 'fallback' = nothing settled it (below the acceptance threshold) */
+  layer: ClassifyLayer
+  classifiedBy: 'rule_engine' | 'claude_ai'
+  isRecurring: boolean
+  isEmi: boolean
+  needsReview: boolean
+  /** The cleaned merchant or counterparty (can be a person's name: store only encrypted) */
+  merchantName: string
+  /** The payment rail inferred from the narration (null when none) */
+  mode: string | null
+}
+export interface ClassifyResponse {
+  results: ClassifiedItem[]
+  aiStatus: 'not_needed' | 'used' | 'unavailable' | 'disabled'
+  /** Aggregate token usage of the AI tier; null when it did not run */
+  aiUsage: { inputTokens: number; outputTokens: number; model: string; calls: number } | null
+}
+export const CLASSIFY_MAX_ITEMS = 200
+export interface StatementClassifier {
+  classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean }): Promise<ClassifyResponse>
+}
+
 export interface BackendClientOptions {
   env?: NodeJS.ProcessEnv
   fetchImpl?: typeof fetch
@@ -57,10 +102,10 @@ export function reviveDates(row: Row): Row {
 
 const enc = encodeURIComponent
 
-export class BackendClient implements PartnerDataSource {
+export class BackendClient implements PartnerDataSource, StatementClassifier {
   constructor(private readonly opts: BackendClientOptions = {}) {}
 
-  async call<T>(target: InternalTarget, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string | number | undefined>; body?: unknown; onBehalfOf?: string } = {}): Promise<T> {
+  async call<T>(target: InternalTarget, method: 'GET' | 'POST', path: string, opts: { query?: Record<string, string | number | undefined>; body?: unknown; onBehalfOf?: string; timeoutMs?: number } = {}): Promise<T> {
     const env = this.opts.env ?? process.env
     const base = serviceUrl(target, env)
     const secret = internalSecret(env)
@@ -82,7 +127,7 @@ export class BackendClient implements PartnerDataSource {
           ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
         },
         ...(opts.body !== undefined ? { body: JSON.stringify(opts.body) } : {}),
-        signal: AbortSignal.timeout(this.opts.timeoutMs ?? 15_000),
+        signal: AbortSignal.timeout(opts.timeoutMs ?? this.opts.timeoutMs ?? 15_000),
       })
     } catch (err: any) {
       throw new InternalCallError(target, 503, `${target} service is not reachable (${err?.name === 'TimeoutError' ? 'timeout' : 'network error'})`)
@@ -127,6 +172,13 @@ export class BackendClient implements PartnerDataSource {
 
   async identifierPresence(userId: string): Promise<{ hasAadhaar: boolean; hasPan: boolean }> {
     return this.call('identity', 'GET', `users/${enc(userId)}/identifier-presence`, { onBehalfOf: userId })
+  }
+
+  /** At most CLASSIFY_MAX_ITEMS rows per call (the caller batches). `ai: true` allows the AI tier for rows the rules cannot settle. */
+  async classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean }): Promise<ClassifyResponse> {
+    const d = await this.call<ClassifyResponse>('spend', 'POST', 'classify', { body: { items, ai: opts.ai }, timeoutMs: opts.ai ? 120_000 : 30_000 })
+    if (!d || !Array.isArray(d.results) || d.results.length !== items.length) throw new InternalCallError('spend', 502, 'spend returned an unexpected answer')
+    return d
   }
 
   /** Which of these user ids still exist in identity (batched by the caller, at most 500). */

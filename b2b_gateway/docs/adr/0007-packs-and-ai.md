@@ -60,6 +60,16 @@ computed; it never changes a score or band. Guard rails:
 - Zero data retention with the provider is a contract arrangement, not a request parameter:
   TODO(verify with vendor docs and the contract) before enabling the LLM in production.
 
+## Amendment (bank statements, ADR 0014 section 12): the one non-narrative LLM use
+
+`generateNarrative()` stays the only path for LLM **text**. Bank statement classification is a labelling task, not narrative, and is the single exception: Claude Haiku may suggest a category for transaction rows the rules could not settle. It goes through the backend's classifier (`POST /internal/spend/classify`), not through `src/ai/llm.ts`, so the guard rails are restated here:
+- Per-organisation opt-in (`statement_settings.ai_classification_enabled`, default off) and production only; the sandbox never requests it.
+- `beginVendorCall` for vendor `anthropic` first (the vendor ledger), the `B2B_LLM_ENABLED` switch, the `anthropic` circuit breaker and the per-organisation token allowance must all allow it; otherwise the rule labels stand.
+- Only rows below the acceptance confidence are sent, masked (VPAs, e-mails, phones, PANs, long numbers, names), with an amount band, mode and date; no customer, organisation or statement identifier.
+- The answer is constrained to the category list; it only labels. It never decides a result, and an AI-labelled credit is never verified income (shown as an unverified candidate).
+- Tokens are metered per organisation in `b2b.llm_usage` (feature `statement_classify`) and as `llm_tokens`; no prompt or response is stored or logged.
+- Zero data retention: TODO(verify with vendor docs and the contract), as above.
+
 ## Fair job queue (`src/packs/jobs.ts`, `b2b.claim_next_job`)
 
 Open-source BullMQ has no per-tenant fairness (that is a paid BullMQ Pro feature), so pack jobs use

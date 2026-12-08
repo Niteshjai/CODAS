@@ -28,4 +28,7 @@ export const ENCRYPTED_COLUMNS: EncryptedColumn[] = [
   { table: 'statements', column: 'dek_enc', key: ['id'], environmentScoped: true, aad: r => `statements.dek:${r.org_id}:${r.environment}:${r.id}` },
   { table: 'statement_transactions', column: 'narration_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.narration:${r.org_id}:${r.environment}:${r.id}` },
   { table: 'statement_transactions', column: 'reference_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.reference:${r.org_id}:${r.environment}:${r.id}` },
+  // Phase 2 (migration 063): the merchant can be a person's name; the analysis result holds amounts per transaction id
+  { table: 'statement_transactions', column: 'merchant_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.merchant:${r.org_id}:${r.environment}:${r.id}` },
+  { table: 'statement_analyses', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_analysis.result:${r.org_id}:${r.environment}:${r.id}` },
 ]

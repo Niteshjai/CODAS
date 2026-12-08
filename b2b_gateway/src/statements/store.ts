@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
+import { gunzipSync, gzipSync } from 'node:zlib'
 import type pg from 'pg'
 import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
-import { encryptField } from '../crypto/fieldCrypto.js'
+import { decryptField, encryptField } from '../crypto/fieldCrypto.js'
 import { tenantContext, tenantRows, withPlatformTenant, type Environment, type TenantContext } from '../tenancy/context.js'
-import { narrationAad, openBlob, referenceAad, sealBlob, type BlobKind, type SealedChunk } from './crypto.js'
+import { analysisAad, merchantAad, narrationAad, openBlob, referenceAad, sealBlob, type BlobKind, type SealedChunk } from './crypto.js'
 import type { ParsedRow } from './types.js'
 
 // Database access for statements: settings, encrypted blobs, parsed rows, deletion with a record.
@@ -18,10 +19,14 @@ export interface StatementSettings {
   parseConfidenceThreshold: number
   aiClassificationEnabled: boolean
   largeTxnThresholdPaise: number | null
+  /** Balance below which a day counts as a low-balance day; null = the methodology default */
+  lowBalanceThresholdPaise: number | null
+  /** Count transfers that only MIGHT be between the holder's own accounts as income (default false) */
+  countPossibleOwnTransfersAsIncome: boolean
   isDefault: boolean
   updatedAt: string | null
 }
-export const DEFAULT_STATEMENT_SETTINGS = { retentionDays: 30, allowRawNarration: false, parseConfidenceThreshold: 0.8, aiClassificationEnabled: false, largeTxnThresholdPaise: null }
+export const DEFAULT_STATEMENT_SETTINGS = { retentionDays: 30, allowRawNarration: false, parseConfidenceThreshold: 0.8, aiClassificationEnabled: false, largeTxnThresholdPaise: null, lowBalanceThresholdPaise: null, countPossibleOwnTransfersAsIncome: false }
 
 export async function getStatementSettings(client: pg.PoolClient, ctx: TenantContext): Promise<StatementSettings> {
   const r = (await client.query(`SELECT * FROM b2b.statement_settings WHERE org_id = $1 AND environment = $2`, [ctx.orgId, ctx.environment])).rows[0]
@@ -29,6 +34,8 @@ export async function getStatementSettings(client: pg.PoolClient, ctx: TenantCon
   return {
     retentionDays: r.retention_days, allowRawNarration: r.allow_raw_narration, parseConfidenceThreshold: Number(r.parse_confidence_threshold),
     aiClassificationEnabled: r.ai_classification_enabled, largeTxnThresholdPaise: r.large_txn_threshold_paise === null ? null : Number(r.large_txn_threshold_paise),
+    lowBalanceThresholdPaise: r.low_balance_threshold_paise === null ? null : Number(r.low_balance_threshold_paise),
+    countPossibleOwnTransfersAsIncome: r.count_possible_own_transfers_as_income,
     isDefault: false, updatedAt: new Date(r.updated_at).toISOString(),
   }
 }
@@ -44,19 +51,23 @@ export async function setStatementSettings(orgId: string, environment: Environme
     const next = { ...current, ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)) } as StatementSettings
     try {
       await client.query(`
-        INSERT INTO b2b.statement_settings (org_id, environment, retention_days, allow_raw_narration, parse_confidence_threshold, ai_classification_enabled, large_txn_threshold_paise, updated_by, updated_at)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
+        INSERT INTO b2b.statement_settings (org_id, environment, retention_days, allow_raw_narration, parse_confidence_threshold, ai_classification_enabled, large_txn_threshold_paise,
+          low_balance_threshold_paise, count_possible_own_transfers_as_income, updated_by, updated_at)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
         ON CONFLICT (org_id, environment) DO UPDATE SET retention_days = EXCLUDED.retention_days, allow_raw_narration = EXCLUDED.allow_raw_narration,
           parse_confidence_threshold = EXCLUDED.parse_confidence_threshold, ai_classification_enabled = EXCLUDED.ai_classification_enabled,
-          large_txn_threshold_paise = EXCLUDED.large_txn_threshold_paise, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-        [orgId, environment, next.retentionDays, next.allowRawNarration, next.parseConfidenceThreshold, next.aiClassificationEnabled, next.largeTxnThresholdPaise, opts.operator])
+          large_txn_threshold_paise = EXCLUDED.large_txn_threshold_paise, low_balance_threshold_paise = EXCLUDED.low_balance_threshold_paise,
+          count_possible_own_transfers_as_income = EXCLUDED.count_possible_own_transfers_as_income, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+        [orgId, environment, next.retentionDays, next.allowRawNarration, next.parseConfidenceThreshold, next.aiClassificationEnabled, next.largeTxnThresholdPaise,
+        next.lowBalanceThresholdPaise, next.countPossibleOwnTransfersAsIncome, opts.operator])
     } catch (err) {
-      if ((err as { code?: string }).code === '23514') throw new ApiError(400, 'VALIDATION_ERROR', 'Statement settings are out of range (retention 1-365 days, confidence threshold 0.5-1, large transaction threshold above zero)')
+      if ((err as { code?: string }).code === '23514') throw new ApiError(400, 'VALIDATION_ERROR', 'Statement settings are out of range (retention 1-365 days, confidence threshold 0.5-1, large and low-balance thresholds above zero)')
       throw err
     }
     await appendAuditEvent(client, orgId, {
       action: 'statement_settings.updated', actorType: 'platform_operator', actorId: opts.operator, environment, resourceType: 'statement_settings', resourceId: orgId,
-      metadata: { retentionDays: next.retentionDays, allowRawNarration: next.allowRawNarration, parseConfidenceThreshold: next.parseConfidenceThreshold, aiClassificationEnabled: next.aiClassificationEnabled, largeTxnThresholdPaise: next.largeTxnThresholdPaise },
+      metadata: { retentionDays: next.retentionDays, allowRawNarration: next.allowRawNarration, parseConfidenceThreshold: next.parseConfidenceThreshold, aiClassificationEnabled: next.aiClassificationEnabled, largeTxnThresholdPaise: next.largeTxnThresholdPaise,
+      lowBalanceThresholdPaise: next.lowBalanceThresholdPaise, countPossibleOwnTransfersAsIncome: next.countPossibleOwnTransfersAsIncome },
     })
     return getStatementSettings(client, ctx)
   })
@@ -112,6 +123,102 @@ export async function replaceTransactions(client: pg.PoolClient, ctx: TenantCont
       part.map((r, k) => (r.reference ? encryptField(r.reference, referenceAad(ctx, ids[k])) : null)),
       part.map(r => r.rowConfidence), part.map(r => r.warnings.join(','))])
   }
+}
+
+// ---- classification and analysis (Phase 2) -------------------------------------------------
+
+export interface StoredTransaction {
+  id: string; pageNo: number; rowNo: number
+  date: string; valueDate: string | null
+  /** Decrypted: never log or return this */
+  narration: string
+  debitPaise: number | null; creditPaise: number | null; balancePaise: number | null
+  mode: string
+  rowConfidence: number
+}
+
+/** The statement's rows in source order, narrations decrypted (for classification only). */
+export async function loadTransactions(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<StoredTransaction[]> {
+  const rows = await tenantRows(client, ctx, `
+    SELECT id, org_id, environment, page_no, row_no, transaction_date::text AS d, value_date::text AS vd, narration_enc, debit_paise, credit_paise, balance_paise, mode, row_confidence
+      FROM b2b.statement_transactions WHERE statement_id = $1 AND org_id = $2 AND environment = $3 ORDER BY page_no, row_no`,
+  [statementId, ctx.orgId, ctx.environment])
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
+  return rows.map(r => ({
+    id: r.id as string, pageNo: r.page_no as number, rowNo: r.row_no as number, date: r.d as string, valueDate: (r.vd as string | null) ?? null,
+    narration: decryptField(r.narration_enc as string, narrationAad(ctx, r.id as string)),
+    debitPaise: n(r.debit_paise), creditPaise: n(r.credit_paise), balancePaise: n(r.balance_paise), mode: r.mode as string, rowConfidence: Number(r.row_confidence),
+  }))
+}
+
+export type ClassifiedBy = 'rules' | 'global_map' | 'ai' | 'fallback'
+export interface ClassificationUpdate {
+  id: string
+  category: string; subcategory: string; categoryGroup: string; confidence: number
+  classifiedBy: ClassifiedBy; needsReview: boolean
+  flags: string[]
+  counterpartyHash: string | null
+  /** Encrypted before it is stored: it can be a person's name */
+  merchant: string | null
+}
+
+export async function saveClassification(client: pg.PoolClient, ctx: TenantContext, updates: ClassificationUpdate[]): Promise<void> {
+  for (let i = 0; i < updates.length; i += BATCH) {
+    const part = updates.slice(i, i + BATCH)
+    await client.query(`
+      UPDATE b2b.statement_transactions t SET category = u.category, subcategory = u.subcategory, category_group = u.category_group, confidence = u.confidence,
+             classified_by = u.classified_by, needs_review = u.needs_review, flags = COALESCE(string_to_array(NULLIF(u.flags, ''), ','), '{}'),
+             counterparty_hash = u.counterparty_hash, merchant_enc = u.merchant_enc
+        FROM unnest($1::uuid[], $2::text[], $3::text[], $4::text[], $5::int[], $6::text[], $7::boolean[], $8::text[], $9::text[], $10::text[])
+          AS u(id, category, subcategory, category_group, confidence, classified_by, needs_review, flags, counterparty_hash, merchant_enc)
+       WHERE t.id = u.id AND t.org_id = $11 AND t.environment = $12`,
+    [part.map(u => u.id), part.map(u => u.category), part.map(u => u.subcategory), part.map(u => u.categoryGroup), part.map(u => u.confidence),
+      part.map(u => u.classifiedBy), part.map(u => u.needsReview), part.map(u => u.flags.join(',')), part.map(u => u.counterpartyHash),
+      part.map(u => (u.merchant ? encryptField(u.merchant, merchantAad(ctx, u.id)) : null)), ctx.orgId, ctx.environment])
+  }
+}
+
+export interface ClassifiedTransaction {
+  id: string; date: string
+  debitPaise: number | null; creditPaise: number | null; balancePaise: number | null
+  mode: string; pageNo: number; rowNo: number
+  category: string | null; subcategory: string | null; categoryGroup: string | null; confidence: number | null
+  classifiedBy: ClassifiedBy | null; needsReview: boolean; flags: string[]; counterpartyHash: string | null
+}
+
+/** Classified rows WITHOUT narration or merchant: what the analysis works from. */
+export async function loadClassified(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<ClassifiedTransaction[]> {
+  const rows = await tenantRows(client, ctx, `
+    SELECT id, org_id, environment, transaction_date::text AS d, debit_paise, credit_paise, balance_paise, mode, page_no, row_no, category, subcategory, category_group, confidence,
+           classified_by, needs_review, flags, counterparty_hash
+      FROM b2b.statement_transactions WHERE statement_id = $1 AND org_id = $2 AND environment = $3 ORDER BY page_no, row_no`, [statementId, ctx.orgId, ctx.environment])
+  const n = (v: unknown) => (v === null || v === undefined ? null : Number(v))
+  return rows.map(r => ({
+    id: r.id as string, date: r.d as string, debitPaise: n(r.debit_paise), creditPaise: n(r.credit_paise), balancePaise: n(r.balance_paise), mode: r.mode as string,
+    pageNo: r.page_no as number, rowNo: r.row_no as number,
+    category: (r.category as string | null) ?? null, subcategory: (r.subcategory as string | null) ?? null, categoryGroup: (r.category_group as string | null) ?? null,
+    confidence: n(r.confidence), classifiedBy: (r.classified_by as ClassifiedBy | null) ?? null, needsReview: r.needs_review as boolean,
+    flags: (r.flags as string[]) ?? [], counterpartyHash: (r.counterparty_hash as string | null) ?? null,
+  }))
+}
+
+/** One analysis per statement: a re-run replaces it. The result is gzip-compressed JSON, field-encrypted. */
+export async function replaceAnalysis(client: pg.PoolClient, ctx: TenantContext, statementId: string, a: { methodologyId: string; methodologyVersion: string; result: unknown; completeness: unknown; aiUsed: boolean }): Promise<string> {
+  await client.query(`DELETE FROM b2b.statement_analyses WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
+  const id = randomUUID()
+  await client.query(`
+    INSERT INTO b2b.statement_analyses (id, org_id, environment, statement_id, methodology_id, methodology_version, status, result_enc, completeness, ai_used)
+    VALUES ($1, $2, $3, $4, $5, $6, 'completed', $7, $8, $9)`,
+  [id, ctx.orgId, ctx.environment, statementId, a.methodologyId, a.methodologyVersion,
+    encryptField(gzipSync(Buffer.from(JSON.stringify(a.result), 'utf8')).toString('base64'), analysisAad(ctx, id)), JSON.stringify(a.completeness), a.aiUsed])
+  return id
+}
+
+export async function readAnalysis<T = unknown>(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<{ id: string; methodologyId: string; methodologyVersion: string; result: T; completeness: unknown; aiUsed: boolean; createdAt: string } | null> {
+  const r = (await tenantRows(client, ctx, `SELECT * FROM b2b.statement_analyses WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
+  if (!r) return null
+  const raw = gunzipSync(Buffer.from(decryptField(r.result_enc as string, analysisAad(ctx, r.id as string)), 'base64')).toString('utf8')
+  return { id: r.id as string, methodologyId: r.methodology_id as string, methodologyVersion: r.methodology_version as string, result: JSON.parse(raw) as T, completeness: r.completeness, aiUsed: r.ai_used as boolean, createdAt: new Date(r.created_at as string).toISOString() }
 }
 
 // ---- deletion with a record ----------------------------------------------------------------

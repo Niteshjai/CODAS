@@ -18,7 +18,7 @@ import { assertOrgCanAccess } from '../tenancy/orgAccess.js'
 // Each job then runs inside its tenant (row-level security). A failure is retried with backoff
 // up to max_attempts; a job for a suspended organisation waits until it is reinstated.
 
-export type JobKind = 'assessment' | 'estate_report' | 'webhook_delivery' | 'statement_process'
+export type JobKind = 'assessment' | 'estate_report' | 'webhook_delivery' | 'statement_process' | 'statement_analyse'
 /**
  * A processor either completes (returns nothing), or reports a failed attempt that should be
  * retried by returning { retry: code }: unlike throwing, its writes (e.g. an attempt log) commit.
