@@ -109,7 +109,7 @@ jobs:
           mkdir -p /tmp/b2b-backup
           # Newest first: later b2b migrations reference tables of earlier ones (062+ reference 045's
           # consent_records). Files from 062 on are named <migration>_rollback.sql.
-          for f in 062_b2b_statements_rollback 054_b2b_console.rollback 053_b2b_billing.rollback 052_b2b_retention_erasure.rollback 051_b2b_webhooks.rollback 050_b2b_llm_usage.rollback 049_b2b_packs.rollback 048_b2b_sandbox_vendor_guard.rollback 047_b2b_data_deletion.rollback 046_b2b_customer_data.rollback 045_b2b_customers_consent.rollback 044_b2b_idempotency.rollback 043_b2b_api_keys.rollback 042_b2b_audit_log.rollback 041_b2b_tenancy.rollback; do
+          for f in 063_b2b_statement_analysis_rollback 062_b2b_statements_rollback 054_b2b_console.rollback 053_b2b_billing.rollback 052_b2b_retention_erasure.rollback 051_b2b_webhooks.rollback 050_b2b_llm_usage.rollback 049_b2b_packs.rollback 048_b2b_sandbox_vendor_guard.rollback 047_b2b_data_deletion.rollback 046_b2b_customer_data.rollback 045_b2b_customers_consent.rollback 044_b2b_idempotency.rollback 043_b2b_api_keys.rollback 042_b2b_audit_log.rollback 041_b2b_tenancy.rollback; do
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -v backup_dir=/tmp/b2b-backup -f assetmap/backend/src/db/migrations/rollback/$f.sql
           done
           ls /tmp/b2b-backup
