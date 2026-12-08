@@ -5,8 +5,9 @@ import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { decryptField, encryptField } from '../crypto/fieldCrypto.js'
 import { tenantContext, tenantRows, withPlatformTenant, type Environment, type TenantContext } from '../tenancy/context.js'
-import { analysisAad, merchantAad, narrationAad, openBlob, referenceAad, sealBlob, type BlobKind, type SealedChunk } from './crypto.js'
+import { analysisAad, integrityAad, merchantAad, narrationAad, openBlob, referenceAad, sealBlob, type BlobKind, type SealedChunk } from './crypto.js'
 import type { ParsedRow } from './types.js'
+import type { IntegrityResult } from './integrity/types.js'
 
 // Database access for statements: settings, encrypted blobs, parsed rows, deletion with a record.
 // Everything runs on a tenant client (row-level security); nothing here logs a value.
@@ -219,6 +220,26 @@ export async function readAnalysis<T = unknown>(client: pg.PoolClient, ctx: Tena
   if (!r) return null
   const raw = gunzipSync(Buffer.from(decryptField(r.result_enc as string, analysisAad(ctx, r.id as string)), 'base64')).toString('utf8')
   return { id: r.id as string, methodologyId: r.methodology_id as string, methodologyVersion: r.methodology_version as string, result: JSON.parse(raw) as T, completeness: r.completeness, aiUsed: r.ai_used as boolean, createdAt: new Date(r.created_at as string).toISOString() }
+}
+
+/** One integrity result per statement (Phase 3): a re-run replaces it. Same envelope as the analysis; the clear columns hold the level, counts and methodology only. */
+export async function replaceIntegrity(client: pg.PoolClient, ctx: TenantContext, statementId: string, r: IntegrityResult): Promise<string> {
+  await client.query(`DELETE FROM b2b.statement_integrity WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
+  const id = randomUUID()
+  const s = r.integrity_summary
+  await client.query(`
+    INSERT INTO b2b.statement_integrity (id, org_id, environment, statement_id, methodology_id, methodology_version, overall_level, signal_counts, detectors_evaluated, detectors_not_evaluated, result_enc)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+  [id, ctx.orgId, ctx.environment, statementId, r.methodology.id, r.methodology.version, s.overall_level, JSON.stringify(s.counts_by_severity), s.detectors_evaluated, s.detectors_not_evaluated,
+    encryptField(gzipSync(Buffer.from(JSON.stringify(r), 'utf8')).toString('base64'), integrityAad(ctx, id))])
+  return id
+}
+
+export async function readIntegrity(client: pg.PoolClient, ctx: TenantContext, statementId: string): Promise<{ id: string; overallLevel: string; signalCounts: Record<string, number>; methodologyVersion: string; result: IntegrityResult; createdAt: string } | null> {
+  const r = (await tenantRows(client, ctx, `SELECT * FROM b2b.statement_integrity WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
+  if (!r) return null
+  const raw = gunzipSync(Buffer.from(decryptField(r.result_enc as string, integrityAad(ctx, r.id as string)), 'base64')).toString('utf8')
+  return { id: r.id as string, overallLevel: r.overall_level as string, signalCounts: r.signal_counts as Record<string, number>, methodologyVersion: r.methodology_version as string, result: JSON.parse(raw) as IntegrityResult, createdAt: new Date(r.created_at as string).toISOString() }
 }
 
 // ---- deletion with a record ----------------------------------------------------------------

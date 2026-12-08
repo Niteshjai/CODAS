@@ -31,4 +31,6 @@ export const ENCRYPTED_COLUMNS: EncryptedColumn[] = [
   // Phase 2 (migration 063): the merchant can be a person's name; the analysis result holds amounts per transaction id
   { table: 'statement_transactions', column: 'merchant_enc', key: ['id'], environmentScoped: true, aad: r => `statement_transactions.merchant:${r.org_id}:${r.environment}:${r.id}` },
   { table: 'statement_analyses', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_analysis.result:${r.org_id}:${r.environment}:${r.id}` },
+  // Phase 3 (migration 064): the integrity result holds ids, dates, amounts, positions and counts as evidence, never text from the document
+  { table: 'statement_integrity', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_integrity.result:${r.org_id}:${r.environment}:${r.id}` },
 ]

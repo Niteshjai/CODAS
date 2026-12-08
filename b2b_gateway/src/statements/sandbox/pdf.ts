@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
-import type { ExtractPage, PdfExtract, TextItem } from '../types.js'
+import type { ExtractPage, PageImages, PdfExtract, TextItem } from '../types.js'
 
 // PDF unlock and text extraction with pdf.js (Apache-2.0), run only inside the sandbox worker.
 //
@@ -20,6 +20,7 @@ export type PdfOutcome =
   | { status: 'password_required' | 'wrong_password' | 'invalid' | 'too_many_pages'; pageCount?: number }
 
 interface PdfJs {
+  OPS?: Record<string, number>
   getDocument(src: Record<string, unknown>): { promise: Promise<PdfDoc>; destroy(): Promise<void> }
 }
 interface PdfDoc {
@@ -29,6 +30,7 @@ interface PdfDoc {
 }
 interface PdfPage {
   getViewport(o: { scale: number }): { width: number; height: number }
+  getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[] }>
   getTextContent(): Promise<{ items: { str?: string; transform?: number[]; width?: number; height?: number; fontName?: string }[] }>
   render(o: Record<string, unknown>): { promise: Promise<void> }
   cleanup(): void
@@ -44,6 +46,36 @@ const resourceDir = (name: string) => `${join(dirname(require_.resolve('pdfjs-di
 
 const r2 = (n: number) => Math.round(n * 100) / 100
 const metaString = (v: unknown) => (typeof v === 'string' && v.length <= 200 ? v : null)
+
+
+const IMAGE_BOX_CAP = 20
+const IMAGE_SCAN_MAX_PAGES = 60
+/** Per-page image count and boxes from the page's operator list (paint-image operators and the current transformation matrix). Counts and positions only. */
+async function pageImages(lib: PdfJs, page: PdfPage): Promise<PageImages | undefined> {
+  const OPS = lib.OPS
+  if (!OPS) return undefined
+  try {
+    const list = await page.getOperatorList()
+    const painters = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat, OPS.paintInlineImageXObjectGroup, OPS.paintImageMaskXObjectGroup, OPS.paintImageMaskXObjectRepeat].filter(n => n !== undefined))
+    let ctm = [1, 0, 0, 1, 0, 0]
+    const stack: number[][] = []
+    const mul = (m: number[], n: number[]) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+    let count = 0
+    const boxes: PageImages['boxes'] = []
+    list.fnArray.forEach((fn, i) => {
+      if (fn === OPS.save) stack.push(ctm)
+      else if (fn === OPS.restore) ctm = stack.pop() ?? ctm
+      else if (fn === OPS.transform) { const a = (list.argsArray as unknown as number[][])[i]; if (Array.isArray(a) && a.length >= 6) ctm = mul(ctm, a) }
+      else if (painters.has(fn)) {
+        count++
+        if (boxes.length < IMAGE_BOX_CAP) boxes.push({ x: r2(ctm[4]), y: r2(ctm[5]), w: r2(Math.abs(ctm[0]) + Math.abs(ctm[2])), h: r2(Math.abs(ctm[1]) + Math.abs(ctm[3])) })
+      }
+    })
+    return { count, boxes }
+  } catch {
+    return undefined
+  }
+}
 
 /** Characters of text a page needs before it counts as having a text layer. */
 const MIN_TEXT_CHARS = 20
@@ -92,6 +124,15 @@ export async function extractPdf(bytes: Uint8Array, o: { password: string | null
       pages, renderedPages: [],
     }
     const scanned = chars < MIN_TEXT_CHARS * Math.max(1, Math.ceil(doc.numPages / 3))
+    // Phase 3: embedded images per page, only for a text PDF (a scan is all images) and a bounded page count
+    if (!scanned && doc.numPages <= IMAGE_SCAN_MAX_PAGES) {
+      for (const ep of pages) {
+        const page = await doc.getPage(ep.pageNo)
+        const images = await pageImages(lib, page)
+        if (images) ep.images = images
+        page.cleanup()
+      }
+    }
     const renders: { pageNo: number; png: Uint8Array }[] = []
     if (scanned && o.render) {
       const { createCanvas } = await import('@napi-rs/canvas')

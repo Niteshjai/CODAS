@@ -20,7 +20,8 @@
     "audit:deps": "npm audit --omit=dev --audit-level=high",
     "loadtest": "tsx src/loadtest/run.ts",
     "dx:generate": "tsx src/dx/generate.ts",
-    "dx:check": "tsx src/dx/generate.ts --check"
+    "dx:check": "tsx src/dx/generate.ts --check",
+    "statements:eval-integrity": "tsx src/cli/statementsEvalIntegrity.ts"
   },
   "keywords": [],
   "author": "",

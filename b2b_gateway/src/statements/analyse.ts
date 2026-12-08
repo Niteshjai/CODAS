@@ -10,12 +10,20 @@ import { meter } from '../billing/meter.js'
 import { llmTokensAvailable } from '../billing/plans.js'
 import { beginVendorCall } from '../sandbox/vendorGuard.js'
 import { breakerFor, CircuitOpenError } from '../reliability/circuitBreaker.js'
+import { gunzipSync } from 'node:zlib'
 import { tenantRows, type TenantContext } from '../tenancy/context.js'
 import { classifyInBatches, type ClassifyBatchResult } from './classify.js'
 import { analyseStatement } from './analysis/engine.js'
 import { STATEMENT_ANALYSIS_METHODOLOGY } from './analysis/methodology.js'
 import { namesOwnAccount, statementFlags, withoutMonthNames, type RowFlag } from './rules.js'
-import { deleteStatements, getStatementSettings, loadClassified, loadTransactions, replaceAnalysis, saveClassification, type ClassificationUpdate, type StatementSettings } from './store.js'
+import { deleteStatements, getBlob, getStatementSettings, loadClassified, loadTransactions, replaceAnalysis, replaceIntegrity, saveClassification, type ClassificationUpdate, type StatementSettings } from './store.js'
+import { unwrapDataKey } from './crypto.js'
+import { buildIntegrityInput } from './integrity/input.js'
+import { runIntegrity } from './integrity/registry.js'
+import { INTEGRITY_METHODOLOGY_LABEL } from './integrity/methodology.js'
+import { scanPdfStructure, type PdfStructure } from './integrity/pdfStructure.js'
+import type { IntegrityResult, InputKind as IntegrityInputKind } from './integrity/types.js'
+import type { PdfExtract, QualityReport } from './types.js'
 import { STATEMENT_PURPOSE, STATEMENT_SCOPES } from './service.js'
 
 // statement_analyse (ADR 0014, Phase 2): the job that follows a successful parse.
@@ -167,6 +175,8 @@ export const processStatementAnalysis: JobProcessor = async (c, ctx, statementId
     methodologyId: STATEMENT_ANALYSIS_METHODOLOGY.id, methodologyVersion: STATEMENT_ANALYSIS_METHODOLOGY.version,
     result: analysis, completeness: analysis.completeness, aiUsed: aiRows > 0,
   })
+  // Document-integrity signals (Phase 3): risk signals for human review. A failing step never fails the job.
+  const integrity = await computeAndStoreIntegrity(c, ctx, s, statementId, { rows, txns, analysis, report: report as Partial<QualityReport> }, log)
   await c.query(`UPDATE b2b.statements SET status = 'analysed', failure_code = NULL, updated_at = NOW() WHERE id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
   await appendAuditEvent(c, ctx.orgId, {
     action: 'statement.analysed', actorType: 'system', actorId: 'statement-analyser', environment: ctx.environment, resourceType: 'statement', resourceId: statementId,
@@ -174,8 +184,53 @@ export const processStatementAnalysis: JobProcessor = async (c, ctx, statementId
       rows: rows.length, aiLabelledRows: aiRows, needsReviewRows: rows.filter(r => r.needsReview).length, months: analysis.completeness.monthsCovered,
       salaryDetected: analysis.salary.detected, foirComputed: analysis.foir.value !== null, aiTier: gate.allowed ? 'allowed' : gate.reason,
       methodology: `${STATEMENT_ANALYSIS_METHODOLOGY.id}@${STATEMENT_ANALYSIS_METHODOLOGY.version}`,
+      ...(integrity ? { integrityLevel: integrity.integrity_summary.overall_level, integritySignals: integrity.integrity_summary.counts_by_severity, integrityMethodology: INTEGRITY_METHODOLOGY_LABEL } : { integrityLevel: 'not_computed' }),
     },
   })
+}
+
+type Log = { warn: (o: object, m: string) => void }
+
+/**
+ * Run the integrity detectors and store the result (encrypted). The original and the extract are
+ * decrypted in memory for the PDF checks and dropped. Anything that goes wrong here is recorded as
+ * a code in the log and the statement is analysed without an integrity result: the job never fails
+ * because of it. The storage is inside a savepoint so a database error cannot abort the job's transaction.
+ */
+async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s: Record<string, unknown>, statementId: string,
+  d: { rows: Awaited<ReturnType<typeof loadClassified>>; txns: Awaited<ReturnType<typeof loadTransactions>>; analysis: ReturnType<typeof analyseStatement>; report: Partial<QualityReport> }, log: Log): Promise<IntegrityResult | null> {
+  try {
+    let pdf: { extract: PdfExtract; structure: PdfStructure | null } | null = null
+    if (s.source_format === 'pdf') {
+      const dek = unwrapDataKey(s.dek_enc as string, ctx, statementId)
+      const rawExtract = await getBlob(c, ctx, statementId, dek, 'extract', 0)
+      if (rawExtract) {
+        const original = await getBlob(c, ctx, statementId, dek, 'original', 0)
+        pdf = { extract: JSON.parse(gunzipSync(rawExtract).toString('utf8')) as PdfExtract, structure: original ? scanPdfStructure(new Uint8Array(original)) : null }
+      }
+    }
+    const input = buildIntegrityInput({
+      rows: d.rows, narrations: new Map(d.txns.map(t => [t.id, t.narration])), order: d.report.order === 'newest_first' ? 'newest_first' : 'oldest_first',
+      periodStart: (s.ps as string | null) ?? null, periodEnd: (s.pe as string | null) ?? null,
+      openingBalancePaise: s.opening_balance_paise === null ? null : Number(s.opening_balance_paise), closingBalancePaise: s.closing_balance_paise === null ? null : Number(s.closing_balance_paise),
+      bankId: (s.bank_detected as string | null) ?? null, inputKind: ((s.input_kind as string) || 'csv') as IntegrityInputKind,
+      referenceTime: new Date(s.created_at as string).toISOString(), rejections: (d.report.rejections ?? []).map(r => ({ code: r.code, pageNo: r.pageNo, rowNo: r.rowNo })),
+      analysis: d.analysis, pdf,
+    })
+    const result = runIntegrity(input)
+    await c.query('SAVEPOINT statement_integrity')
+    try {
+      await replaceIntegrity(c, ctx, statementId, result)
+      await c.query('RELEASE SAVEPOINT statement_integrity')
+    } catch (err) {
+      await c.query('ROLLBACK TO SAVEPOINT statement_integrity')
+      throw err
+    }
+    return result
+  } catch (err) {
+    log.warn({ statementId, errorType: (err as Error).name }, 'statement integrity step failed; the statement is analysed without an integrity result')
+    return null
+  }
 }
 
 registerProcessor('statement_analyse', processStatementAnalysis, async (c, statementId, code) => {

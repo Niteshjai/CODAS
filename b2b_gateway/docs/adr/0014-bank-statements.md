@@ -80,9 +80,26 @@ Transaction classification will be deterministic rules first. An LLM tier is lim
 
 **Left for later phases:** real-bank pattern lists (needs samples), reviewer confirmation of AI-labelled credits, the read endpoints, webhooks and the console (Phases 3 to 5).
 
+### 13. Phase 3: document integrity signals (migration 064)
+
+**Signals, not verdicts.** The output is a list of integrity signals for a human reviewer. Each has `signal_code`, `severity` (low, medium, high), `evidence` (ids, dates, amounts, page numbers, positions, font names and sizes, counts, hashes only), `explanation` and `possible_benign_causes`. There is no approve or reject decision anywhere, and the wording is enforced by a test over every synthetic output, the signal catalogue and the institution documents.
+
+**Flow.** Inside `statement_analyse`, after the analysis is stored, the job builds the integrity input in memory (rows oldest-first, narrations reduced to a delimiter/segment shape and a short hash, PDF structure counts from the decrypted original: `%%EOF`, `startxref`, `/Prev`, `/XRef`, `/Linearized`, which are plaintext even in encrypted PDFs), runs the detector registry and stores the result in a savepoint. A detector that throws or returns evidence failing the evidence guard is recorded as not evaluated with a code only. Any failure of the whole step is logged as an error type and never fails the job; the audit event `statement.analysed` carries the level, signal count and methodology id.
+
+**Methodology `statement-integrity@1.0.0`** (`src/statements/integrity/`, pure, versioned, thresholds in `methodology.ts`). 22 detectors: 8 on the PDF (producer, dates, incremental saves, fonts, text over text, page size, margins, images) and 14 on the data (balance continuity and reconciliation, date order and validity, cheque clearing on Sundays and 2nd/4th Saturdays, duplicates, period gaps, templated amounts, narration format shifts, salary regularity, round trips, circular flows, window dressing, cash surge). `integrity_summary.overall_level` is `clear`, `review_suggested` or `review_strongly_suggested` by a documented rule (`LEVEL_RULE`), with counts by severity, top signals and a "what to check manually" list. The reference time for future dates and the cash-surge window is the upload time, and the evidence says so.
+
+**Storage.** `b2b.statement_integrity` (one per statement, replaced on re-run): the result is gzip then field-encrypted (AAD bound to organisation, environment and id), with clear columns for level, counts and detector tallies. RLS enabled and forced, `tenant_isolation` policy, composite foreign key with `ON DELETE CASCADE`, tenant role limited to SELECT, INSERT, DELETE. Retention, consent revocation and erasure delete it through the cascade. Registered in `encryptedColumns.ts`, so key rotation covers it. The rollback exports and drops in one transaction.
+
+**Only fictional expectations.** Bank-specific expectations (producer names, narration templates) exist only for the five fictional sandbox banks; every other heuristic is marked TODO(verify with real sample). The consumer-editor list and all thresholds are unverified against real documents.
+
+**Evaluation.** A labelled synthetic set (clean, benign look-alikes, one variant per anomaly) with per-detector precision and recall (`npm run statements:eval-integrity`, `docs/statement-integrity-eval.md`). Results on synthetic data do not predict real-world performance; the test floors only guard regressions.
+
+**Not implemented / left for later:** missing-page inference from sequential references (no fictional template has them; page-boundary balance jumps and page-number gaps cover missing pages), real-bank layouts and producers, an optional holiday calendar input (starts empty), read endpoints, webhooks and the console (Phases 4 and 5). No new public endpoint or error code, so the OpenAPI document and CHANGELOG are unchanged.
+
 ## Consequences
 
 - A new class of sensitive data is stored; its safety rests on the envelope encryption, the short retention, the deletion records and the tests that look for plaintext everywhere.
 - The deletion record keeps a pseudonymous customer id and counts after erasure; it is listed as retained on erasure certificates.
 - Phase 2 sends narrations to the backend over the signed internal call for classification (section 12); the AI tier is off unless an organisation opts in, only in production.
 - Phase 1 has no production-grade scanner or OS-level sandbox in this repository: production must configure `STATEMENT_VIRUS_SCANNER=clamd` or uploads are refused.
+- Phase 3 adds integrity signals for human review; they are not decisions, and their thresholds are unvalidated on real statements (section 13).

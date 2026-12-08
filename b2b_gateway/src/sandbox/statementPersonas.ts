@@ -15,7 +15,7 @@ export type PersonaKind =
   | 'salary' | 'rent_out' | 'emi' | 'sip' | 'insurance' | 'cc_bill' | 'grocery' | 'atm' | 'interest' | 'refund'
   | 'cash_deposit' | 'cheque_bounce' | 'emi_bounce' | 'return_charge' | 'min_balance_charge'
   | 'self_transfer_out' | 'self_transfer_in' | 'round_trip_in' | 'round_trip_out' | 'large_credit' | 'unsure_credit'
-  | 'gig_credit' | 'old_emi'
+  | 'gig_credit' | 'old_emi' | 'cheque_credit'
 
 export interface PersonaRow extends ScriptedRow { kind: PersonaKind }
 
@@ -55,6 +55,7 @@ export const TRUTH: Record<PersonaKind, TruthLabel> = {
   // The rules cannot settle it; the AI tier (when it runs) calls it business income
   unsure_credit: L('OTHER_INCOME', 'Other', 'revenue', 40, 'fallback', { ai: { category: 'BUSINESS_INCOME', subcategory: 'Client', categoryGroup: 'revenue', confidence: 82 } }),
   gig_credit: L('TRANSFERS', 'UPI', 'transfer', 70),
+  cheque_credit: L('TRANSFERS', 'Cheque', 'transfer', 60),
 }
 
 export interface PersonaTruth {
