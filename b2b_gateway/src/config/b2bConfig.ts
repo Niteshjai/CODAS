@@ -31,6 +31,15 @@ import { internalApiEnvShape } from '../internal/config.js'
 //                       (see internal/config.ts); optional at startup
 // CONSENT_ORPHAN_SWEEP_MINUTES  worker role: how often legacy consents of erased users are swept
 //                       (default 360; also runs at startup)
+// STATEMENT_MAX_FILE_MB / STATEMENT_MAX_PAGES / STATEMENT_MAX_ROWS   limits for uploaded bank statements
+//                       (defaults 20 MB, 200 pages, 20000 rows; ADR 0014)
+// STATEMENT_PARSE_TIMEOUT_MS / STATEMENT_WORKER_MEMORY_MB   wall-clock limit (default 60000) and heap
+//                       cap (default 512) of the sandboxed worker thread that unlocks and parses a file
+// STATEMENT_VIRUS_SCANNER   none (default; allowed only outside production) | clamd. In production an
+//                       upload fails closed (503 VIRUS_SCANNER_UNAVAILABLE) unless a scanner is set
+// CLAMD_HOST / CLAMD_PORT / CLAMD_TIMEOUT_MS   the ClamAV daemon for STATEMENT_VIRUS_SCANNER=clamd
+// STATEMENT_OCR_LANG_PATH   directory holding eng.traineddata.gz for the local OCR engine (default: the
+//                       @tesseract.js-data/eng package). Never downloaded at runtime
 // LOG_LEVEL             info (default: two lines per request), or warn/error to log problems only
 
 const hex32 = /^[0-9a-fA-F]{64}$/
@@ -63,6 +72,16 @@ const schema = z.object({
   SMTP_PASS: z.string().optional(),
   SMTP_SECURE: z.enum(['true', 'false']).default('false'),
   CONSENT_ORPHAN_SWEEP_MINUTES: z.coerce.number().int().min(1).max(10080).default(360),
+  STATEMENT_MAX_FILE_MB: z.coerce.number().min(0.01).max(100).default(20),
+  STATEMENT_MAX_PAGES: z.coerce.number().int().min(1).max(2000).default(200),
+  STATEMENT_MAX_ROWS: z.coerce.number().int().min(100).max(200_000).default(20_000),
+  STATEMENT_PARSE_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
+  STATEMENT_WORKER_MEMORY_MB: z.coerce.number().int().min(64).max(4096).default(512),
+  STATEMENT_VIRUS_SCANNER: z.enum(['none', 'clamd']).default('none'),
+  CLAMD_HOST: z.string().min(1).default('127.0.0.1'),
+  CLAMD_PORT: z.coerce.number().int().min(1).max(65535).default(3310),
+  CLAMD_TIMEOUT_MS: z.coerce.number().int().min(1000).max(300_000).default(30_000),
+  STATEMENT_OCR_LANG_PATH: z.string().min(1).optional(),
   ...internalApiEnvShape,
 }).superRefine((env, ctx) => {
   if (env.B2B_KEY_PROVIDER === 'local' && !env.B2B_DATA_KEYS) {
@@ -100,6 +119,10 @@ export interface B2BConfig {
   jobs: { concurrency: number; perOrgLimit: number }
   /** How often the worker role deletes legacy consents of users that no longer exist */
   orphanSweepMinutes: number
+  statements: {
+    maxFileBytes: number; maxPages: number; maxRows: number; parseTimeoutMs: number; workerMemoryMb: number
+    virusScanner: 'none' | 'clamd'; clamd: { host: string; port: number; timeoutMs: number }; ocrLangPath: string | null
+  }
   console: { baseUrl: string; origins: string[]; cookieSecure: boolean }
   mail: { transport: 'log' | 'smtp' | 'none'; fromAddress: string; smtp: { host: string; port: number; user: string | null; pass: string | null; secure: boolean } | null }
 }
@@ -140,6 +163,12 @@ export function b2bConfig(): B2BConfig {
     llm: { enabled: env.B2B_LLM_ENABLED === 'true' && !!env.B2B_ANTHROPIC_API_KEY, apiKey: env.B2B_ANTHROPIC_API_KEY ?? null, model: env.B2B_LLM_MODEL, timeoutMs: env.B2B_LLM_TIMEOUT_MS },
     jobs: { concurrency: env.B2B_JOB_CONCURRENCY, perOrgLimit: env.B2B_JOB_PER_ORG_LIMIT },
     orphanSweepMinutes: env.CONSENT_ORPHAN_SWEEP_MINUTES,
+    statements: {
+      maxFileBytes: Math.floor(env.STATEMENT_MAX_FILE_MB * 1024 * 1024), maxPages: env.STATEMENT_MAX_PAGES, maxRows: env.STATEMENT_MAX_ROWS,
+      parseTimeoutMs: env.STATEMENT_PARSE_TIMEOUT_MS, workerMemoryMb: env.STATEMENT_WORKER_MEMORY_MB,
+      virusScanner: env.STATEMENT_VIRUS_SCANNER, clamd: { host: env.CLAMD_HOST, port: env.CLAMD_PORT, timeoutMs: env.CLAMD_TIMEOUT_MS },
+      ocrLangPath: env.STATEMENT_OCR_LANG_PATH ?? null,
+    },
     console: {
       baseUrl: env.CONSOLE_BASE_URL.replace(/\/+$/, ''),
       origins: env.CONSOLE_ORIGINS.split(',').map(s => s.trim()).filter(Boolean),

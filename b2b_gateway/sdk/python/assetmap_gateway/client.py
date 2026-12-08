@@ -260,6 +260,22 @@ class AssetMapClient(object):
         """
         return self._request("GET", "/v1/customers/{customerId}/insurance-gaps", path={"customerId": customer_id}, query={"purpose": purpose, "consentId": consent_id}, body=None, idempotent=False)
 
+    def upload_statement(self, customer_id, *, idempotency_key=None):
+        """Upload a bank statement (POST /v1/customers/{customerId}/statements)
+
+        Scopes: statements:write.
+        """
+        return self._request("POST", "/v1/customers/{customerId}/statements", path={"customerId": customer_id}, query={}, body=None, idempotent=True, idempotency_key=idempotency_key)
+
+    def get_statement(self, statement_id, *, consent_id=None):
+        """Get a statement's status and parse quality (GET /v1/statements/{statementId})
+
+        Scopes: statements:read.
+
+        Query: consent_id.
+        """
+        return self._request("GET", "/v1/statements/{statementId}", path={"statementId": statement_id}, query={"consentId": consent_id}, body=None, idempotent=False)
+
     def list_assessments(self, customer_id, *, cursor=None, limit=None):
         """List a customer's assessments (GET /v1/customers/{customerId}/assessments)
 

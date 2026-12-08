@@ -2,6 +2,7 @@ import type pg from 'pg'
 import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { platformPool } from '../db/tenantPool.js'
+import { deleteStatements } from '../statements/store.js'
 import { ENVIRONMENTS, tenantContext, withPlatformTenant, withTenant, type Environment, type TenantContext } from '../tenancy/context.js'
 
 // Retention policy per org and environment (migration 052). The institution, as data fiduciary,
@@ -14,6 +15,8 @@ import { ENVIRONMENTS, tenantContext, withPlatformTenant, withTenant, type Envir
 //                            per-org anonymised pool).
 //   resultRetentionDays      assessments and estate reports are withdrawn after this. Default 365.
 //   webhookLogRetentionDays  webhook events, deliveries and attempts are deleted after this. Default 90.
+// Uploaded bank statements follow their own setting, statement_settings.retention_days (default 30; ADR 0014),
+// applied by the same sweep.
 // The audit log is not subject to these: it is append-only (see docs/compliance).
 
 export interface RetentionPolicy {
@@ -62,7 +65,7 @@ export async function setRetentionPolicy(orgId: string, environment: Environment
 }
 
 /** Apply the time-based parts of the policy in one tenant. */
-export async function applyRetention(client: pg.PoolClient, ctx: TenantContext): Promise<{ resultsWithdrawn: number; webhookEventsDeleted: number; idempotencyKeysDeleted: number }> {
+export async function applyRetention(client: pg.PoolClient, ctx: TenantContext): Promise<{ resultsWithdrawn: number; webhookEventsDeleted: number; idempotencyKeysDeleted: number; statementsDeleted: number }> {
   const p = await getRetentionPolicy(client, ctx)
   const withdraw = (table: string) => client.query(`
     UPDATE ${table} SET status = 'withdrawn', result_enc = NULL
@@ -75,17 +78,20 @@ export async function applyRetention(client: pg.PoolClient, ctx: TenantContext):
        AND NOT EXISTS (SELECT 1 FROM b2b.webhook_deliveries d WHERE d.event_id = e.id AND d.status IN ('pending', 'retrying'))`,
     [ctx.orgId, ctx.environment, p.webhookLogRetentionDays])).rowCount ?? 0
   const idempotencyKeysDeleted = (await client.query(`DELETE FROM b2b.idempotency_keys WHERE org_id = $1 AND environment = $2 AND expires_at < NOW()`, [ctx.orgId, ctx.environment])).rowCount ?? 0
+  // Bank statements: files, extracts and rows past the org's statement retention (statement_settings,
+  // default 30 days). A deletion record per statement survives (statement_deletions) and the audit log notes the count.
+  const statementsDeleted = (await deleteStatements(client, ctx, { expired: true }, 'retention')).statements
   if (resultsWithdrawn || webhookEventsDeleted) {
     await appendAuditEvent(client, ctx.orgId, {
       action: 'retention.applied', actorType: 'system', actorId: 'retention-sweep', environment: ctx.environment,
       resourceType: 'retention_policy', resourceId: ctx.orgId, metadata: { resultsWithdrawn, webhookEventsDeleted },
     })
   }
-  return { resultsWithdrawn, webhookEventsDeleted, idempotencyKeysDeleted }
+  return { resultsWithdrawn, webhookEventsDeleted, idempotencyKeysDeleted, statementsDeleted }
 }
 
-export async function sweepRetention(): Promise<{ resultsWithdrawn: number; webhookEventsDeleted: number; idempotencyKeysDeleted: number }> {
-  const totals = { resultsWithdrawn: 0, webhookEventsDeleted: 0, idempotencyKeysDeleted: 0 }
+export async function sweepRetention(): Promise<{ resultsWithdrawn: number; webhookEventsDeleted: number; idempotencyKeysDeleted: number; statementsDeleted: number }> {
+  const totals = { resultsWithdrawn: 0, webhookEventsDeleted: 0, idempotencyKeysDeleted: 0, statementsDeleted: 0 }
   const orgs = (await platformPool().query(`SELECT id FROM b2b.organizations ORDER BY id`)).rows.map(r => r.id as string)
   for (const orgId of orgs) for (const env of ENVIRONMENTS) {
     const ctx = tenantContext(orgId, env)

@@ -85,7 +85,7 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
     const responses: Record<string, unknown> = {}
     const declared = (r.config.openapiResponses ?? {}) as Record<string, unknown>
     for (const [status, body] of Object.entries((s.response ?? {}) as Record<string, unknown>)) {
-      responses[status] = { description: Number(status) === 201 ? 'Created' : 'OK', headers: rateHeaders, content: { 'application/json': { schema: convert(body, components) } } }
+      responses[status] = { description: Number(status) === 201 ? 'Created' : Number(status) === 202 ? 'Accepted' : 'OK', headers: rateHeaders, content: { 'application/json': { schema: convert(body, components) } } }
     }
     for (const [status, resp] of Object.entries(declared)) {
       const content = (resp as { content?: Record<string, { schema: unknown }> }).content ?? {}
@@ -111,7 +111,8 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
       operationId: s.operationId ?? `${r.method.toLowerCase()}${toPath(r.url).replace(/[^A-Za-z0-9]+(.)?/g, (_, c: string | undefined) => (c ? c.toUpperCase() : ''))}`,
       summary: s.summary, ...(s.description ? { description: s.description } : {}), tags: s.tags ?? ['Other'],
       parameters,
-      ...(s.body ? { requestBody: { required: true, content: { 'application/json': { schema: convert(s.body, components) } } } } : {}),
+      ...(s.body ? { requestBody: { required: true, content: { 'application/json': { schema: convert(s.body, components) } } } }
+        : r.config.openapiRequestBody ? { requestBody: convert(r.config.openapiRequestBody, components) } : {}),
       responses,
       security: [{ bearerAuth: [] }, { apiKeyHeader: [] }],
       'x-required-scopes': scopes,
@@ -137,7 +138,7 @@ export function buildOpenApi(routes: CapturedRoute[]): Record<string, unknown> {
       ].join('\n'),
     },
     tags: [
-      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Privacy' }, { name: 'Audit' }, { name: 'Billing' }, { name: 'Sandbox' }, { name: 'Account' },
+      { name: 'Customers' }, { name: 'Consents' }, { name: 'Data in' }, { name: 'Customer data' }, { name: 'Statements' }, { name: 'Lending' }, { name: 'Estate' }, { name: 'Wealth' }, { name: 'Webhooks' }, { name: 'Privacy' }, { name: 'Audit' }, { name: 'Billing' }, { name: 'Sandbox' }, { name: 'Account' },
     ],
     paths,
     webhooks: openApiWebhooks(),

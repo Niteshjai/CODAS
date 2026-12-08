@@ -14,6 +14,8 @@ import { SCOPES } from '../auth/apiKeyFormat.js'
 import { applyV1Pipeline } from './pipeline.js'
 import { buildOpenApi } from './openapi.js'
 import { runNextJob } from '../packs/jobs.js'
+import { multipartBody } from '../testing/multipart.js'
+import { generateStatement } from '../sandbox/statementFiles.js'
 import { setWebhookTransportForTests } from '../webhooks/transport.js'
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv2020) => void
@@ -79,7 +81,7 @@ test('the OpenAPI document is complete and well-formed', () => {
   assert.equal(spec.openapi, '3.1.0')
   assert.match(spec.info.version, /^1\.\d+\.\d+$/)
   const ops = Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods as object).map(([m, op]) => ({ path, method: m, op: op as any })))
-  assert.equal(ops.length, 42, `${ops.length} operations`)
+  assert.equal(ops.length, 44, `${ops.length} operations`)
   const opIds = ops.map(o => o.op.operationId)
   assert.equal(new Set(opIds).size, opIds.length, 'operationIds are unique')
   for (const { path, method, op } of ops) {
@@ -309,6 +311,19 @@ test('contract: billing plan and statements', async () => {
   conforms(await call('GET', '/billing/statement?format=csv'), 'GET', '/v1/billing/statement')
   conforms(await call('GET', '/billing/statement?format=pdf'), 'GET', '/v1/billing/statement')
   conforms(await call('GET', '/billing/statement?month=1999-99'), 'GET', '/v1/billing/statement')
+})
+
+test('contract: bank statements (multipart upload and read)', async () => {
+  const cid = (await call('POST', '/customers', {})).json().data.id
+  await call('POST', `/customers/${cid}/consents`, { purpose: 'bank_statement_analysis', dataScopes: ['statements'], grantedAt: iso(-1), expiresAt: iso(30), collectedBy: 'institution_digital' })
+  const g = await generateStatement({ seed: 'contract', layout: 'zenith', kind: 'csv', rows: 5 })
+  const { body, contentType } = multipartBody({ file: { bytes: g.bytes, filename: g.filename, contentType: g.contentType } })
+  const up = await app.inject({ method: 'POST', url: `/v1/customers/${cid}/statements`, headers: { authorization: `Bearer ${key}`, 'content-type': contentType }, payload: body })
+  const received = conforms(up, 'POST', '/v1/customers/{customerId}/statements').data
+  conforms(await call('GET', `/statements/${received.statementId}`), 'GET', '/v1/statements/{statementId}')
+  while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* process it */ }
+  const done = conforms(await call('GET', `/statements/${received.statementId}`), 'GET', '/v1/statements/{statementId}').data
+  assert.equal(done.status, 'parsed')
 })
 
 test('every documented operation was exercised by these contract tests', () => {

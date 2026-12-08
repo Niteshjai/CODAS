@@ -8,6 +8,7 @@ import { tenantContext, tenantRows, withTenant, ENVIRONMENTS, type TenantContext
 import { tenantJob, type TenantJobData } from '../tenancy/tenantJobs.js'
 import { ASSET_TYPES, DATA_SCOPES, type DataScope, type HoldingScope } from './vocabulary.js'
 import { DELETION_REQUEST_SQL } from '../privacy/retention.js'
+import { deleteStatements } from '../statements/store.js'
 
 // Deleting customer data when consent ends (migration 047).
 //
@@ -31,7 +32,7 @@ const HOLDING_SCOPES = Object.keys(ASSET_TYPES) as HoldingScope[]
 export interface DeletionResult {
   requestId: string
   deletedScopes: DataScope[]
-  counts: { accounts: number; transactions: number; assessments: number; estateReports: number; anonymised: number }
+  counts: { accounts: number; transactions: number; assessments: number; estateReports: number; anonymised: number; statements: number }
 }
 
 /** The org's anonymised pool: a customer row that no API call can reach (status anonymised_pool). */
@@ -102,7 +103,10 @@ export async function processDeletionRequest(client: pg.PoolClient, ctx: TenantC
   const assessments = (await client.query(withdrawSql('b2b.assessments'), [customerId])).rowCount ?? 0
   const estateReports = (await client.query(withdrawSql('b2b.estate_reports'), [customerId])).rowCount ?? 0
 
-  const counts = { accounts, transactions, assessments, estateReports, anonymised }
+  // Uploaded bank statements (files, extracts, rows) go when no consent covers the statements scope any more
+  const statements = toDelete.includes('statements') ? (await deleteStatements(client, ctx, { customerId }, 'consent_revoked')).statements : 0
+
+  const counts = { accounts, transactions, assessments, estateReports, anonymised, statements }
   await client.query(`
     UPDATE b2b.data_deletion_requests
        SET status = 'completed', completed_at = NOW(), attempts = attempts + 1, deleted_scopes = $2, deleted_counts = $3
@@ -110,7 +114,7 @@ export async function processDeletionRequest(client: pg.PoolClient, ctx: TenantC
   await appendAuditEvent(client, ctx.orgId, {
     action: 'data.deleted', actorType: 'system', actorId: 'consent-deletion', environment: ctx.environment,
     resourceType: 'end_customer', resourceId: customerId, consentId: (req.consent_id as string | null) ?? null,
-    metadata: { deletionRequestId: requestId, trigger: req.trigger, action: req.action, scopes: toDelete, accounts, transactions, assessments, estateReports, anonymised },
+    metadata: { deletionRequestId: requestId, trigger: req.trigger, action: req.action, scopes: toDelete, accounts, transactions, assessments, estateReports, anonymised, statements },
   })
   return { requestId, deletedScopes: toDelete, counts }
 }

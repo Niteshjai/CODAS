@@ -57,6 +57,12 @@ First version of the institution API.
 - Billing: `GET /v1/billing/plan` (plan, allowances, month-to-date usage) and
   `GET /v1/billing/statement` (JSON, CSV or PDF). Plan limits past a hard-capped allowance answer
   `402 PLAN_LIMIT_REACHED`.
+- Bank statements (Phase 1; ADR 0014): `POST /v1/customers/{id}/statements` (multipart upload of a PDF,
+  scanned PDF, password-protected PDF, XLSX or CSV; answers 202, parsed asynchronously) and
+  `GET /v1/statements/{id}` (status, period, detected template, balances, parse quality report; its
+  `needs_manual_review` status means the parse confidence was below the organisation's threshold).
+  New key scopes `statements:write` and `statements:read`, consent purpose `bank_statement_analysis`
+  and data scope `statements`. No template has been verified against real bank statements yet.
 - `GET /v1/usage`.
 - Sandbox: `GET /v1/sandbox/personas`, `POST /v1/sandbox/reset`.
 - Cursor pagination (`?cursor=`, `?limit=` up to 200) on every list.

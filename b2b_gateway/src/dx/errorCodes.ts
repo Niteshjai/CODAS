@@ -7,6 +7,22 @@ import { join, relative, sep } from 'node:path'
 // Console-only codes (src/console/**) are not part of the /v1 API and are skipped.
 
 export const MEANINGS: Record<string, string> = {
+  FILE_TOO_LARGE: 'The uploaded file is larger than the configured limit (default 20 MB). Nothing was stored.',
+  UNSUPPORTED_FILE_TYPE: 'The file is not a PDF, XLSX or CSV (checked by content, not by name).',
+  FILE_TYPE_MISMATCH: 'The file content does not match the type its name or content type declares.',
+  FILE_REJECTED_BY_SCANNER: 'The virus scan flagged the file. Nothing was stored.',
+  VIRUS_SCANNER_UNAVAILABLE: 'No virus scanner is configured or reachable, and production refuses unscanned uploads. Retry later.',
+  PASSWORD_REQUIRED: 'The PDF is password-protected and no `password` was sent.',
+  PASSWORD_INCORRECT: 'The `password` does not open the PDF. It is never stored or echoed.',
+  TOO_MANY_PAGES: 'The document has more pages than the configured limit (default 200).',
+  STATEMENT_UNREADABLE: 'The file could not be read as a statement (corrupt or unsupported content).',
+  STATEMENT_PARSE_TIMEOUT: 'Parsing exceeded its time limit and was stopped.',
+  STATEMENT_TOO_COMPLEX: 'The statement exceeds the row or memory limits for parsing.',
+  STATEMENT_NOT_FOUND: 'No such statement for this organisation and environment.',
+  INVALID_MULTIPART: 'The multipart/form-data body is malformed, lacks the `file` field, or has too many parts.',
+  STATEMENT_EXTRACT_MISSING: 'Internal: the stored extract of the statement is missing.',
+  STATEMENT_ORIGINAL_MISSING: 'Internal: the stored original of the statement is missing.',
+  STATEMENT_PROCESSING_ERROR: 'Internal: processing the statement failed unexpectedly.',
   VALIDATION_ERROR: 'The request does not match the schema. `details.fields` lists each field and the rule that failed (never the value).',
   INVALID_CURSOR: 'The `cursor` is not valid for this list. Start again without a cursor.',
   INVALID_IDEMPOTENCY_KEY: '`Idempotency-Key` must be 8 to 255 characters.',

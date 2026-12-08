@@ -9,6 +9,7 @@ import { registerPackRoutes } from './packs.js'
 import { registerWebhookRoutes } from './webhooks.js'
 import { registerComplianceRoutes } from './compliance.js'
 import { registerBillingRoutes } from './billing.js'
+import { registerStatementRoutes } from './statements.js'
 import { captureRoutes, registerOpenApiRoute } from './openapi.js'
 import { successOf } from './schemas.js'
 import { SCOPES } from '../auth/apiKeyFormat.js'
@@ -55,6 +56,7 @@ export async function v1Routes(app: FastifyInstance): Promise<void> {
 
   registerCustomerRoutes(app)
   registerDataRoutes(app)
+  registerStatementRoutes(app)
   registerPackRoutes(app)
   registerWebhookRoutes(app)
   registerComplianceRoutes(app)
