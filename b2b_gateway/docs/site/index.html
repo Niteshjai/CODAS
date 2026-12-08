@@ -173,12 +173,12 @@ def sign(secret, method, path_with_query, body=b&quot;&quot;):
 <div class="table-wrap"><table><thead><tr><th>Status</th><th>What to do</th></tr></thead><tbody><tr><td>400, 401, 403, 404, 413, 415, 422</td><td>Fix the request or credentials; retrying unchanged will fail again.</td></tr><tr><td>409 <code>IDEMPOTENCY_IN_PROGRESS</code></td><td>Retry shortly with the same <code>Idempotency-Key</code>.</td></tr><tr><td>429</td><td>Wait for <code>Retry-After</code> seconds, then retry.</td></tr><tr><td>5xx</td><td>Retry with backoff, reusing the same <code>Idempotency-Key</code> on POSTs. A 5xx is never stored.</td></tr></tbody></table></div>
 <h3 id="guide-errors-codes">Codes</h3>
 <p>The table below is generated from the codes raised in the gateway's source, so it lists exactly the codes that can occur. Codes for the admin console API are not included. The HTTP status is the one the code is raised with.</p>
-<div class="table-wrap"><table><thead><tr><th>Code</th><th>HTTP status</th><th>Meaning</th></tr></thead><tbody><tr><td><code>BAD_REQUEST</code></td><td>400</td><td>The request could not be processed.</td></tr><tr><td><code>INVALID_CURSOR</code></td><td>400</td><td>The <code>cursor</code> is not valid for this list. Start again without a cursor.</td></tr><tr><td><code>INVALID_IDEMPOTENCY_KEY</code></td><td>400</td><td><code>Idempotency-Key</code> must be 8 to 255 characters.</td></tr><tr><td><code>PERSONAL_IDENTIFIER_NOT_ALLOWED</code></td><td>400</td><td>A field looks like a personal identifier (Aadhaar, PAN, mobile, email, long number). It is refused and never echoed back.</td></tr><tr><td><code>VALIDATION_ERROR</code></td><td>400</td><td>The request does not match the schema. <code>details.fields</code> lists each field and the rule that failed (never the value).</td></tr><tr><td><code>WEBHOOK_URL_NOT_ALLOWED</code></td><td>400</td><td>The webhook URL must be https, without credentials, and resolve to a public internet address.</td></tr><tr><td><code>API_KEY_EXPIRED</code></td><td>401</td><td>The key has expired. Rotate it before expiry.</td></tr><tr><td><code>API_KEY_REVOKED</code></td><td>401</td><td>The key was revoked.</td></tr><tr><td><code>INVALID_API_KEY</code></td><td>401</td><td>The key is unknown, wrong, or for another environment. The cases are not told apart.</td></tr><tr><td><code>MISSING_CREDENTIALS</code></td><td>401</td><td>No API key was sent. Use <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-API-Key</code>.</td></tr><tr><td><code>REPLAY_DETECTED</code></td><td>401</td><td>This nonce was already used with this key.</td></tr><tr><td><code>SIGNATURE_INVALID</code></td><td>401</td><td>The request signature or nonce is invalid.</td></tr><tr><td><code>SIGNATURE_REQUIRED</code></td><td>401</td><td>This key requires signed requests; the signing headers are missing.</td></tr><tr><td><code>SIGNATURE_TIMESTAMP_INVALID</code></td><td>401</td><td><code>X-AssetMap-Timestamp</code> is not the current Unix time (plus or minus 300 s).</td></tr><tr><td><code>UNAUTHENTICATED</code></td><td>401</td><td>Authentication is required.</td></tr><tr><td><code>PLAN_LIMIT_REACHED</code></td><td>402</td><td>The plan's monthly allowance is used up.</td></tr><tr><td><code>CONSENT_EXPIRED</code></td><td>403</td><td>The only matching consents have expired (<code>details.consentId</code>, <code>details.expiredAt</code>).</td></tr><tr><td><code>CONSENT_REQUIRED</code></td><td>403</td><td>No valid consent covers this purpose and these scopes. <code>details.reason</code> says why: no_consent, revoked, scope_not_covered, not_yet_valid, consent_not_found_for_purpose.</td></tr><tr><td><code>ENVIRONMENT_DISABLED</code></td><td>403</td><td>This environment is not enabled for the organisation (for example production before approval).</td></tr><tr><td><code>FORBIDDEN</code></td><td>403</td><td>You do not have access to this resource.</td></tr><tr><td><code>INSUFFICIENT_SCOPE</code></td><td>403</td><td>The key lacks a scope the operation needs; <code>details.required</code> lists them.</td></tr><tr><td><code>IP_NOT_ALLOWED</code></td><td>403</td><td>The request IP is not in the key's allowlist.</td></tr><tr><td><code>ORG_NOT_FOUND</code></td><td>403</td><td>The organisation of this key could not be found.</td></tr><tr><td><code>ORG_PENDING_REVIEW</code></td><td>403</td><td>The organisation is still pending review.</td></tr><tr><td><code>ORG_SUSPENDED</code></td><td>403</td><td>The organisation is suspended.</td></tr><tr><td><code>SANDBOX_ONLY</code></td><td>403</td><td>The operation exists only in the sandbox.</td></tr><tr><td><code>ASSESSMENT_NOT_FOUND</code></td><td>404</td><td>No such assessment.</td></tr><tr><td><code>CERTIFICATE_NOT_FOUND</code></td><td>404</td><td>No such erasure certificate.</td></tr><tr><td><code>CONSENT_NOT_FOUND</code></td><td>404</td><td>No such consent for this customer.</td></tr><tr><td><code>CUSTOMER_NOT_FOUND</code></td><td>404</td><td>No such customer in this organisation and environment.</td></tr><tr><td><code>DELIVERY_NOT_FOUND</code></td><td>404</td><td>No such webhook delivery.</td></tr><tr><td><code>ESTATE_REPORT_NOT_FOUND</code></td><td>404</td><td>No such estate report.</td></tr><tr><td><code>NOT_FOUND</code></td><td>404</td><td>The resource or route does not exist.</td></tr><tr><td><code>STATEMENT_NOT_FOUND</code></td><td>404</td><td>No such statement for this organisation and environment.</td></tr><tr><td><code>WEBHOOK_NOT_FOUND</code></td><td>404</td><td>No such webhook endpoint.</td></tr><tr><td><code>METHOD_NOT_ALLOWED</code></td><td>405</td><td>Method not allowed.</td></tr><tr><td><code>CONFLICT</code></td><td>409</td><td>The request conflicts with the current state of the resource.</td></tr><tr><td><code>CONSENT_ARTIFACT_EXISTS</code></td><td>409</td><td>A consent with this <code>artifactId</code> is already recorded.</td></tr><tr><td><code>CUSTOMER_ALREADY_ERASED</code></td><td>409</td><td>The customer was already erased.</td></tr><tr><td><code>IDEMPOTENCY_IN_PROGRESS</code></td><td>409</td><td>The first request with this Idempotency-Key is still running. Retry shortly.</td></tr><tr><td><code>INVALID_TRANSITION</code></td><td>409</td><td>The resource is not in a state that allows this change (for example revoking an already revoked consent).</td></tr><tr><td><code>KEY_NOT_ACTIVE</code></td><td>409</td><td>The API key is not active.</td></tr><tr><td><code>ORG_NOT_ACTIVE</code></td><td>409</td><td>The organisation is not active.</td></tr><tr><td><code>REPORT_NOT_READY</code></td><td>409</td><td>A PDF was requested before the report completed.</td></tr><tr><td><code>WEBHOOK_DISABLED</code></td><td>409</td><td>The webhook endpoint is disabled. Re-enable it with <code>PATCH</code> and <code>status: active</code>.</td></tr><tr><td><code>WEBHOOK_LIMIT_REACHED</code></td><td>409</td><td>At most 10 webhook endpoints per environment.</td></tr><tr><td><code>EXPORT_TOO_LARGE</code></td><td>413</td><td>The requested export range is too large. Narrow <code>from</code> / <code>to</code>.</td></tr><tr><td><code>FILE_TOO_LARGE</code></td><td>413</td><td>The uploaded file is larger than the configured limit (default 20 MB). Nothing was stored.</td></tr><tr><td><code>PAYLOAD_TOO_LARGE</code></td><td>413</td><td>The request body is too large (1 MB limit).</td></tr><tr><td><code>TOO_MANY_TRANSACTIONS</code></td><td>413</td><td>At most 10,000 transactions per data push; split it.</td></tr><tr><td><code>FILE_TYPE_MISMATCH</code></td><td>415</td><td>The file content does not match the type its name or content type declares.</td></tr><tr><td><code>UNSUPPORTED_FILE_TYPE</code></td><td>415</td><td>The file is not a PDF, XLSX or CSV (checked by content, not by name).</td></tr><tr><td><code>UNSUPPORTED_MEDIA_TYPE</code></td><td>415</td><td>Unsupported content type; send <code>application/json</code>.</td></tr><tr><td><code>FILE_REJECTED_BY_SCANNER</code></td><td>422</td><td>The virus scan flagged the file. Nothing was stored.</td></tr><tr><td><code>FORMAT_NOT_SUPPORTED</code></td><td>422</td><td>Only <code>assetmap.ingest.v1</code> is accepted for data pushes.</td></tr><tr><td><code>IDEMPOTENCY_KEY_REUSED</code></td><td>422</td><td>The Idempotency-Key was already used with a different request.</td></tr><tr><td><code>PASSWORD_INCORRECT</code></td><td>422</td><td>The <code>password</code> does not open the PDF. It is never stored or echoed.</td></tr><tr><td><code>PASSWORD_REQUIRED</code></td><td>422</td><td>The PDF is password-protected and no <code>password</code> was sent.</td></tr><tr><td><code>STATEMENT_PARSE_TIMEOUT</code></td><td>422</td><td>Parsing exceeded its time limit and was stopped.</td></tr><tr><td><code>STATEMENT_TOO_COMPLEX</code></td><td>422</td><td>The statement exceeds the row or memory limits for parsing.</td></tr><tr><td><code>STATEMENT_UNREADABLE</code></td><td>422</td><td>The file could not be read as a statement (corrupt or unsupported content).</td></tr><tr><td><code>TOO_MANY_PAGES</code></td><td>422</td><td>The document has more pages than the configured limit (default 200).</td></tr><tr><td><code>QUOTA_EXCEEDED</code></td><td>429</td><td>The daily request quota for this environment is used up (<code>Retry-After</code>).</td></tr><tr><td><code>RATE_LIMIT_EXCEEDED</code></td><td>429</td><td>Too many requests for the key or the organisation (<code>Retry-After</code>).</td></tr><tr><td><code>SANDBOX_RESET_THROTTLED</code></td><td>429</td><td>The sandbox can be reset once a minute.</td></tr><tr><td><code>ERASURE_VERIFICATION_FAILED</code></td><td>500</td><td>Erasure ran but could not be verified; nothing is reported as erased. Contact AssetMap.</td></tr><tr><td><code>INTERNAL_ERROR</code></td><td>500</td><td>An internal error occurred. Quote the <code>requestId</code> when you ask for help.</td></tr><tr><td><code>STATEMENT_EXTRACT_MISSING</code></td><td>500</td><td>Internal: the stored extract of the statement is missing.</td></tr><tr><td><code>STATEMENT_ORIGINAL_MISSING</code></td><td>500</td><td>Internal: the stored original of the statement is missing.</td></tr><tr><td><code>STATEMENT_PROCESSING_ERROR</code></td><td>500</td><td>Internal: processing the statement failed unexpectedly.</td></tr><tr><td><code>CLASSIFIER_UNAVAILABLE</code></td><td>503</td><td>The transaction classifier could not be reached after the retries, so the statement could not be analysed. Its parsed rows are kept; upload again later.</td></tr><tr><td><code>SIGNATURE_CHECK_UNAVAILABLE</code></td><td>503</td><td>Signed requests cannot be verified right now (the nonce store is unavailable). Retry shortly.</td></tr><tr><td><code>VIRUS_SCANNER_UNAVAILABLE</code></td><td>503</td><td>No virus scanner is configured or reachable, and production refuses unscanned uploads. Retry later.</td></tr></tbody></table></div></section>
+<div class="table-wrap"><table><thead><tr><th>Code</th><th>HTTP status</th><th>Meaning</th></tr></thead><tbody><tr><td><code>BAD_REQUEST</code></td><td>400</td><td>The request could not be processed.</td></tr><tr><td><code>INVALID_CURSOR</code></td><td>400</td><td>The <code>cursor</code> is not valid for this list. Start again without a cursor.</td></tr><tr><td><code>INVALID_IDEMPOTENCY_KEY</code></td><td>400</td><td><code>Idempotency-Key</code> must be 8 to 255 characters.</td></tr><tr><td><code>PERSONAL_IDENTIFIER_NOT_ALLOWED</code></td><td>400</td><td>A field looks like a personal identifier (Aadhaar, PAN, mobile, email, long number). It is refused and never echoed back.</td></tr><tr><td><code>VALIDATION_ERROR</code></td><td>400</td><td>The request does not match the schema. <code>details.fields</code> lists each field and the rule that failed (never the value).</td></tr><tr><td><code>WEBHOOK_URL_NOT_ALLOWED</code></td><td>400</td><td>The webhook URL must be https, without credentials, and resolve to a public internet address.</td></tr><tr><td><code>API_KEY_EXPIRED</code></td><td>401</td><td>The key has expired. Rotate it before expiry.</td></tr><tr><td><code>API_KEY_REVOKED</code></td><td>401</td><td>The key was revoked.</td></tr><tr><td><code>INVALID_API_KEY</code></td><td>401</td><td>The key is unknown, wrong, or for another environment. The cases are not told apart.</td></tr><tr><td><code>MISSING_CREDENTIALS</code></td><td>401</td><td>No API key was sent. Use <code>Authorization: Bearer &lt;key&gt;</code> or <code>X-API-Key</code>.</td></tr><tr><td><code>REPLAY_DETECTED</code></td><td>401</td><td>This nonce was already used with this key.</td></tr><tr><td><code>SIGNATURE_INVALID</code></td><td>401</td><td>The request signature or nonce is invalid.</td></tr><tr><td><code>SIGNATURE_REQUIRED</code></td><td>401</td><td>This key requires signed requests; the signing headers are missing.</td></tr><tr><td><code>SIGNATURE_TIMESTAMP_INVALID</code></td><td>401</td><td><code>X-AssetMap-Timestamp</code> is not the current Unix time (plus or minus 300 s).</td></tr><tr><td><code>UNAUTHENTICATED</code></td><td>401</td><td>Authentication is required.</td></tr><tr><td><code>PLAN_LIMIT_REACHED</code></td><td>402</td><td>The plan's monthly allowance is used up.</td></tr><tr><td><code>CONSENT_EXPIRED</code></td><td>403</td><td>The only matching consents have expired (<code>details.consentId</code>, <code>details.expiredAt</code>).</td></tr><tr><td><code>CONSENT_REQUIRED</code></td><td>403</td><td>No valid consent covers this purpose and these scopes. <code>details.reason</code> says why: no_consent, revoked, scope_not_covered, not_yet_valid, consent_not_found_for_purpose.</td></tr><tr><td><code>ENVIRONMENT_DISABLED</code></td><td>403</td><td>This environment is not enabled for the organisation (for example production before approval).</td></tr><tr><td><code>FORBIDDEN</code></td><td>403</td><td>You do not have access to this resource.</td></tr><tr><td><code>INSUFFICIENT_SCOPE</code></td><td>403</td><td>The key lacks a scope the operation needs; <code>details.required</code> lists them.</td></tr><tr><td><code>IP_NOT_ALLOWED</code></td><td>403</td><td>The request IP is not in the key's allowlist.</td></tr><tr><td><code>ORG_NOT_FOUND</code></td><td>403</td><td>The organisation of this key could not be found.</td></tr><tr><td><code>ORG_PENDING_REVIEW</code></td><td>403</td><td>The organisation is still pending review.</td></tr><tr><td><code>ORG_SUSPENDED</code></td><td>403</td><td>The organisation is suspended.</td></tr><tr><td><code>SANDBOX_ONLY</code></td><td>403</td><td>The operation exists only in the sandbox.</td></tr><tr><td><code>ASSESSMENT_NOT_FOUND</code></td><td>404</td><td>No such assessment.</td></tr><tr><td><code>CERTIFICATE_NOT_FOUND</code></td><td>404</td><td>No such erasure certificate.</td></tr><tr><td><code>CONSENT_NOT_FOUND</code></td><td>404</td><td>No such consent for this customer.</td></tr><tr><td><code>CUSTOMER_NOT_FOUND</code></td><td>404</td><td>No such customer in this organisation and environment.</td></tr><tr><td><code>DELIVERY_NOT_FOUND</code></td><td>404</td><td>No such webhook delivery.</td></tr><tr><td><code>ESTATE_REPORT_NOT_FOUND</code></td><td>404</td><td>No such estate report.</td></tr><tr><td><code>NOT_FOUND</code></td><td>404</td><td>The resource or route does not exist.</td></tr><tr><td><code>STATEMENT_NOT_FOUND</code></td><td>404</td><td>No such statement for this organisation and environment.</td></tr><tr><td><code>STATEMENT_SET_NOT_FOUND</code></td><td>404</td><td>No such statement set for this organisation and environment (a set is deleted together with any of its statements).</td></tr><tr><td><code>WEBHOOK_NOT_FOUND</code></td><td>404</td><td>No such webhook endpoint.</td></tr><tr><td><code>METHOD_NOT_ALLOWED</code></td><td>405</td><td>Method not allowed.</td></tr><tr><td><code>CONFLICT</code></td><td>409</td><td>The request conflicts with the current state of the resource.</td></tr><tr><td><code>CONSENT_ARTIFACT_EXISTS</code></td><td>409</td><td>A consent with this <code>artifactId</code> is already recorded.</td></tr><tr><td><code>CUSTOMER_ALREADY_ERASED</code></td><td>409</td><td>The customer was already erased.</td></tr><tr><td><code>IDEMPOTENCY_IN_PROGRESS</code></td><td>409</td><td>The first request with this Idempotency-Key is still running. Retry shortly.</td></tr><tr><td><code>INVALID_TRANSITION</code></td><td>409</td><td>The resource is not in a state that allows this change (for example revoking an already revoked consent).</td></tr><tr><td><code>KEY_NOT_ACTIVE</code></td><td>409</td><td>The API key is not active.</td></tr><tr><td><code>MEMBER_NOT_ANALYSED</code></td><td>409</td><td>Internal: a statement of a set was no longer analysed when the combination ran (the set is marked failed).</td></tr><tr><td><code>ORG_NOT_ACTIVE</code></td><td>409</td><td>The organisation is not active.</td></tr><tr><td><code>REPORT_NOT_READY</code></td><td>409</td><td>A PDF was requested before the report completed.</td></tr><tr><td><code>STATEMENT_NOT_ANALYSED</code></td><td>409</td><td>The statement has no analysis (yet): it is still being processed, it needs manual review, processing failed, or (integrity) the signals were not computed. <code>details.status</code> says which. For a statement set: a member is not analysed.</td></tr><tr><td><code>WEBHOOK_DISABLED</code></td><td>409</td><td>The webhook endpoint is disabled. Re-enable it with <code>PATCH</code> and <code>status: active</code>.</td></tr><tr><td><code>WEBHOOK_LIMIT_REACHED</code></td><td>409</td><td>At most 10 webhook endpoints per environment.</td></tr><tr><td><code>EXPORT_TOO_LARGE</code></td><td>413</td><td>The requested export range is too large. Narrow <code>from</code> / <code>to</code>.</td></tr><tr><td><code>FILE_TOO_LARGE</code></td><td>413</td><td>The uploaded file is larger than the configured limit (default 20 MB). Nothing was stored.</td></tr><tr><td><code>PAYLOAD_TOO_LARGE</code></td><td>413</td><td>The request body is too large (1 MB limit).</td></tr><tr><td><code>TOO_MANY_TRANSACTIONS</code></td><td>413</td><td>At most 10,000 transactions per data push; split it.</td></tr><tr><td><code>FILE_TYPE_MISMATCH</code></td><td>415</td><td>The file content does not match the type its name or content type declares.</td></tr><tr><td><code>UNSUPPORTED_FILE_TYPE</code></td><td>415</td><td>The file is not a PDF, XLSX or CSV (checked by content, not by name).</td></tr><tr><td><code>UNSUPPORTED_MEDIA_TYPE</code></td><td>415</td><td>Unsupported content type; send <code>application/json</code>.</td></tr><tr><td><code>FILE_REJECTED_BY_SCANNER</code></td><td>422</td><td>The virus scan flagged the file. Nothing was stored.</td></tr><tr><td><code>FORMAT_NOT_SUPPORTED</code></td><td>422</td><td>Only <code>assetmap.ingest.v1</code> is accepted for data pushes.</td></tr><tr><td><code>IDEMPOTENCY_KEY_REUSED</code></td><td>422</td><td>The Idempotency-Key was already used with a different request.</td></tr><tr><td><code>PASSWORD_INCORRECT</code></td><td>422</td><td>The <code>password</code> does not open the PDF. It is never stored or echoed.</td></tr><tr><td><code>PASSWORD_REQUIRED</code></td><td>422</td><td>The PDF is password-protected and no <code>password</code> was sent.</td></tr><tr><td><code>STATEMENT_PARSE_TIMEOUT</code></td><td>422</td><td>Parsing exceeded its time limit and was stopped.</td></tr><tr><td><code>STATEMENT_SET_MIXED_CUSTOMERS</code></td><td>422</td><td>A statement of the set belongs to another customer than the one in the path. A set combines the statements of one customer only.</td></tr><tr><td><code>STATEMENT_TOO_COMPLEX</code></td><td>422</td><td>The statement exceeds the row or memory limits for parsing.</td></tr><tr><td><code>STATEMENT_UNREADABLE</code></td><td>422</td><td>The file could not be read as a statement (corrupt or unsupported content).</td></tr><tr><td><code>TOO_MANY_PAGES</code></td><td>422</td><td>The document has more pages than the configured limit (default 200).</td></tr><tr><td><code>QUOTA_EXCEEDED</code></td><td>429</td><td>The daily request quota for this environment is used up (<code>Retry-After</code>).</td></tr><tr><td><code>RATE_LIMIT_EXCEEDED</code></td><td>429</td><td>Too many requests for the key or the organisation (<code>Retry-After</code>).</td></tr><tr><td><code>SANDBOX_RESET_THROTTLED</code></td><td>429</td><td>The sandbox can be reset once a minute.</td></tr><tr><td><code>ERASURE_VERIFICATION_FAILED</code></td><td>500</td><td>Erasure ran but could not be verified; nothing is reported as erased. Contact AssetMap.</td></tr><tr><td><code>INTERNAL_ERROR</code></td><td>500</td><td>An internal error occurred. Quote the <code>requestId</code> when you ask for help.</td></tr><tr><td><code>STATEMENT_EXTRACT_MISSING</code></td><td>500</td><td>Internal: the stored extract of the statement is missing.</td></tr><tr><td><code>STATEMENT_ORIGINAL_MISSING</code></td><td>500</td><td>Internal: the stored original of the statement is missing.</td></tr><tr><td><code>STATEMENT_PROCESSING_ERROR</code></td><td>500</td><td>Internal: processing the statement failed unexpectedly.</td></tr><tr><td><code>CLASSIFIER_UNAVAILABLE</code></td><td>503</td><td>The transaction classifier could not be reached after the retries, so the statement could not be analysed. Its parsed rows are kept; upload again later.</td></tr><tr><td><code>SIGNATURE_CHECK_UNAVAILABLE</code></td><td>503</td><td>Signed requests cannot be verified right now (the nonce store is unavailable). Retry shortly.</td></tr><tr><td><code>VIRUS_SCANNER_UNAVAILABLE</code></td><td>503</td><td>No virus scanner is configured or reachable, and production refuses unscanned uploads. Retry later.</td></tr></tbody></table></div></section>
 <section id="guide-webhooks"><h2>Webhooks</h2>
 <p>AssetMap tells your systems when something happens, so you do not have to poll. Manage endpoints with an API key that has the <code>webhooks:manage</code> scope. Sandbox and production endpoints are separate.</p>
 <h3 id="guide-webhooks-events">Events</h3>
 <p>The events below, and their payload schemas, come from the <code>webhooks</code> section of the OpenAPI document. Payloads are deliberately thin: ids, statuses and counts, never financial details or personal data. Fetch the details through the API, where consent is checked again.</p>
-<div class="table-wrap"><table><thead><tr><th>Event</th><th>When</th><th>Reference</th></tr></thead><tbody><tr><td><code>assessment.completed</code></td><td>A lending assessment finished (status completed, failed or cancelled). Fetch it with GET /v1/assessments/{assessmentId}.</td><td><a href="#webhook-assessment-completed">payload</a></td></tr><tr><td><code>estate_report.completed</code></td><td>An estate report finished (status completed, failed or cancelled). Fetch it with GET /v1/estate-reports/{estateReportId}.</td><td><a href="#webhook-estate-report-completed">payload</a></td></tr><tr><td><code>consent.revoked</code></td><td>A consent was revoked: data access under it has stopped and deletion of uncovered data is queued.</td><td><a href="#webhook-consent-revoked">payload</a></td></tr><tr><td><code>data.refreshed</code></td><td>New data was stored for a customer (a push, or a sandbox reset).</td><td><a href="#webhook-data-refreshed">payload</a></td></tr><tr><td><code>key.expiring</code></td><td>An API key expires within 14, 7 or 1 days. Rotate it before then.</td><td><a href="#webhook-key-expiring">payload</a></td></tr><tr><td><code>webhook.test</code></td><td>Test event (POST /v1/webhooks/{id}/test)</td><td><a href="#webhook-webhook-test">payload</a></td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Event</th><th>When</th><th>Reference</th></tr></thead><tbody><tr><td><code>assessment.completed</code></td><td>A lending assessment finished (status completed, failed or cancelled). Fetch it with GET /v1/assessments/{assessmentId}.</td><td><a href="#webhook-assessment-completed">payload</a></td></tr><tr><td><code>estate_report.completed</code></td><td>An estate report finished (status completed, failed or cancelled). Fetch it with GET /v1/estate-reports/{estateReportId}.</td><td><a href="#webhook-estate-report-completed">payload</a></td></tr><tr><td><code>consent.revoked</code></td><td>A consent was revoked: data access under it has stopped and deletion of uncovered data is queued.</td><td><a href="#webhook-consent-revoked">payload</a></td></tr><tr><td><code>data.refreshed</code></td><td>New data was stored for a customer (a push, or a sandbox reset).</td><td><a href="#webhook-data-refreshed">payload</a></td></tr><tr><td><code>key.expiring</code></td><td>An API key expires within 14, 7 or 1 days. Rotate it before then.</td><td><a href="#webhook-key-expiring">payload</a></td></tr><tr><td><code>statement.analysis_completed</code></td><td>A bank statement was analysed (status analysed or failed), integrity signals included. Fetch it with GET /v1/statements/{statementId}/analysis, /integrity or /report.</td><td><a href="#webhook-statement-analysis-completed">payload</a></td></tr><tr><td><code>statement_set.analysis_completed</code></td><td>A statement set was analysed (status completed or failed). Fetch it with GET /v1/statement-sets/{setId}.</td><td><a href="#webhook-statement-set-analysis-completed">payload</a></td></tr><tr><td><code>webhook.test</code></td><td>Test event (POST /v1/webhooks/{id}/test)</td><td><a href="#webhook-webhook-test">payload</a></td></tr></tbody></table></div>
 <p>Every delivery is a JSON envelope. Example for <code>assessment.completed</code>:</p>
 <pre><code class="lang-json">{
   &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
@@ -1494,7 +1494,7 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
 <h4><span class="m m-post">POST</span> <code>/v1/customers/{customerId}/statements</code></h4>
 <p class="sum">Upload a bank statement</p>
 <p class="meta">operationId <code>uploadStatement</code> · tag Statements · scopes <code>statements:write</code></p>
-<p>Upload a customer's bank statement as multipart/form-data (`file`, and `password` for an encrypted PDF). Needs a consent for purpose bank_statement_analysis covering the statements scope. The file is scanned, stored encrypted and processed asynchronously; the response is 202 with the statement id. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Other refusals: 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / FILE_TYPE_MISMATCH, 422 FILE_REJECTED_BY_SCANNER / PASSWORD_REQUIRED / PASSWORD_INCORRECT / TOO_MANY_PAGES / STATEMENT_UNREADABLE, 503 VIRUS_SCANNER_UNAVAILABLE. A refused upload stores nothing.</p>
+<p>Upload a customer's bank statement as multipart/form-data (`file`, and `password` for an encrypted PDF). Needs a consent for purpose bank_statement_analysis covering the statements scope. The file is scanned, stored encrypted and processed asynchronously; the response is 202 with the statement id. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Other refusals: 413 FILE_TOO_LARGE, 415 UNSUPPORTED_FILE_TYPE / FILE_TYPE_MISMATCH, 400 VALIDATION_ERROR (a malformed application_date), 402 PLAN_LIMIT_REACHED (a hard-capped plan: monthly statement allowance is used up), 422 FILE_REJECTED_BY_SCANNER / PASSWORD_REQUIRED / PASSWORD_INCORRECT / TOO_MANY_PAGES / STATEMENT_UNREADABLE, 503 VIRUS_SCANNER_UNAVAILABLE. A refused upload stores nothing.</p>
 <h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>customerId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Customer id</td></tr><tr><td><code>Idempotency-Key</code></td><td>header</td><td>no</td><td><code>string</code></td><td>Repeat the POST safely: the same key and body within 24 h replays the first response</td></tr></tbody></table></div>
 <h5>Success response (202)</h5><pre><code>{
   success: true
@@ -1548,10 +1548,812 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
     &quot;failureCode&quot;: &quot;string&quot;,
     &quot;receivedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
     &quot;parsedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
-    &quot;retentionUntil&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+    &quot;retentionUntil&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+    &quot;applicationDate&quot;: &quot;2026-11-30&quot;,
+    &quot;analysis&quot;: {
+      &quot;status&quot;: &quot;pending&quot;,
+      &quot;analysedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+      &quot;methodology&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      }
+    },
+    &quot;integrity&quot;: {
+      &quot;status&quot;: &quot;pending&quot;,
+      &quot;overallLevel&quot;: &quot;clear&quot;,
+      &quot;signalCounts&quot;: {
+        &quot;low&quot;: 1,
+        &quot;medium&quot;: 1,
+        &quot;high&quot;: 1
+      },
+      &quot;methodologyVersion&quot;: &quot;string&quot;
+    },
+    &quot;links&quot;: {
+      &quot;analysis&quot;: &quot;string&quot;,
+      &quot;integrity&quot;: &quot;string&quot;,
+      &quot;report&quot;: &quot;string&quot;,
+      &quot;transactions&quot;: &quot;string&quot;
+    }
   }
 }</code></pre></details>
 <h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>OK</td><td><code>application/json</code> <a href="#schema-Statement">Statement</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-getStatementAnalysis">
+<h4><span class="m m-get">GET</span> <code>/v1/statements/{statementId}/analysis</code></h4>
+<p class="sum">Get the analysis of a statement</p>
+<p class="meta">operationId <code>getStatementAnalysis</code> · tag Statements · scopes <code>statements:read</code></p>
+<p>The computed sections of the statement's analysis (monthly cash flow, income and salary, obligations and FOIR, balance behaviour, bounces and charges, cash, large and unusual transactions, categories, assumptions), with data freshness (analysed at, statement period, methodology version) and data completeness (months covered, rows and pages read, OCR pages, unclassified share, items that could not be evaluated). Decision support: every figure carries its assumptions and, where it rests on rows, their ids. Needs consent for bank_statement_analysis covering statements; the read is audited. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which).</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>statementId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Statement id</td></tr><tr><td><code>consentId</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Use this consent (default: the valid consent that covers statements)</td></tr></tbody></table></div>
+<h5>Success response (200)</h5><pre><code>{
+  success: true
+  data: StatementAnalysis
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: {
+    &quot;statementId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;customerId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;consent&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;purpose&quot;: &quot;credit_assessment&quot;,
+      &quot;expiresAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+    },
+    &quot;freshness&quot;: {
+      &quot;analysedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+      &quot;statementPeriod&quot;: {
+        &quot;start&quot;: &quot;2026-11-30&quot;,
+        &quot;end&quot;: &quot;2026-11-30&quot;
+      },
+      &quot;methodology&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      },
+      &quot;applicationDate&quot;: &quot;2026-11-30&quot;,
+      &quot;setMethodology&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      }
+    },
+    &quot;dataCompleteness&quot;: {
+      &quot;monthsCovered&quot;: 1,
+      &quot;fullMonths&quot;: 1,
+      &quot;partialMonths&quot;: [],
+      &quot;rowsParsed&quot;: 1,
+      &quot;rowsUnreadable&quot;: 1,
+      &quot;pagesParsed&quot;: 1,
+      &quot;pagesTotal&quot;: 1,
+      &quot;ocrPages&quot;: 1,
+      &quot;unclassifiedShare&quot;: 1,
+      &quot;needsReviewShare&quot;: 1,
+      &quot;aiLabelledShare&quot;: 1,
+      &quot;balanceRowsShare&quot;: 1,
+      &quot;parseConfidence&quot;: 1,
+      &quot;notEvaluated&quot;: []
+    },
+    &quot;analysis&quot;: {
+      &quot;period&quot;: {
+        &quot;start&quot;: &quot;2026-11-30&quot;,
+        &quot;end&quot;: &quot;2026-11-30&quot;
+      },
+      &quot;months&quot;: [],
+      &quot;monthsUsed&quot;: {
+        &quot;included&quot;: [],
+        &quot;partial&quot;: [],
+        &quot;includedAreFullMonths&quot;: false
+      },
+      &quot;averages&quot;: {
+        &quot;monthlyCreditsPaise&quot;: 1,
+        &quot;monthlyDebitsPaise&quot;: 1,
+        &quot;monthlyCreditsExcludingOwnTransfersPaise&quot;: 1,
+        &quot;monthlyDebitsExcludingOwnTransfersPaise&quot;: 1,
+        &quot;averageMonthEndBalancePaise&quot;: 1
+      },
+      &quot;salary&quot;: {
+        &quot;detected&quot;: false,
+        &quot;verifiedMonthlyPaise&quot;: 1,
+        &quot;confidence&quot;: 1,
+        &quot;method&quot;: &quot;string&quot;,
+        &quot;sources&quot;: []
+      },
+      &quot;income&quot;: {
+        &quot;verifiedMonthlyPaise&quot;: 1,
+        &quot;byKindMonthlyPaise&quot;: {
+          &quot;salary&quot;: null,
+          &quot;business&quot;: null,
+          &quot;rent_received&quot;: null,
+          &quot;interest&quot;: null,
+          &quot;dividend&quot;: null,
+          &quot;refund&quot;: null,
+          &quot;other_income&quot;: null,
+          &quot;possible_own_transfer&quot;: null
+        },
+        &quot;unverifiedCandidates&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;monthlyAveragePaise&quot;: null,
+          &quot;reason&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;possibleOwnTransfers&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;countedAsIncome&quot;: null,
+          &quot;evidence&quot;: null
+        }
+      },
+      &quot;obligations&quot;: {
+        &quot;items&quot;: [],
+        &quot;totalMonthlyPaise&quot;: 1,
+        &quot;byTypeMonthlyPaise&quot;: {
+          &quot;emi&quot;: null,
+          &quot;credit_card&quot;: null,
+          &quot;rent&quot;: null,
+          &quot;insurance&quot;: null,
+          &quot;sip&quot;: null
+        },
+        &quot;notCounted&quot;: 1
+      },
+      &quot;foir&quot;: {
+        &quot;value&quot;: 1,
+        &quot;obligationsMonthlyPaise&quot;: 1,
+        &quot;verifiedIncomeMonthlyPaise&quot;: 1,
+        &quot;surplusMonthlyPaise&quot;: 1,
+        &quot;reason&quot;: &quot;string&quot;
+      },
+      &quot;balance&quot;: {
+        &quot;available&quot;: false,
+        &quot;reason&quot;: &quot;string&quot;,
+        &quot;method&quot;: &quot;string&quot;,
+        &quot;lowBalanceThresholdPaise&quot;: 1,
+        &quot;minimum&quot;: null,
+        &quot;daysAssessed&quot;: 1,
+        &quot;daysBelowThreshold&quot;: 1,
+        &quot;weekly&quot;: [],
+        &quot;monthEnd&quot;: [],
+        &quot;monthEndTrend&quot;: {
+          &quot;label&quot;: null,
+          &quot;changePerMonthPaise&quot;: null,
+          &quot;points&quot;: null
+        }
+      },
+      &quot;bounces&quot;: {
+        &quot;chequeBounces&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;mandateBounces&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;emiBounces&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;returnCharges&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;minimumBalanceCharges&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;penaltyCharges&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;interestCredits&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;chequeEntries&quot;: {
+          &quot;count&quot;: null
+        }
+      },
+      &quot;cash&quot;: {
+        &quot;deposits&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;withdrawals&quot;: {
+          &quot;count&quot;: null,
+          &quot;totalPaise&quot;: null,
+          &quot;evidence&quot;: null
+        },
+        &quot;depositShareOfCredits&quot;: 1,
+        &quot;withdrawalShareOfDebits&quot;: 1
+      },
+      &quot;largeTransactions&quot;: {
+        &quot;thresholdPaise&quot;: 1,
+        &quot;thresholdSource&quot;: &quot;organisation_setting&quot;,
+        &quot;count&quot;: 1,
+        &quot;items&quot;: [],
+        &quot;truncated&quot;: false
+      },
+      &quot;unusualTransactions&quot;: {
+        &quot;rule&quot;: &quot;string&quot;,
+        &quot;count&quot;: 1,
+        &quot;items&quot;: [],
+        &quot;truncated&quot;: false
+      },
+      &quot;categories&quot;: [],
+      &quot;assumptions&quot;: []
+    },
+    &quot;disclaimer&quot;: &quot;string&quot;
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>OK</td><td><code>application/json</code> <a href="#schema-StatementAnalysis">StatementAnalysis</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-getStatementIntegrity">
+<h4><span class="m m-get">GET</span> <code>/v1/statements/{statementId}/integrity</code></h4>
+<p class="sum">Get the integrity signals of a statement</p>
+<p class="meta">operationId <code>getStatementIntegrity</code> · tag Statements · scopes <code>statements:read</code></p>
+<p>Risk signals for human review: inconsistencies in the document or its data (each with severity, evidence ids, a plain-language explanation and possible innocent causes), the summary (overall level, counts, what to check manually), the checks that could not be evaluated, the methodology version and a fixed disclaimer. A signal is never a conclusion and nothing here is a decision. Keys of the signals and the summary keep the snake_case they are stored with. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which).</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>statementId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Statement id</td></tr><tr><td><code>consentId</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Use this consent (default: the valid consent that covers statements)</td></tr></tbody></table></div>
+<h5>Success response (200)</h5><pre><code>{
+  success: true
+  data: StatementIntegrity
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: {
+    &quot;statementId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;customerId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;consent&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;purpose&quot;: &quot;credit_assessment&quot;,
+      &quot;expiresAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+    },
+    &quot;computedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+    &quot;methodology&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;version&quot;: &quot;string&quot;
+    },
+    &quot;reference&quot;: {
+      &quot;kind&quot;: &quot;upload_time&quot;,
+      &quot;time&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+      &quot;note&quot;: &quot;string&quot;
+    },
+    &quot;integrity_summary&quot;: {
+      &quot;overall_level&quot;: &quot;clear&quot;,
+      &quot;rule&quot;: &quot;string&quot;,
+      &quot;counts_by_severity&quot;: {
+        &quot;low&quot;: 1,
+        &quot;medium&quot;: 1,
+        &quot;high&quot;: 1
+      },
+      &quot;signal_count&quot;: 1,
+      &quot;top_signals&quot;: [],
+      &quot;what_to_check_manually&quot;: [],
+      &quot;detectors_evaluated&quot;: 1,
+      &quot;detectors_not_evaluated&quot;: 1,
+      &quot;limited_coverage&quot;: false,
+      &quot;notice&quot;: &quot;string&quot;
+    },
+    &quot;signals&quot;: [
+      {
+        &quot;signal_code&quot;: &quot;string&quot;,
+        &quot;severity&quot;: &quot;low&quot;,
+        &quot;evidence&quot;: {},
+        &quot;explanation&quot;: &quot;string&quot;,
+        &quot;possible_benign_causes&quot;: [],
+        &quot;detector&quot;: &quot;string&quot;,
+        &quot;detector_version&quot;: &quot;string&quot;
+      }
+    ],
+    &quot;detector_runs&quot;: [
+      {
+        &quot;detector&quot;: &quot;string&quot;,
+        &quot;version&quot;: &quot;string&quot;,
+        &quot;group&quot;: &quot;pdf&quot;,
+        &quot;status&quot;: &quot;evaluated&quot;,
+        &quot;reason&quot;: &quot;string&quot;,
+        &quot;signal_count&quot;: 1
+      }
+    ],
+    &quot;notEvaluated&quot;: [
+      {
+        &quot;item&quot;: &quot;string&quot;,
+        &quot;reason&quot;: &quot;string&quot;
+      }
+    ],
+    &quot;disclaimer&quot;: &quot;string&quot;
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>OK</td><td><code>application/json</code> <a href="#schema-StatementIntegrity">StatementIntegrity</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-getStatementReport">
+<h4><span class="m m-get">GET</span> <code>/v1/statements/{statementId}/report</code></h4>
+<p class="sum">Get the statement report (JSON or PDF)</p>
+<p class="meta">operationId <code>getStatementReport</code> · tag Statements · scopes <code>statements:read</code></p>
+<p>The standardised report of a statement: summary, income, obligations, cash flow (monthly series), integrity signals, parsing quality, assumptions and a disclaimer that the results are decision support requiring human review. `format=json` (default) or `format=pdf` (with a monthly credits and debits bar chart and a month-end balance line). Generated on demand from the stored analysis and never stored. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 409 STATEMENT_NOT_ANALYSED (not analysed yet, or it needs manual review, or processing failed: details.status says which).</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>statementId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Statement id</td></tr><tr><td><code>format</code></td><td>query</td><td>no</td><td><code>&quot;json&quot; | &quot;pdf&quot;</code></td><td></td></tr><tr><td><code>consentId</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Use this consent (default: the valid consent that covers statements)</td></tr></tbody></table></div>
+<h5>Success response (200)</h5><pre><code>{
+  success: true
+  data: StatementReport
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: {
+    &quot;reportVersion&quot;: &quot;string&quot;,
+    &quot;generatedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+    &quot;consent&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;purpose&quot;: &quot;credit_assessment&quot;,
+      &quot;expiresAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+    },
+    &quot;disclaimer&quot;: &quot;string&quot;,
+    &quot;statement&quot;: {
+      &quot;statementId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;bankDetected&quot;: &quot;string&quot;,
+      &quot;accountMasked&quot;: &quot;string&quot;,
+      &quot;inputKind&quot;: &quot;string&quot;,
+      &quot;period&quot;: {
+        &quot;start&quot;: &quot;2026-11-30&quot;,
+        &quot;end&quot;: &quot;2026-11-30&quot;
+      },
+      &quot;applicationDate&quot;: &quot;2026-11-30&quot;
+    },
+    &quot;methodology&quot;: {
+      &quot;analysis&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      },
+      &quot;integrity&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      }
+    },
+    &quot;freshness&quot;: {
+      &quot;analysedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+      &quot;statementPeriod&quot;: {
+        &quot;start&quot;: &quot;2026-11-30&quot;,
+        &quot;end&quot;: &quot;2026-11-30&quot;
+      },
+      &quot;analysisMethodology&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      }
+    },
+    &quot;summary&quot;: {
+      &quot;period&quot;: {
+        &quot;start&quot;: &quot;2026-11-30&quot;,
+        &quot;end&quot;: &quot;2026-11-30&quot;
+      },
+      &quot;monthsCovered&quot;: 1,
+      &quot;fullMonths&quot;: 1,
+      &quot;partialMonths&quot;: [],
+      &quot;verifiedMonthlyIncomePaise&quot;: 1,
+      &quot;salaryDetected&quot;: false,
+      &quot;obligationsMonthlyPaise&quot;: 1,
+      &quot;foir&quot;: 1,
+      &quot;foirNotComputedReason&quot;: &quot;string&quot;,
+      &quot;surplusMonthlyPaise&quot;: 1,
+      &quot;averageMonthEndBalancePaise&quot;: 1,
+      &quot;minimumBalancePaise&quot;: 1,
+      &quot;daysBelowLowBalanceThreshold&quot;: 1,
+      &quot;bounceAndReturnEvents&quot;: 1,
+      &quot;integrityLevel&quot;: &quot;clear&quot;,
+      &quot;notEvaluatedCount&quot;: 1
+    },
+    &quot;income&quot;: {
+      &quot;verifiedMonthlyPaise&quot;: 1,
+      &quot;byKindMonthlyPaise&quot;: {
+        &quot;salary&quot;: 1,
+        &quot;business&quot;: 1,
+        &quot;rent_received&quot;: 1,
+        &quot;interest&quot;: 1,
+        &quot;dividend&quot;: 1,
+        &quot;refund&quot;: 1,
+        &quot;other_income&quot;: 1,
+        &quot;possible_own_transfer&quot;: 1
+      },
+      &quot;salary&quot;: {
+        &quot;detected&quot;: false,
+        &quot;verifiedMonthlyPaise&quot;: 1,
+        &quot;confidence&quot;: 1,
+        &quot;method&quot;: &quot;string&quot;,
+        &quot;sources&quot;: []
+      },
+      &quot;unverifiedCandidates&quot;: {
+        &quot;count&quot;: 1,
+        &quot;totalPaise&quot;: 1,
+        &quot;monthlyAveragePaise&quot;: 1,
+        &quot;reason&quot;: &quot;string&quot;
+      },
+      &quot;possibleOwnTransfers&quot;: {
+        &quot;count&quot;: 1,
+        &quot;totalPaise&quot;: 1,
+        &quot;countedAsIncome&quot;: false
+      }
+    },
+    &quot;obligations&quot;: {
+      &quot;totalMonthlyPaise&quot;: 1,
+      &quot;byTypeMonthlyPaise&quot;: {
+        &quot;emi&quot;: 1,
+        &quot;credit_card&quot;: 1,
+        &quot;rent&quot;: 1,
+        &quot;insurance&quot;: 1,
+        &quot;sip&quot;: 1
+      },
+      &quot;notCounted&quot;: 1,
+      &quot;foir&quot;: {
+        &quot;value&quot;: 1,
+        &quot;obligationsMonthlyPaise&quot;: 1,
+        &quot;verifiedIncomeMonthlyPaise&quot;: 1,
+        &quot;surplusMonthlyPaise&quot;: 1,
+        &quot;reason&quot;: &quot;string&quot;
+      },
+      &quot;items&quot;: []
+    },
+    &quot;cashFlow&quot;: {
+      &quot;monthly&quot;: [],
+      &quot;averages&quot;: {
+        &quot;monthlyCreditsPaise&quot;: 1,
+        &quot;monthlyDebitsPaise&quot;: 1,
+        &quot;monthlyCreditsExcludingOwnTransfersPaise&quot;: 1,
+        &quot;monthlyDebitsExcludingOwnTransfersPaise&quot;: 1,
+        &quot;averageMonthEndBalancePaise&quot;: 1
+      },
+      &quot;balance&quot;: {
+        &quot;available&quot;: false,
+        &quot;reason&quot;: &quot;string&quot;,
+        &quot;lowBalanceThresholdPaise&quot;: 1,
+        &quot;minimum&quot;: {
+          &quot;balancePaise&quot;: null,
+          &quot;date&quot;: null
+        },
+        &quot;daysAssessed&quot;: 1,
+        &quot;daysBelowThreshold&quot;: 1,
+        &quot;monthEnd&quot;: [],
+        &quot;monthEndTrend&quot;: {
+          &quot;label&quot;: &quot;string&quot;,
+          &quot;changePerMonthPaise&quot;: 1,
+          &quot;points&quot;: 1
+        }
+      },
+      &quot;bounces&quot;: {
+        &quot;chequeBounces&quot;: 1,
+        &quot;mandateBounces&quot;: 1,
+        &quot;emiBounces&quot;: 1,
+        &quot;returnCharges&quot;: 1,
+        &quot;minimumBalanceCharges&quot;: 1,
+        &quot;penaltyCharges&quot;: 1,
+        &quot;interestCredits&quot;: 1
+      },
+      &quot;cash&quot;: {
+        &quot;depositsCount&quot;: 1,
+        &quot;depositsPaise&quot;: 1,
+        &quot;withdrawalsCount&quot;: 1,
+        &quot;withdrawalsPaise&quot;: 1,
+        &quot;depositShareOfCredits&quot;: 1,
+        &quot;withdrawalShareOfDebits&quot;: 1
+      },
+      &quot;largeTransactions&quot;: {
+        &quot;thresholdPaise&quot;: 1,
+        &quot;count&quot;: 1
+      },
+      &quot;unusualTransactions&quot;: {
+        &quot;count&quot;: 1,
+        &quot;rule&quot;: &quot;string&quot;
+      },
+      &quot;topCategories&quot;: []
+    },
+    &quot;integrity&quot;: {
+      &quot;status&quot;: &quot;completed&quot;,
+      &quot;overallLevel&quot;: &quot;clear&quot;,
+      &quot;rule&quot;: &quot;string&quot;,
+      &quot;countsBySeverity&quot;: {
+        &quot;low&quot;: 1,
+        &quot;medium&quot;: 1,
+        &quot;high&quot;: 1
+      },
+      &quot;signalCount&quot;: 1,
+      &quot;signals&quot;: [],
+      &quot;whatToCheckManually&quot;: [],
+      &quot;detectorsEvaluated&quot;: 1,
+      &quot;detectorsNotEvaluated&quot;: 1,
+      &quot;limitedCoverage&quot;: false,
+      &quot;reference&quot;: {
+        &quot;kind&quot;: &quot;upload_time&quot;,
+        &quot;time&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+      },
+      &quot;methodology&quot;: {
+        &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;version&quot;: &quot;string&quot;
+      },
+      &quot;notice&quot;: &quot;string&quot;
+    },
+    &quot;parsingQuality&quot;: {
+      &quot;parseConfidence&quot;: 1,
+      &quot;bankDetected&quot;: &quot;string&quot;,
+      &quot;templateVersion&quot;: &quot;string&quot;,
+      &quot;inputKind&quot;: &quot;string&quot;,
+      &quot;pagesParsed&quot;: 1,
+      &quot;pagesTotal&quot;: 1,
+      &quot;ocrPages&quot;: 1,
+      &quot;rowsParsed&quot;: 1,
+      &quot;rowsUnreadable&quot;: 1,
+      &quot;unclassifiedShare&quot;: 1,
+      &quot;needsReviewShare&quot;: 1,
+      &quot;aiLabelledShare&quot;: 1,
+      &quot;balanceRowsShare&quot;: 1,
+      &quot;warnings&quot;: [],
+      &quot;notEvaluated&quot;: [],
+      &quot;ocrNotice&quot;: &quot;string&quot;
+    },
+    &quot;assumptions&quot;: [
+      {
+        &quot;code&quot;: &quot;string&quot;,
+        &quot;text&quot;: &quot;string&quot;
+      }
+    ]
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>The report: JSON by default, or a PDF with ?format=pdf</td><td><code>application/json</code> <code>application/pdf</code> <a href="#schema-StatementReport">StatementReport</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-listStatementTransactions">
+<h4><span class="m m-get">GET</span> <code>/v1/statements/{statementId}/transactions</code></h4>
+<p class="sum">List the transactions of a statement</p>
+<p class="meta">operationId <code>listStatementTransactions</code> · tag Statements · scopes <code>statements:read</code></p>
+<p>The statement's transactions in date order, with category, confidence, who classified them, flags and the recognised merchant. The raw narration is included ONLY when the organisation's allow_raw_narration setting is on (default off). Filters: from / to (dates), direction, category, flag, needs_review and an amount range in paise. Keyset pagination: pass pagination.nextCursor back as cursor. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. Before the statement is analysed the classification fields are null.</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>statementId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Statement id</td></tr><tr><td><code>cursor</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Opaque cursor from the previous page's pagination.nextCursor</td></tr><tr><td><code>limit</code></td><td>query</td><td>no</td><td><code>number</code></td><td>Page size (1-200)</td></tr><tr><td><code>from</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Transactions on or after this date (YYYY-MM-DD)</td></tr><tr><td><code>to</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Transactions on or before this date (YYYY-MM-DD)</td></tr><tr><td><code>direction</code></td><td>query</td><td>no</td><td><code>&quot;credit&quot; | &quot;debit&quot;</code></td><td></td></tr><tr><td><code>category</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Category code, e.g. SALARY, EMI, ATM</td></tr><tr><td><code>flag</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Rows carrying this flag, e.g. cash_deposit, cheque_bounce, own_transfer, recurring</td></tr><tr><td><code>needs_review</code></td><td>query</td><td>no</td><td><code>boolean</code></td><td>Only rows the classifier could not settle (true) or only settled rows (false)</td></tr><tr><td><code>min_amount_paise</code></td><td>query</td><td>no</td><td><code>number</code></td><td>Amount of the row (debit or credit), in paise, at least</td></tr><tr><td><code>max_amount_paise</code></td><td>query</td><td>no</td><td><code>number</code></td><td>Amount of the row, in paise, at most</td></tr><tr><td><code>consentId</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Use this consent (default: the valid consent that covers statements)</td></tr></tbody></table></div>
+<h5>Success response (200)</h5><pre><code>{
+  success: true
+  data: StatementTransaction[]
+  pagination: Pagination
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: [
+    {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;date&quot;: &quot;2026-11-30&quot;,
+      &quot;valueDate&quot;: &quot;2026-11-30&quot;,
+      &quot;debitPaise&quot;: 1,
+      &quot;creditPaise&quot;: 1,
+      &quot;balancePaise&quot;: 1,
+      &quot;mode&quot;: &quot;UPI&quot;,
+      &quot;category&quot;: &quot;string&quot;,
+      &quot;subcategory&quot;: &quot;string&quot;,
+      &quot;categoryGroup&quot;: &quot;expense&quot;,
+      &quot;confidence&quot;: 1,
+      &quot;classifiedBy&quot;: &quot;rules&quot;,
+      &quot;needsReview&quot;: false,
+      &quot;flags&quot;: [],
+      &quot;merchant&quot;: &quot;string&quot;,
+      &quot;narration&quot;: &quot;string&quot;
+    }
+  ],
+  &quot;pagination&quot;: {
+    &quot;nextCursor&quot;: &quot;string&quot;,
+    &quot;limit&quot;: 1
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>OK</td><td><code>application/json</code> <a href="#schema-Pagination">Pagination</a> <a href="#schema-StatementTransaction">StatementTransaction</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-createStatementSet">
+<h4><span class="m m-post">POST</span> <code>/v1/customers/{customerId}/statement-sets</code></h4>
+<p class="sum">Analyse several statements of a customer together</p>
+<p class="meta">operationId <code>createStatementSet</code> · tag Statements · scopes <code>statements:write</code></p>
+<p>Combine a customer's analysed statements (2 to 12) into one analysis: duplicate rows of overlapping periods of the same account are removed (same date, direction, amount and printed balance, and the same payment reference when both rows have one), matching debit and credit pairs across the customer's different accounts become own-account transfers, and the statements' integrity summaries are aggregated. Returns 202 with a set id; read it with GET /v1/statement-sets/{statementSetId} or wait for the statement_set.analysis_completed webhook. Send an Idempotency-Key to make retries safe. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 404 STATEMENT_NOT_FOUND (a statement is not this organisation's, not in this environment, or was deleted), 409 STATEMENT_NOT_ANALYSED, 422 STATEMENT_SET_MIXED_CUSTOMERS (a statement belongs to another customer).</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>customerId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Customer id</td></tr><tr><td><code>Idempotency-Key</code></td><td>header</td><td>no</td><td><code>string</code></td><td>Repeat the POST safely: the same key and body within 24 h replays the first response</td></tr></tbody></table></div>
+<h5>Request body</h5><pre><code>{
+  /** The statements to combine; every one must belong to this customer and be analysed */
+  statement_ids: string[]
+}</code></pre><h5>Success response (202)</h5><pre><code>{
+  success: true
+  data: StatementSetCreated
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: {
+    &quot;statementSetId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;status&quot;: &quot;queued&quot;
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>202</code></td><td>Accepted</td><td><code>application/json</code> <a href="#schema-StatementSetCreated">StatementSetCreated</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>409</code></td><td>Conflict (IDEMPOTENCY_IN_PROGRESS, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>422</code></td><td>Unprocessable (IDEMPOTENCY_KEY_REUSED, FORMAT_NOT_SUPPORTED)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
+</section>
+<section class="op" id="op-getStatementSet">
+<h4><span class="m m-get">GET</span> <code>/v1/statement-sets/{statementSetId}</code></h4>
+<p class="sum">Get a statement set</p>
+<p class="meta">operationId <code>getStatementSet</code> · tag Statements · scopes <code>statements:read</code></p>
+<p>Status, members, de-duplication statistics, own-account transfer pairs and, once completed, the combined analysis (the same sections as GET /v1/statements/{statementId}/analysis) and the aggregated integrity summaries. A set is deleted together with any of its statements. 403 CONSENT_REQUIRED (no valid consent for bank_statement_analysis covering statements, or it was revoked) or 403 CONSENT_EXPIRED. 404 STATEMENT_SET_NOT_FOUND.</p>
+<h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>statementSetId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td>Statement set id</td></tr><tr><td><code>consentId</code></td><td>query</td><td>no</td><td><code>string</code></td><td>Use this consent (default: the valid consent that covers statements)</td></tr></tbody></table></div>
+<h5>Success response (200)</h5><pre><code>{
+  success: true
+  data: StatementSet
+}</code></pre><details><summary>Example</summary><pre><code>{
+  &quot;success&quot;: true,
+  &quot;data&quot;: {
+    &quot;statementSetId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;customerId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+    &quot;consent&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;purpose&quot;: &quot;credit_assessment&quot;,
+      &quot;expiresAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;
+    },
+    &quot;status&quot;: &quot;queued&quot;,
+    &quot;failureCode&quot;: &quot;string&quot;,
+    &quot;createdAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+    &quot;completedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+    &quot;members&quot;: [
+      {
+        &quot;statementId&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+        &quot;position&quot;: 1,
+        &quot;bankDetected&quot;: &quot;string&quot;,
+        &quot;accountMasked&quot;: &quot;string&quot;,
+        &quot;inputKind&quot;: &quot;string&quot;,
+        &quot;period&quot;: {
+          &quot;start&quot;: &quot;2026-11-30&quot;,
+          &quot;end&quot;: &quot;2026-11-30&quot;
+        },
+        &quot;rowsRead&quot;: 1,
+        &quot;duplicatesRemoved&quot;: 1,
+        &quot;rowsKept&quot;: 1
+      }
+    ],
+    &quot;methodology&quot;: {
+      &quot;id&quot;: &quot;3f2b8c1e-5d0b-4f62-9d55-2f1f7f0ad6b1&quot;,
+      &quot;version&quot;: &quot;string&quot;
+    },
+    &quot;dedupe&quot;: {
+      &quot;rowsBefore&quot;: 1,
+      &quot;rowsAfter&quot;: 1,
+      &quot;duplicatesRemoved&quot;: 1,
+      &quot;overlaps&quot;: []
+    },
+    &quot;ownTransfers&quot;: {
+      &quot;pairs&quot;: 1,
+      &quot;windowDays&quot;: 1
+    },
+    &quot;accounts&quot;: {
+      &quot;distinct&quot;: 1,
+      &quot;unknown&quot;: 1,
+      &quot;allSameAccount&quot;: false
+    },
+    &quot;freshness&quot;: {
+      &quot;analysedAt&quot;: &quot;2026-11-30T10:00:00.000Z&quot;,
+      &quot;statementPeriod&quot;: {
+        &quot;start&quot;: null,
+        &quot;end&quot;: null
+      },
+      &quot;methodology&quot;: {
+        &quot;id&quot;: null,
+        &quot;version&quot;: null
+      },
+      &quot;applicationDate&quot;: &quot;2026-11-30&quot;,
+      &quot;setMethodology&quot;: {
+        &quot;id&quot;: null,
+        &quot;version&quot;: null
+      }
+    },
+    &quot;dataCompleteness&quot;: {
+      &quot;monthsCovered&quot;: 1,
+      &quot;fullMonths&quot;: 1,
+      &quot;partialMonths&quot;: [],
+      &quot;rowsParsed&quot;: 1,
+      &quot;rowsUnreadable&quot;: 1,
+      &quot;pagesParsed&quot;: 1,
+      &quot;pagesTotal&quot;: 1,
+      &quot;ocrPages&quot;: 1,
+      &quot;unclassifiedShare&quot;: 1,
+      &quot;needsReviewShare&quot;: 1,
+      &quot;aiLabelledShare&quot;: 1,
+      &quot;balanceRowsShare&quot;: 1,
+      &quot;parseConfidence&quot;: 1,
+      &quot;notEvaluated&quot;: []
+    },
+    &quot;analysis&quot;: {
+      &quot;period&quot;: {
+        &quot;start&quot;: null,
+        &quot;end&quot;: null
+      },
+      &quot;months&quot;: [],
+      &quot;monthsUsed&quot;: {
+        &quot;included&quot;: null,
+        &quot;partial&quot;: null,
+        &quot;includedAreFullMonths&quot;: null
+      },
+      &quot;averages&quot;: {
+        &quot;monthlyCreditsPaise&quot;: null,
+        &quot;monthlyDebitsPaise&quot;: null,
+        &quot;monthlyCreditsExcludingOwnTransfersPaise&quot;: null,
+        &quot;monthlyDebitsExcludingOwnTransfersPaise&quot;: null,
+        &quot;averageMonthEndBalancePaise&quot;: null
+      },
+      &quot;salary&quot;: {
+        &quot;detected&quot;: null,
+        &quot;verifiedMonthlyPaise&quot;: null,
+        &quot;confidence&quot;: null,
+        &quot;method&quot;: null,
+        &quot;sources&quot;: null
+      },
+      &quot;income&quot;: {
+        &quot;verifiedMonthlyPaise&quot;: null,
+        &quot;byKindMonthlyPaise&quot;: null,
+        &quot;unverifiedCandidates&quot;: null,
+        &quot;possibleOwnTransfers&quot;: null
+      },
+      &quot;obligations&quot;: {
+        &quot;items&quot;: null,
+        &quot;totalMonthlyPaise&quot;: null,
+        &quot;byTypeMonthlyPaise&quot;: null,
+        &quot;notCounted&quot;: null
+      },
+      &quot;foir&quot;: {
+        &quot;value&quot;: null,
+        &quot;obligationsMonthlyPaise&quot;: null,
+        &quot;verifiedIncomeMonthlyPaise&quot;: null,
+        &quot;surplusMonthlyPaise&quot;: null,
+        &quot;reason&quot;: null
+      },
+      &quot;balance&quot;: {
+        &quot;available&quot;: null,
+        &quot;reason&quot;: null,
+        &quot;method&quot;: null,
+        &quot;lowBalanceThresholdPaise&quot;: null,
+        &quot;minimum&quot;: null,
+        &quot;daysAssessed&quot;: null,
+        &quot;daysBelowThreshold&quot;: null,
+        &quot;weekly&quot;: null,
+        &quot;monthEnd&quot;: null,
+        &quot;monthEndTrend&quot;: null
+      },
+      &quot;bounces&quot;: {
+        &quot;chequeBounces&quot;: null,
+        &quot;mandateBounces&quot;: null,
+        &quot;emiBounces&quot;: null,
+        &quot;returnCharges&quot;: null,
+        &quot;minimumBalanceCharges&quot;: null,
+        &quot;penaltyCharges&quot;: null,
+        &quot;interestCredits&quot;: null,
+        &quot;chequeEntries&quot;: null
+      },
+      &quot;cash&quot;: {
+        &quot;deposits&quot;: null,
+        &quot;withdrawals&quot;: null,
+        &quot;depositShareOfCredits&quot;: null,
+        &quot;withdrawalShareOfDebits&quot;: null
+      },
+      &quot;largeTransactions&quot;: {
+        &quot;thresholdPaise&quot;: null,
+        &quot;thresholdSource&quot;: null,
+        &quot;count&quot;: null,
+        &quot;items&quot;: null,
+        &quot;truncated&quot;: null
+      },
+      &quot;unusualTransactions&quot;: {
+        &quot;rule&quot;: null,
+        &quot;count&quot;: null,
+        &quot;items&quot;: null,
+        &quot;truncated&quot;: null
+      },
+      &quot;categories&quot;: [],
+      &quot;assumptions&quot;: []
+    },
+    &quot;integrity&quot;: {
+      &quot;status&quot;: &quot;completed&quot;,
+      &quot;overallLevel&quot;: &quot;clear&quot;,
+      &quot;rule&quot;: &quot;string&quot;,
+      &quot;countsBySeverity&quot;: {
+        &quot;low&quot;: 1,
+        &quot;medium&quot;: 1,
+        &quot;high&quot;: 1
+      },
+      &quot;signalCount&quot;: 1,
+      &quot;members&quot;: [],
+      &quot;topSignalCodes&quot;: [],
+      &quot;membersWithoutResult&quot;: 1,
+      &quot;note&quot;: &quot;string&quot;,
+      &quot;notice&quot;: &quot;string&quot;
+    },
+    &quot;disclaimer&quot;: &quot;string&quot;
+  }
+}</code></pre></details>
+<h5>Responses</h5><div class="table-wrap"><table><thead><tr><th>Status</th><th>Description</th><th>Content</th></tr></thead><tbody><tr><td><code>200</code></td><td>OK</td><td><code>application/json</code> <a href="#schema-StatementSet">StatementSet</a></td></tr><tr><td><code>400</code></td><td>Invalid request (VALIDATION_ERROR, INVALID_CURSOR, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>401</code></td><td>Missing or invalid credentials (MISSING_CREDENTIALS, INVALID_API_KEY, API_KEY_REVOKED, API_KEY_EXPIRED, SIGNATURE_*)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>402</code></td><td>Plan limit reached (PLAN_LIMIT_REACHED): the plan's monthly allowance is used up</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>403</code></td><td>Not allowed (INSUFFICIENT_SCOPE, IP_NOT_ALLOWED, ORG_SUSPENDED, CONSENT_REQUIRED, CONSENT_EXPIRED, ...)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>404</code></td><td>Not found (CUSTOMER_NOT_FOUND, CONSENT_NOT_FOUND)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>429</code></td><td>Rate limit or daily quota exceeded (Retry-After header)</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr><tr><td><code>500</code></td><td>Internal error</td><td><code>application/json</code> <a href="#schema-ErrorEnvelope">ErrorEnvelope</a></td></tr></tbody></table></div>
 </section>
 <h3 id="tag-lending">Lending</h3>
 <section class="op" id="op-listAssessments">
@@ -1766,11 +2568,11 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
 <h4><span class="m m-post">POST</span> <code>/v1/webhooks</code></h4>
 <p class="sum">Register a webhook endpoint</p>
 <p class="meta">operationId <code>createWebhook</code> · tag Webhooks · scopes <code>webhooks:manage</code></p>
-<p>HTTPS only, public addresses only, at most 10 per environment. Events: assessment.completed, estate_report.completed, consent.revoked, data.refreshed, key.expiring. The signing secret is returned once.</p>
+<p>HTTPS only, public addresses only, at most 10 per environment. Events: assessment.completed, estate_report.completed, consent.revoked, data.refreshed, key.expiring, statement.analysis_completed, statement_set.analysis_completed. The signing secret is returned once.</p>
 <h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>Idempotency-Key</code></td><td>header</td><td>no</td><td><code>string</code></td><td>Repeat the POST safely: the same key and body within 24 h replays the first response</td></tr></tbody></table></div>
 <h5>Request body</h5><pre><code>{
   url: string
-  eventTypes: Array&lt;&quot;assessment.completed&quot; | &quot;estate_report.completed&quot; | &quot;consent.revoked&quot; | &quot;data.refreshed&quot; | &quot;key.expiring&quot;&gt;
+  eventTypes: Array&lt;&quot;assessment.completed&quot; | &quot;estate_report.completed&quot; | &quot;consent.revoked&quot; | &quot;data.refreshed&quot; | &quot;key.expiring&quot; | &quot;statement.analysis_completed&quot; | &quot;statement_set.analysis_completed&quot;&gt;
   description?: string
 }</code></pre><h5>Success response (201)</h5><pre><code>{
   success: true
@@ -1842,7 +2644,7 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
 <h5>Parameters</h5><div class="table-wrap"><table><thead><tr><th>Name</th><th>In</th><th>Required</th><th>Type</th><th>Description</th></tr></thead><tbody><tr><td><code>webhookId</code></td><td>path</td><td>yes</td><td><code>string</code></td><td></td></tr></tbody></table></div>
 <h5>Request body</h5><pre><code>{
   url?: string
-  eventTypes?: Array&lt;&quot;assessment.completed&quot; | &quot;estate_report.completed&quot; | &quot;consent.revoked&quot; | &quot;data.refreshed&quot; | &quot;key.expiring&quot;&gt;
+  eventTypes?: Array&lt;&quot;assessment.completed&quot; | &quot;estate_report.completed&quot; | &quot;consent.revoked&quot; | &quot;data.refreshed&quot; | &quot;key.expiring&quot; | &quot;statement.analysis_completed&quot; | &quot;statement_set.analysis_completed&quot;&gt;
   description?: string | null
   status?: &quot;active&quot; | &quot;disabled&quot;
 }</code></pre><h5>Success response (200)</h5><pre><code>{
@@ -2251,6 +3053,9 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
       llmTokens: number
       vendorCalls: number
       vendorCostPaise: number
+      statements: number
+      statementPages: number
+      statementOcrPages: number
     }
     /** null = no allowance (unlimited) */
     remaining: {
@@ -2258,6 +3063,9 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
       assessments: null | number
       estateReports: null | number
       llmTokens: null | number
+      statements: null | number
+      statementPages: null | number
+      statementOcrPages: null | number
     }
   }
 }</code></pre><details><summary>Example</summary><pre><code>{
@@ -2274,12 +3082,18 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
       &quot;monthlyAssessments&quot;: 1,
       &quot;monthlyEstateReports&quot;: 1,
       &quot;monthlyLlmTokens&quot;: 1,
+      &quot;monthlyStatements&quot;: 1,
+      &quot;monthlyStatementPages&quot;: 1,
+      &quot;monthlyStatementOcrPages&quot;: 1,
       &quot;overageRule&quot;: &quot;hard_cap&quot;,
       &quot;overage&quot;: {
         &quot;per1000CallsPaise&quot;: 1,
         &quot;perAssessmentPaise&quot;: 1,
         &quot;perEstateReportPaise&quot;: 1,
-        &quot;per1000TokensPaise&quot;: 1
+        &quot;per1000TokensPaise&quot;: 1,
+        &quot;perStatementPaise&quot;: 1,
+        &quot;per100StatementPagesPaise&quot;: 1,
+        &quot;perStatementOcrPagePaise&quot;: 1
       }
     },
     &quot;month&quot;: &quot;string&quot;,
@@ -2290,13 +3104,19 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
       &quot;estateReports&quot;: 1,
       &quot;llmTokens&quot;: 1,
       &quot;vendorCalls&quot;: 1,
-      &quot;vendorCostPaise&quot;: 1
+      &quot;vendorCostPaise&quot;: 1,
+      &quot;statements&quot;: 1,
+      &quot;statementPages&quot;: 1,
+      &quot;statementOcrPages&quot;: 1
     },
     &quot;remaining&quot;: {
       &quot;apiCalls&quot;: 1,
       &quot;assessments&quot;: 1,
       &quot;estateReports&quot;: 1,
-      &quot;llmTokens&quot;: 1
+      &quot;llmTokens&quot;: 1,
+      &quot;statements&quot;: 1,
+      &quot;statementPages&quot;: 1,
+      &quot;statementOcrPages&quot;: 1
     }
   }
 }</code></pre></details>
@@ -2341,6 +3161,7 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
     &quot;usage&quot;: {
       &quot;apiCallsByOperation&quot;: [],
       &quot;llmTokensByModel&quot;: [],
+      &quot;statementsByInputKind&quot;: [],
       &quot;vendorCallsByVendor&quot;: [],
       &quot;daily&quot;: []
     },
@@ -2603,6 +3424,37 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
     keyPrefix: string
     expiresAt: string
     daysLeft: number
+  }
+}</code></pre></section>
+<section class="op" id="webhook-statement-analysis-completed"><h4><span class="m m-post">EVENT</span> <code>statement.analysis_completed</code></h4><p class="sum">A bank statement was analysed (status analysed or failed), integrity signals included. Fetch it with GET /v1/statements/{statementId}/analysis, /integrity or /report.</p><p class="meta">operationId <code>webhook_statement_analysis_completed</code></p><h5>Envelope</h5><pre><code>{
+  /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
+  id: string
+  type: &quot;statement.analysis_completed&quot;
+  apiVersion: string
+  environment: &quot;sandbox&quot; | &quot;production&quot;
+  createdAt: string
+  data: {
+    statementId: string
+    customerId: string
+    status: &quot;analysed&quot; | &quot;failed&quot;
+    /** Overall integrity level: risk signals for human review, never a decision */
+    integrityLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+    failureCode?: string
+  }
+}</code></pre></section>
+<section class="op" id="webhook-statement-set-analysis-completed"><h4><span class="m m-post">EVENT</span> <code>statement_set.analysis_completed</code></h4><p class="sum">A statement set was analysed (status completed or failed). Fetch it with GET /v1/statement-sets/{setId}.</p><p class="meta">operationId <code>webhook_statement_set_analysis_completed</code></p><h5>Envelope</h5><pre><code>{
+  /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
+  id: string
+  type: &quot;statement_set.analysis_completed&quot;
+  apiVersion: string
+  environment: &quot;sandbox&quot; | &quot;production&quot;
+  createdAt: string
+  data: {
+    statementSetId: string
+    customerId: string
+    status: &quot;completed&quot; | &quot;failed&quot;
+    integrityLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+    failureCode?: string
   }
 }</code></pre></section>
 <section class="op" id="webhook-webhook-test"><h4><span class="m m-post">EVENT</span> <code>webhook.test</code></h4><p class="sum">Test event (POST /v1/webhooks/{id}/test)</p><p class="meta">operationId <code>webhook_webhook_test</code></p><h5>Envelope</h5><pre><code>{
@@ -2972,13 +3824,795 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
   /** 0 to 1; see the confidence model in ADR 0014 */
   parseConfidence: null | number
   pageCount: null | number
-  /** Counts, reason codes and page / row positions: pages and rows parsed, rows rejected (code and position, never values), confidence components, warnings */
+  /** Counts, reason codes and page / row positions: pages and rows parsed, rows that could not be read (rowsUnreadable and unreadableRows: code and position, never values), confidence components, warnings */
   qualityReport: Record&lt;string, unknown&gt;
   failureCode: null | string
   receivedAt: string
   parsedAt: null | string
   /** The file, its extract and the rows are deleted at the latest then (the organisation's statement retention, default 30 days), or earlier if consent ends */
   retentionUntil: string
+  /** The application date sent with the upload (the reference of the future-date and cash-surge integrity signals); null when none was sent */
+  applicationDate: null | string
+  /** Whether the analysis exists: read it with GET /v1/statements/{statementId}/analysis */
+  analysis: {
+    status: &quot;pending&quot; | &quot;completed&quot; | &quot;failed&quot; | &quot;not_available&quot;
+    analysedAt: null | string
+    methodology: null | {
+      id: string
+      version: string
+    }
+  }
+  /** Whether the integrity signals exist: read them with GET /v1/statements/{statementId}/integrity. Risk signals for human review, not conclusions */
+  integrity: {
+    status: &quot;pending&quot; | &quot;completed&quot; | &quot;not_computed&quot; | &quot;not_available&quot;
+    overallLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | null
+    signalCounts: null | {
+      low: number
+      medium: number
+      high: number
+    }
+    methodologyVersion: null | string
+  }
+  links: {
+    analysis: string
+    integrity: string
+    report: string
+    transactions: string
+  }
+}</code></pre></section>
+<section class="op" id="schema-StatementAnalysis"><h4><code>StatementAnalysis</code></h4><pre><code>{
+  statementId: string
+  customerId: string
+  consent: ConsentUsed
+  freshness: StatementFreshness
+  dataCompleteness: StatementDataCompleteness
+  analysis: StatementAnalysisSections
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
+}</code></pre></section>
+<section class="op" id="schema-StatementFreshness"><h4><code>StatementFreshness</code></h4><p>When the figures were computed, the period they cover and the methodology version that produced them</p><pre><code>{
+  analysedAt: string
+  statementPeriod: {
+    start: null | string
+    end: null | string
+  }
+  methodology: {
+    id: string
+    version: string
+  }
+  applicationDate?: null | string
+  setMethodology?: {
+    id: string
+    version: string
+  }
+}</code></pre></section>
+<section class="op" id="schema-StatementDataCompleteness"><h4><code>StatementDataCompleteness</code></h4><p>What the figures rest on: months, rows, pages, classification coverage and the items that could not be evaluated</p><pre><code>{
+  monthsCovered: number
+  fullMonths: number
+  partialMonths: string[]
+  rowsParsed: number
+  /** Rows the parser could not read (codes and positions are in the statement quality report) */
+  rowsUnreadable: number
+  pagesParsed: null | number
+  pagesTotal: null | number
+  /** Pages read with OCR (lower accuracy) */
+  ocrPages: number
+  unclassifiedShare: number
+  needsReviewShare: number
+  aiLabelledShare: number
+  balanceRowsShare: number
+  parseConfidence: null | number
+  notEvaluated: StatementNotEvaluatedItem[]
+}</code></pre></section>
+<section class="op" id="schema-StatementNotEvaluatedItem"><h4><code>StatementNotEvaluatedItem</code></h4><pre><code>{
+  /** What could not be measured or checked, e.g. foir, balance_behaviour, integrity.&lt;check&gt; */
+  item: string
+  /** A reason code */
+  reason: string
+}</code></pre></section>
+<section class="op" id="schema-StatementAnalysisSections"><h4><code>StatementAnalysisSections</code></h4><pre><code>{
+  period: {
+    start: null | string
+    end: null | string
+  }
+  months: Array&lt;{
+    month: string
+    partial: boolean
+    coveredDays: number
+    daysInMonth: number
+    transactions: number
+    creditsPaise: number
+    debitsPaise: number
+    ownTransferCreditsPaise: number
+    ownTransferDebitsPaise: number
+    verifiedIncomePaise: number
+    closingBalancePaise: null | number
+  }&gt;
+  monthsUsed: {
+    included: string[]
+    partial: string[]
+    includedAreFullMonths: boolean
+  }
+  averages: {
+    monthlyCreditsPaise: null | number
+    monthlyDebitsPaise: null | number
+    monthlyCreditsExcludingOwnTransfersPaise: null | number
+    monthlyDebitsExcludingOwnTransfersPaise: null | number
+    averageMonthEndBalancePaise: null | number
+  }
+  salary: {
+    detected: boolean
+    verifiedMonthlyPaise: null | number
+    confidence: null | number
+    method: string
+    sources: Array&lt;{
+      payerRef: string
+      monthsWithCredit: number
+      medianMonthlyPaise: number
+      amountCv: null | number
+      dayOfMonthSd: null | number
+      longestConsecutiveMonths: number
+      confidence: number
+      confidenceBand: &quot;high&quot; | &quot;medium&quot; | &quot;low&quot;
+      components: {
+        amountRegularity: number
+        dayRegularity: number
+        consecutiveShare: number
+        coverageShare: number
+      }
+      countedAsVerified: boolean
+      notCountedReason: null | string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }&gt;
+  }
+  income: {
+    verifiedMonthlyPaise: null | number
+    byKindMonthlyPaise: {
+      salary: number
+      business: number
+      rent_received: number
+      interest: number
+      dividend: number
+      refund: number
+      other_income: number
+      possible_own_transfer: number
+    }
+    unverifiedCandidates: {
+      count: number
+      totalPaise: number
+      monthlyAveragePaise: number
+      reason: string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    possibleOwnTransfers: {
+      count: number
+      totalPaise: number
+      countedAsIncome: boolean
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+  }
+  obligations: {
+    items: Array&lt;{
+      type: &quot;emi&quot; | &quot;credit_card&quot; | &quot;rent&quot; | &quot;insurance&quot; | &quot;sip&quot;
+      counterpartyRef: null | string
+      frequency: &quot;monthly&quot; | &quot;quarterly&quot;
+      estimatedMonthlyPaise: number
+      typicalAmountPaise: number
+      monthsPresent: number
+      occurrences: number
+      lastSeen: string
+      active: boolean
+      confidence: number
+      components: {
+        categoryConfidence: number
+        recurrenceShare: number
+        amountStability: number
+      }
+      aiLabelled: boolean
+      countedInFoir: boolean
+      notCountedReason: null | string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }&gt;
+    totalMonthlyPaise: number
+    byTypeMonthlyPaise: {
+      emi: number
+      credit_card: number
+      rent: number
+      insurance: number
+      sip: number
+    }
+    notCounted: number
+  }
+  foir: {
+    value: null | number
+    obligationsMonthlyPaise: number
+    verifiedIncomeMonthlyPaise: null | number
+    surplusMonthlyPaise: null | number
+    reason: null | string
+  }
+  balance: {
+    available: boolean
+    reason: null | string
+    method: string
+    lowBalanceThresholdPaise: number
+    minimum: {
+      balancePaise: number
+      date: string
+      transactionId: null | string
+    } | null
+    daysAssessed: number
+    daysBelowThreshold: number
+    weekly: {
+      week: string
+      days: number
+      averageBalancePaise: number
+    }[]
+    monthEnd: {
+      month: string
+      balancePaise: number
+    }[]
+    monthEndTrend: {
+      label: &quot;rising&quot; | &quot;falling&quot; | &quot;stable&quot; | &quot;insufficient_data&quot;
+      changePerMonthPaise: null | number
+      points: number
+    }
+  }
+  bounces: {
+    chequeBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    mandateBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    emiBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    returnCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    minimumBalanceCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    penaltyCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    interestCredits: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    chequeEntries: {
+      count: number
+    }
+  }
+  cash: {
+    deposits: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    withdrawals: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    depositShareOfCredits: null | number
+    withdrawalShareOfDebits: null | number
+  }
+  largeTransactions: {
+    thresholdPaise: number
+    thresholdSource: &quot;organisation_setting&quot; | &quot;methodology_default&quot;
+    count: number
+    items: Array&lt;{
+      transactionId: string
+      date: string
+      amountPaise: number
+      direction: &quot;credit&quot; | &quot;debit&quot;
+      category: null | string
+    }&gt;
+    truncated: boolean
+  }
+  unusualTransactions: {
+    rule: string
+    count: number
+    items: Array&lt;{
+      transactionId: string
+      date: string
+      amountPaise: number
+      direction: &quot;credit&quot; | &quot;debit&quot;
+      category: null | string
+      robustZ: null | number
+      multipleOfMedian: number
+    }&gt;
+    truncated: boolean
+  }
+  categories: Array&lt;{
+    category: string
+    direction: &quot;credit&quot; | &quot;debit&quot;
+    count: number
+    totalPaise: number
+  }&gt;
+  assumptions: {
+    code: string
+    text: string
+  }[]
+}</code></pre></section>
+<section class="op" id="schema-StatementIntegrity"><h4><code>StatementIntegrity</code></h4><pre><code>{
+  statementId: string
+  customerId: string
+  consent: ConsentUsed
+  computedAt: string
+  methodology: {
+    id: string
+    version: string
+  }
+  reference: {
+    kind: &quot;upload_time&quot; | &quot;application_date&quot;
+    time: string
+    note: string
+  }
+  integrity_summary: {
+    overall_level: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot;
+    rule: string
+    counts_by_severity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signal_count: number
+    top_signals: Array&lt;{
+      signal_code: string
+      severity: &quot;low&quot; | &quot;medium&quot; | &quot;high&quot;
+      detector: string
+      explanation: string
+    }&gt;
+    what_to_check_manually: {
+      signal_code: string
+      check: string
+    }[]
+    detectors_evaluated: number
+    detectors_not_evaluated: number
+    limited_coverage: boolean
+    notice: string
+  }
+  signals: Array&lt;{
+    signal_code: string
+    severity: &quot;low&quot; | &quot;medium&quot; | &quot;high&quot;
+    /** Ids, dates, amounts, positions, counts and hashes: never text from the document */
+    evidence: Record&lt;string, unknown&gt;
+    explanation: string
+    possible_benign_causes: string[]
+    detector: string
+    detector_version: string
+  }&gt;
+  detector_runs: Array&lt;{
+    detector: string
+    version: string
+    group: &quot;pdf&quot; | &quot;data&quot;
+    status: &quot;evaluated&quot; | &quot;not_evaluated&quot;
+    reason?: string
+    signal_count?: number
+  }&gt;
+  notEvaluated: StatementNotEvaluatedItem[]
+  /** Fixed short notice: risk signals for human review, not conclusions */
+  disclaimer: string
+}</code></pre></section>
+<section class="op" id="schema-StatementReport"><h4><code>StatementReport</code></h4><p>The standardised statement report: summary, income, obligations, cash flow, integrity signals, parsing quality and assumptions, with the decision-support disclaimer</p><pre><code>{
+  reportVersion: string
+  generatedAt: string
+  consent: ConsentUsed
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
+  statement: {
+    statementId: string
+    bankDetected: null | string
+    accountMasked: null | string
+    inputKind: string
+    period: {
+      start: null | string
+      end: null | string
+    }
+    applicationDate: null | string
+  }
+  methodology: {
+    analysis: {
+      id: string
+      version: string
+    }
+    integrity: {
+      id: string
+      version: string
+    } | null
+  }
+  freshness: {
+    analysedAt: string
+    statementPeriod: {
+      start: null | string
+      end: null | string
+    }
+    analysisMethodology: {
+      id: string
+      version: string
+    }
+  }
+  summary: {
+    period: {
+      start: null | string
+      end: null | string
+    }
+    monthsCovered: number
+    fullMonths: number
+    partialMonths: string[]
+    verifiedMonthlyIncomePaise: null | number
+    salaryDetected: boolean
+    obligationsMonthlyPaise: number
+    foir: null | number
+    foirNotComputedReason: null | string
+    surplusMonthlyPaise: null | number
+    averageMonthEndBalancePaise: null | number
+    minimumBalancePaise: null | number
+    daysBelowLowBalanceThreshold: number
+    bounceAndReturnEvents: number
+    integrityLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+    notEvaluatedCount: number
+  }
+  income: {
+    verifiedMonthlyPaise: null | number
+    byKindMonthlyPaise: {
+      salary: number
+      business: number
+      rent_received: number
+      interest: number
+      dividend: number
+      refund: number
+      other_income: number
+      possible_own_transfer: number
+    }
+    salary: {
+      detected: boolean
+      verifiedMonthlyPaise: null | number
+      confidence: null | number
+      method: string
+      sources: Array&lt;{
+        payerRef: string
+        monthsWithCredit: number
+        medianMonthlyPaise: number
+        confidence: number
+        confidenceBand: string
+        countedAsVerified: boolean
+        notCountedReason: null | string
+      }&gt;
+    }
+    unverifiedCandidates: {
+      count: number
+      totalPaise: number
+      monthlyAveragePaise: number
+      reason: string
+    }
+    possibleOwnTransfers: {
+      count: number
+      totalPaise: number
+      countedAsIncome: boolean
+    }
+  }
+  obligations: {
+    totalMonthlyPaise: number
+    byTypeMonthlyPaise: {
+      emi: number
+      credit_card: number
+      rent: number
+      insurance: number
+      sip: number
+    }
+    notCounted: number
+    foir: {
+      value: null | number
+      obligationsMonthlyPaise: number
+      verifiedIncomeMonthlyPaise: null | number
+      surplusMonthlyPaise: null | number
+      reason: null | string
+    }
+    items: Array&lt;{
+      type: string
+      counterpartyRef: null | string
+      frequency: string
+      estimatedMonthlyPaise: number
+      monthsPresent: number
+      lastSeen: string
+      active: boolean
+      confidence: number
+      countedInFoir: boolean
+      notCountedReason: null | string
+    }&gt;
+  }
+  cashFlow: {
+    monthly: Array&lt;{
+      month: string
+      partial: boolean
+      creditsPaise: number
+      debitsPaise: number
+      ownTransferCreditsPaise: number
+      ownTransferDebitsPaise: number
+      verifiedIncomePaise: number
+      closingBalancePaise: null | number
+      transactions: number
+    }&gt;
+    averages: {
+      monthlyCreditsPaise: null | number
+      monthlyDebitsPaise: null | number
+      monthlyCreditsExcludingOwnTransfersPaise: null | number
+      monthlyDebitsExcludingOwnTransfersPaise: null | number
+      averageMonthEndBalancePaise: null | number
+    }
+    balance: {
+      available: boolean
+      reason: null | string
+      lowBalanceThresholdPaise: number
+      minimum: {
+        balancePaise: number
+        date: string
+      } | null
+      daysAssessed: number
+      daysBelowThreshold: number
+      monthEnd: {
+        month: string
+        balancePaise: number
+      }[]
+      monthEndTrend: {
+        label: string
+        changePerMonthPaise: null | number
+        points: number
+      }
+    }
+    bounces: {
+      chequeBounces: number
+      mandateBounces: number
+      emiBounces: number
+      returnCharges: number
+      minimumBalanceCharges: number
+      penaltyCharges: number
+      interestCredits: number
+    }
+    cash: {
+      depositsCount: number
+      depositsPaise: number
+      withdrawalsCount: number
+      withdrawalsPaise: number
+      depositShareOfCredits: null | number
+      withdrawalShareOfDebits: null | number
+    }
+    largeTransactions: {
+      thresholdPaise: number
+      count: number
+    }
+    unusualTransactions: {
+      count: number
+      rule: string
+    }
+    topCategories: Array&lt;{
+      category: string
+      direction: &quot;credit&quot; | &quot;debit&quot;
+      count: number
+      totalPaise: number
+    }&gt;
+  }
+  integrity: {
+    status: &quot;completed&quot; | &quot;not_computed&quot;
+    overallLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+    rule: null | string
+    countsBySeverity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signalCount: number
+    signals: Array&lt;{
+      signalCode: string
+      severity: &quot;low&quot; | &quot;medium&quot; | &quot;high&quot;
+      explanation: string
+      possibleBenignCauses: string[]
+      detector: string
+    }&gt;
+    whatToCheckManually: {
+      signalCode: string
+      check: string
+    }[]
+    detectorsEvaluated: number
+    detectorsNotEvaluated: number
+    limitedCoverage: boolean
+    reference: {
+      kind: &quot;upload_time&quot; | &quot;application_date&quot;
+      time: string
+    } | null
+    methodology: {
+      id: string
+      version: string
+    } | null
+    notice: string
+  }
+  parsingQuality: {
+    parseConfidence: null | number
+    bankDetected: null | string
+    templateVersion: null | string
+    inputKind: string
+    pagesParsed: null | number
+    pagesTotal: null | number
+    ocrPages: number
+    rowsParsed: number
+    rowsUnreadable: number
+    unclassifiedShare: number
+    needsReviewShare: number
+    aiLabelledShare: number
+    balanceRowsShare: number
+    warnings: string[]
+    notEvaluated: StatementNotEvaluatedItem[]
+    ocrNotice: null | string
+  }
+  assumptions: {
+    code: string
+    text: string
+  }[]
+}</code></pre></section>
+<section class="op" id="schema-StatementTransaction"><h4><code>StatementTransaction</code></h4><pre><code>{
+  id: string
+  date: string
+  valueDate: null | string
+  debitPaise: null | number
+  creditPaise: null | number
+  balancePaise: null | number
+  mode: &quot;UPI&quot; | &quot;NEFT&quot; | &quot;RTGS&quot; | &quot;IMPS&quot; | &quot;ATM&quot; | &quot;POS&quot; | &quot;NACH&quot; | &quot;CHEQUE&quot; | &quot;BBPS&quot; | &quot;OTHER&quot;
+  category: null | string
+  subcategory: null | string
+  categoryGroup: &quot;expense&quot; | &quot;revenue&quot; | &quot;transfer&quot; | &quot;ignore&quot; | null
+  /** 0 to 100 */
+  confidence: null | number
+  classifiedBy: &quot;rules&quot; | &quot;global_map&quot; | &quot;ai&quot; | &quot;fallback&quot; | null
+  needsReview: boolean
+  flags: string[]
+  /** The merchant or counterparty the classifier recognised; null when none */
+  merchant: null | string
+  /** The raw narration. Present ONLY when the organisation's allow_raw_narration setting is on (default off); otherwise merchant and category are the description */
+  narration?: string
+}</code></pre></section>
+<section class="op" id="schema-StatementSetCreated"><h4><code>StatementSetCreated</code></h4><pre><code>{
+  statementSetId: string
+  /** Processing is asynchronous: poll GET /v1/statement-sets/{statementSetId} or wait for statement_set.analysis_completed */
+  status: &quot;queued&quot;
+}</code></pre></section>
+<section class="op" id="schema-StatementSet"><h4><code>StatementSet</code></h4><p>A customer's statements analysed together: duplicates of overlapping periods removed, own-account transfers paired, the combined analysis and the members' integrity summaries aggregated</p><pre><code>{
+  statementSetId: string
+  customerId: string
+  consent: ConsentUsed
+  status: &quot;queued&quot; | &quot;processing&quot; | &quot;completed&quot; | &quot;failed&quot;
+  failureCode: null | string
+  createdAt: string
+  completedAt: null | string
+  members: Array&lt;{
+    statementId: string
+    position: number
+    bankDetected: null | string
+    accountMasked: null | string
+    inputKind: string
+    period: {
+      start: null | string
+      end: null | string
+    }
+    rowsRead: null | number
+    duplicatesRemoved: null | number
+    rowsKept: null | number
+  }&gt;
+  methodology: {
+    id: string
+    version: string
+  } | null
+  dedupe: {
+    rowsBefore: number
+    rowsAfter: number
+    duplicatesRemoved: number
+    overlaps: {
+      earlierStatementId: string
+      laterStatementId: string
+      periodOverlap: {
+        start: string
+        end: string
+      }
+      duplicatesRemoved: number
+    }[]
+  } | null
+  ownTransfers: {
+    pairs: number
+    windowDays: number
+  } | null
+  accounts: {
+    distinct: number
+    unknown: number
+    allSameAccount: boolean
+  } | null
+  freshness: StatementFreshness | null
+  dataCompleteness: StatementDataCompleteness | null
+  analysis: StatementAnalysisSections | null
+  integrity: {
+    status: &quot;completed&quot; | &quot;not_computed&quot;
+    overallLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+    rule: string
+    countsBySeverity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signalCount: number
+    members: Array&lt;{
+      statementId: string
+      overallLevel: &quot;clear&quot; | &quot;review_suggested&quot; | &quot;review_strongly_suggested&quot; | &quot;not_computed&quot;
+      countsBySeverity: {
+        low: number
+        medium: number
+        high: number
+      }
+    }&gt;
+    topSignalCodes: Array&lt;{
+      signalCode: string
+      highestSeverity: &quot;low&quot; | &quot;medium&quot; | &quot;high&quot;
+      memberCount: number
+      occurrences: number
+    }&gt;
+    membersWithoutResult: number
+    note: string
+    notice: string
+  } | null
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
 }</code></pre></section>
 <section class="op" id="schema-PackRequested"><h4><code>PackRequested</code></h4><pre><code>{
   id: string
@@ -3343,6 +4977,12 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
   monthlyAssessments: null | number
   monthlyEstateReports: null | number
   monthlyLlmTokens: null | number
+  /** Bank statements accepted per month (null = unlimited) */
+  monthlyStatements: null | number
+  /** PDF pages parsed per month */
+  monthlyStatementPages: null | number
+  /** Scanned pages read with OCR per month */
+  monthlyStatementOcrPages: null | number
   /** hard_cap: 402 PLAN_LIMIT_REACHED at the allowance; bill: excess billed at the overage prices */
   overageRule: &quot;hard_cap&quot; | &quot;bill&quot;
   overage: {
@@ -3350,6 +4990,9 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
     perAssessmentPaise: number
     perEstateReportPaise: number
     per1000TokensPaise: number
+    perStatementPaise: number
+    per100StatementPagesPaise: number
+    perStatementOcrPagePaise: number
   }
 }</code></pre></section>
 <section class="op" id="schema-UsageStatement"><h4><code>UsageStatement</code></h4><pre><code>{
@@ -3384,6 +5027,12 @@ def verify(secret: str, raw_body: bytes, timestamp: str, signature: str) -&gt; b
     llmTokensByModel: {
       model: string
       tokens: number
+    }[]
+    statementsByInputKind: {
+      inputKind: string
+      statements: number
+      pages: number
+      ocrPages: number
     }[]
     vendorCallsByVendor: {
       vendor: string

@@ -166,8 +166,8 @@ test('a statement whose parse confidence is below the threshold goes to needs_ma
   assert.equal(s.status, 'needs_manual_review')
   assert.ok(s.parseConfidence < 0.8)
   assert.equal(s.qualityReport.rowsParsed, 11)
-  assert.equal(s.qualityReport.rowsRejected, 9)
-  assert.equal(s.qualityReport.rejections.length, 9)
+  assert.equal(s.qualityReport.rowsUnreadable, 9)
+  assert.equal(s.qualityReport.unreadableRows.length, 9)
 })
 
 test('an unreadable table (no header found) is manual review with confidence 0', async () => {

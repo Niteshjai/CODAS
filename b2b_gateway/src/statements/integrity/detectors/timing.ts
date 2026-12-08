@@ -44,14 +44,14 @@ export const windowDressing = defineDetector({
 })
 
 export const cashSurge = defineDetector({
-  id: 'cash_surge', version: '1.0.0', group: 'data',
-  summary: 'Cash deposits in the 30 days before the upload far above the earlier months. The reference is the UPLOAD TIME: no application date exists yet.',
-  requires: 'The statement reaches into the 30 days before the upload time.',
+  id: 'cash_surge', version: '1.1.0', group: 'data',
+  summary: 'Cash deposits in the 30 days before the reference date far above the earlier months. The reference is the application date when the upload carried one, otherwise the UPLOAD TIME.',
+  requires: 'The statement reaches into the 30 days before the reference date (application date, or upload time).',
   signals: {
     CASH_DEPOSIT_SURGE: {
-      title: 'Cash deposits surged shortly before the statement was uploaded',
-      check: 'Check the source of the cash deposits named in the evidence; the reference date is the upload time, not an application date.',
-      benign: ['Cash from the sale of an asset or a business\'s cash sales.', 'A gift or a family contribution.', 'The statement was uploaded long after it was generated, so the window is not the time of any application.'],
+      title: 'Cash deposits surged shortly before the reference date (application date, or upload time)',
+      check: 'Check the source of the cash deposits named in the evidence; evidence.reference_kind says whether the reference date is the application date or the upload time.',
+      benign: ['Cash from the sale of an asset or a business\'s cash sales.', 'A gift or a family contribution.', 'The statement was uploaded long after it was generated and no application date was sent, so the window is not the time of any application.'],
       severity_rule: 'medium; high when the window holds at least 4 deposits and at least 5 times the earlier monthly average (which is above zero).',
     },
   },
@@ -69,8 +69,8 @@ export const cashSurge = defineDetector({
     const total = sum(inWin.map(r => r.creditPaise!))
     if (inWin.length < M.cashSurge.minDeposits || total < M.cashSurge.minTotalPaise || total < M.cashSurge.multiple * monthlyBase) return
     emit('CASH_DEPOSIT_SURGE', inWin.length >= 4 && monthlyBase > 0 && total >= 5 * monthlyBase ? 'high' : 'medium', {
-      reference_kind: 'upload_time', reference_date: input.referenceTime.slice(0, 10), window_start: new Date(from * 86_400_000).toISOString().slice(0, 10),
+      reference_kind: input.referenceKind ?? 'upload_time', reference_date: input.referenceTime.slice(0, 10), window_start: new Date(from * 86_400_000).toISOString().slice(0, 10),
       deposits: inWin.length, deposits_paise: total, earlier_monthly_average_paise: Math.round(monthlyBase), row_ids: cap(inWin.map(r => r.id)),
-    }, `${inWin.length} cash deposits in the 30 days before the upload time total much more than the earlier monthly average (the reference is the upload time: no application date exists yet).`)
+    }, `${inWin.length} cash deposits in the 30 days before the reference date (${input.referenceKind === 'application_date' ? 'the application date' : 'the upload time'}) total much more than the earlier monthly average.`)
   },
 })

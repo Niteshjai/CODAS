@@ -93,13 +93,13 @@ test('a CSV with an edited amount: the job stores an encrypted integrity result,
   assert.equal((await statusOf(id))!.status, 'analysed')
   assert.ok(codesOf(result).includes('BALANCE_CONTINUITY_BREAK') && codesOf(result).includes('TOTALS_MISMATCH'))
   assert.equal(result.integrity_summary.overall_level, 'review_strongly_suggested')
-  assert.deepEqual(result.methodology, { id: 'statement-integrity', version: '1.0.0' })
+  assert.deepEqual(result.methodology, { id: 'statement-integrity', version: '1.1.0' })
   const raw = (await platformPool().query(`SELECT * FROM b2b.statement_integrity WHERE statement_id = $1`, [id])).rows[0]
   assert.match(raw.result_enc, /^v1\./, 'field-encrypted')
   assert.ok(!raw.result_enc.includes('BALANCE') && !raw.result_enc.includes('overall_level'), 'no plaintext in the column')
   assert.equal(raw.overall_level, result.integrity_summary.overall_level)
   assert.deepEqual(raw.signal_counts, result.integrity_summary.counts_by_severity)
-  assert.equal(raw.methodology_version, '1.0.0')
+  assert.equal(raw.methodology_version, '1.1.0')
   assert.equal(raw.detectors_evaluated, result.integrity_summary.detectors_evaluated)
   assert.equal(stored.overallLevel, raw.overall_level)
   assert.equal(decryptField(raw.result_enc, integrityAad(A.ctx(), raw.id)).length > 100, true)
@@ -111,7 +111,7 @@ test('a CSV with an edited amount: the job stores an encrypted integrity result,
   // the audit event carries the level and counters, no value
   const audit = (await platformPool().query(`SELECT metadata FROM b2b.audit_events WHERE org_id = $1 AND action = 'statement.analysed' AND resource_id = $2`, [A.orgId, id])).rows
   assert.equal(audit[0].metadata.integrityLevel, 'review_strongly_suggested')
-  assert.equal(audit[0].metadata.integrityMethodology, 'statement-integrity@1.0.0')
+  assert.equal(audit[0].metadata.integrityMethodology, 'statement-integrity@1.1.0')
   assert.ok(!JSON.stringify(audit[0].metadata).match(/BLUEHILL|RAVI|UPI-/))
 })
 
@@ -185,7 +185,12 @@ test('what is stored holds no narration, name or account number anywhere in the 
   for (const needle of ['KIRAN TRADERS', 'BLUEHILL SYSTEMS', 'RAVI KUMAR', 'ANITA SHARMA', '99900045672381']) assert.ok(!text.includes(needle), needle)
   const r = (await integrityOf(id))!.result
   const j = JSON.stringify(r)
-  assert.ok(!/KIRAN|BLUEHILL|RAVI|ANITA|\d{10,}/.test(j))
+  assert.ok(!/KIRAN|BLUEHILL|RAVI|ANITA|99900045672381|45672381/.test(j))
+  // No string holds an account-number-like digit run. Digits inside a hex hash or id (bounded by
+  // hex letters) are random and do not count; numeric amounts are numbers, not strings.
+  const strings: string[] = []
+  JSON.parse(j, (_k, v) => { if (typeof v === 'string') strings.push(v); return v })
+  for (const s of strings) assert.ok(!/(^|[^0-9a-f-])\d{9,18}([^0-9a-f-]|$)/i.test(s), 'digit run in a string value')
   assert.ok(!/fraud|fake|forg(e|ed|ery)|verdict|approv|reject/i.test(j))
 })
 

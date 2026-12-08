@@ -372,13 +372,809 @@ export type Statement = {
   /** 0 to 1; see the confidence model in ADR 0014 */
   parseConfidence: null | number
   pageCount: null | number
-  /** Counts, reason codes and page / row positions: pages and rows parsed, rows rejected (code and position, never values), confidence components, warnings */
+  /** Counts, reason codes and page / row positions: pages and rows parsed, rows that could not be read (rowsUnreadable and unreadableRows: code and position, never values), confidence components, warnings */
   qualityReport: Record<string, unknown>
   failureCode: null | string
   receivedAt: string
   parsedAt: null | string
   /** The file, its extract and the rows are deleted at the latest then (the organisation's statement retention, default 30 days), or earlier if consent ends */
   retentionUntil: string
+  /** The application date sent with the upload (the reference of the future-date and cash-surge integrity signals); null when none was sent */
+  applicationDate: null | string
+  /** Whether the analysis exists: read it with GET /v1/statements/{statementId}/analysis */
+  analysis: {
+    status: "pending" | "completed" | "failed" | "not_available"
+    analysedAt: null | string
+    methodology: null | {
+      id: string
+      version: string
+    }
+  }
+  /** Whether the integrity signals exist: read them with GET /v1/statements/{statementId}/integrity. Risk signals for human review, not conclusions */
+  integrity: {
+    status: "pending" | "completed" | "not_computed" | "not_available"
+    overallLevel: "clear" | "review_suggested" | "review_strongly_suggested" | null
+    signalCounts: null | {
+      low: number
+      medium: number
+      high: number
+    }
+    methodologyVersion: null | string
+  }
+  links: {
+    analysis: string
+    integrity: string
+    report: string
+    transactions: string
+  }
+}
+
+export type StatementAnalysis = {
+  statementId: string
+  customerId: string
+  consent: ConsentUsed
+  freshness: StatementFreshness
+  dataCompleteness: StatementDataCompleteness
+  analysis: StatementAnalysisSections
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
+}
+
+/** When the figures were computed, the period they cover and the methodology version that produced them */
+export type StatementFreshness = {
+  analysedAt: string
+  statementPeriod: {
+    start: null | string
+    end: null | string
+  }
+  methodology: {
+    id: string
+    version: string
+  }
+  applicationDate?: null | string
+  setMethodology?: {
+    id: string
+    version: string
+  }
+}
+
+/** What the figures rest on: months, rows, pages, classification coverage and the items that could not be evaluated */
+export type StatementDataCompleteness = {
+  monthsCovered: number
+  fullMonths: number
+  partialMonths: string[]
+  rowsParsed: number
+  /** Rows the parser could not read (codes and positions are in the statement quality report) */
+  rowsUnreadable: number
+  pagesParsed: null | number
+  pagesTotal: null | number
+  /** Pages read with OCR (lower accuracy) */
+  ocrPages: number
+  unclassifiedShare: number
+  needsReviewShare: number
+  aiLabelledShare: number
+  balanceRowsShare: number
+  parseConfidence: null | number
+  notEvaluated: StatementNotEvaluatedItem[]
+}
+
+export type StatementNotEvaluatedItem = {
+  /** What could not be measured or checked, e.g. foir, balance_behaviour, integrity.<check> */
+  item: string
+  /** A reason code */
+  reason: string
+}
+
+export type StatementAnalysisSections = {
+  period: {
+    start: null | string
+    end: null | string
+  }
+  months: Array<{
+    month: string
+    partial: boolean
+    coveredDays: number
+    daysInMonth: number
+    transactions: number
+    creditsPaise: number
+    debitsPaise: number
+    ownTransferCreditsPaise: number
+    ownTransferDebitsPaise: number
+    verifiedIncomePaise: number
+    closingBalancePaise: null | number
+  }>
+  monthsUsed: {
+    included: string[]
+    partial: string[]
+    includedAreFullMonths: boolean
+  }
+  averages: {
+    monthlyCreditsPaise: null | number
+    monthlyDebitsPaise: null | number
+    monthlyCreditsExcludingOwnTransfersPaise: null | number
+    monthlyDebitsExcludingOwnTransfersPaise: null | number
+    averageMonthEndBalancePaise: null | number
+  }
+  salary: {
+    detected: boolean
+    verifiedMonthlyPaise: null | number
+    confidence: null | number
+    method: string
+    sources: Array<{
+      payerRef: string
+      monthsWithCredit: number
+      medianMonthlyPaise: number
+      amountCv: null | number
+      dayOfMonthSd: null | number
+      longestConsecutiveMonths: number
+      confidence: number
+      confidenceBand: "high" | "medium" | "low"
+      components: {
+        amountRegularity: number
+        dayRegularity: number
+        consecutiveShare: number
+        coverageShare: number
+      }
+      countedAsVerified: boolean
+      notCountedReason: null | string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }>
+  }
+  income: {
+    verifiedMonthlyPaise: null | number
+    byKindMonthlyPaise: {
+      salary: number
+      business: number
+      rent_received: number
+      interest: number
+      dividend: number
+      refund: number
+      other_income: number
+      possible_own_transfer: number
+    }
+    unverifiedCandidates: {
+      count: number
+      totalPaise: number
+      monthlyAveragePaise: number
+      reason: string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    possibleOwnTransfers: {
+      count: number
+      totalPaise: number
+      countedAsIncome: boolean
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+  }
+  obligations: {
+    items: Array<{
+      type: "emi" | "credit_card" | "rent" | "insurance" | "sip"
+      counterpartyRef: null | string
+      frequency: "monthly" | "quarterly"
+      estimatedMonthlyPaise: number
+      typicalAmountPaise: number
+      monthsPresent: number
+      occurrences: number
+      lastSeen: string
+      active: boolean
+      confidence: number
+      components: {
+        categoryConfidence: number
+        recurrenceShare: number
+        amountStability: number
+      }
+      aiLabelled: boolean
+      countedInFoir: boolean
+      notCountedReason: null | string
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }>
+    totalMonthlyPaise: number
+    byTypeMonthlyPaise: {
+      emi: number
+      credit_card: number
+      rent: number
+      insurance: number
+      sip: number
+    }
+    notCounted: number
+  }
+  foir: {
+    value: null | number
+    obligationsMonthlyPaise: number
+    verifiedIncomeMonthlyPaise: null | number
+    surplusMonthlyPaise: null | number
+    reason: null | string
+  }
+  balance: {
+    available: boolean
+    reason: null | string
+    method: string
+    lowBalanceThresholdPaise: number
+    minimum: {
+      balancePaise: number
+      date: string
+      transactionId: null | string
+    } | null
+    daysAssessed: number
+    daysBelowThreshold: number
+    weekly: {
+      week: string
+      days: number
+      averageBalancePaise: number
+    }[]
+    monthEnd: {
+      month: string
+      balancePaise: number
+    }[]
+    monthEndTrend: {
+      label: "rising" | "falling" | "stable" | "insufficient_data"
+      changePerMonthPaise: null | number
+      points: number
+    }
+  }
+  bounces: {
+    chequeBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    mandateBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    emiBounces: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    returnCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    minimumBalanceCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    penaltyCharges: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    interestCredits: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    chequeEntries: {
+      count: number
+    }
+  }
+  cash: {
+    deposits: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    withdrawals: {
+      count: number
+      totalPaise: number
+      evidence: {
+        transactionIds: string[]
+        truncated: boolean
+      }
+    }
+    depositShareOfCredits: null | number
+    withdrawalShareOfDebits: null | number
+  }
+  largeTransactions: {
+    thresholdPaise: number
+    thresholdSource: "organisation_setting" | "methodology_default"
+    count: number
+    items: Array<{
+      transactionId: string
+      date: string
+      amountPaise: number
+      direction: "credit" | "debit"
+      category: null | string
+    }>
+    truncated: boolean
+  }
+  unusualTransactions: {
+    rule: string
+    count: number
+    items: Array<{
+      transactionId: string
+      date: string
+      amountPaise: number
+      direction: "credit" | "debit"
+      category: null | string
+      robustZ: null | number
+      multipleOfMedian: number
+    }>
+    truncated: boolean
+  }
+  categories: Array<{
+    category: string
+    direction: "credit" | "debit"
+    count: number
+    totalPaise: number
+  }>
+  assumptions: {
+    code: string
+    text: string
+  }[]
+}
+
+export type StatementIntegrity = {
+  statementId: string
+  customerId: string
+  consent: ConsentUsed
+  computedAt: string
+  methodology: {
+    id: string
+    version: string
+  }
+  reference: {
+    kind: "upload_time" | "application_date"
+    time: string
+    note: string
+  }
+  integrity_summary: {
+    overall_level: "clear" | "review_suggested" | "review_strongly_suggested"
+    rule: string
+    counts_by_severity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signal_count: number
+    top_signals: Array<{
+      signal_code: string
+      severity: "low" | "medium" | "high"
+      detector: string
+      explanation: string
+    }>
+    what_to_check_manually: {
+      signal_code: string
+      check: string
+    }[]
+    detectors_evaluated: number
+    detectors_not_evaluated: number
+    limited_coverage: boolean
+    notice: string
+  }
+  signals: Array<{
+    signal_code: string
+    severity: "low" | "medium" | "high"
+    /** Ids, dates, amounts, positions, counts and hashes: never text from the document */
+    evidence: Record<string, unknown>
+    explanation: string
+    possible_benign_causes: string[]
+    detector: string
+    detector_version: string
+  }>
+  detector_runs: Array<{
+    detector: string
+    version: string
+    group: "pdf" | "data"
+    status: "evaluated" | "not_evaluated"
+    reason?: string
+    signal_count?: number
+  }>
+  notEvaluated: StatementNotEvaluatedItem[]
+  /** Fixed short notice: risk signals for human review, not conclusions */
+  disclaimer: string
+}
+
+/** The standardised statement report: summary, income, obligations, cash flow, integrity signals, parsing quality and assumptions, with the decision-support disclaimer */
+export type StatementReport = {
+  reportVersion: string
+  generatedAt: string
+  consent: ConsentUsed
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
+  statement: {
+    statementId: string
+    bankDetected: null | string
+    accountMasked: null | string
+    inputKind: string
+    period: {
+      start: null | string
+      end: null | string
+    }
+    applicationDate: null | string
+  }
+  methodology: {
+    analysis: {
+      id: string
+      version: string
+    }
+    integrity: {
+      id: string
+      version: string
+    } | null
+  }
+  freshness: {
+    analysedAt: string
+    statementPeriod: {
+      start: null | string
+      end: null | string
+    }
+    analysisMethodology: {
+      id: string
+      version: string
+    }
+  }
+  summary: {
+    period: {
+      start: null | string
+      end: null | string
+    }
+    monthsCovered: number
+    fullMonths: number
+    partialMonths: string[]
+    verifiedMonthlyIncomePaise: null | number
+    salaryDetected: boolean
+    obligationsMonthlyPaise: number
+    foir: null | number
+    foirNotComputedReason: null | string
+    surplusMonthlyPaise: null | number
+    averageMonthEndBalancePaise: null | number
+    minimumBalancePaise: null | number
+    daysBelowLowBalanceThreshold: number
+    bounceAndReturnEvents: number
+    integrityLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+    notEvaluatedCount: number
+  }
+  income: {
+    verifiedMonthlyPaise: null | number
+    byKindMonthlyPaise: {
+      salary: number
+      business: number
+      rent_received: number
+      interest: number
+      dividend: number
+      refund: number
+      other_income: number
+      possible_own_transfer: number
+    }
+    salary: {
+      detected: boolean
+      verifiedMonthlyPaise: null | number
+      confidence: null | number
+      method: string
+      sources: Array<{
+        payerRef: string
+        monthsWithCredit: number
+        medianMonthlyPaise: number
+        confidence: number
+        confidenceBand: string
+        countedAsVerified: boolean
+        notCountedReason: null | string
+      }>
+    }
+    unverifiedCandidates: {
+      count: number
+      totalPaise: number
+      monthlyAveragePaise: number
+      reason: string
+    }
+    possibleOwnTransfers: {
+      count: number
+      totalPaise: number
+      countedAsIncome: boolean
+    }
+  }
+  obligations: {
+    totalMonthlyPaise: number
+    byTypeMonthlyPaise: {
+      emi: number
+      credit_card: number
+      rent: number
+      insurance: number
+      sip: number
+    }
+    notCounted: number
+    foir: {
+      value: null | number
+      obligationsMonthlyPaise: number
+      verifiedIncomeMonthlyPaise: null | number
+      surplusMonthlyPaise: null | number
+      reason: null | string
+    }
+    items: Array<{
+      type: string
+      counterpartyRef: null | string
+      frequency: string
+      estimatedMonthlyPaise: number
+      monthsPresent: number
+      lastSeen: string
+      active: boolean
+      confidence: number
+      countedInFoir: boolean
+      notCountedReason: null | string
+    }>
+  }
+  cashFlow: {
+    monthly: Array<{
+      month: string
+      partial: boolean
+      creditsPaise: number
+      debitsPaise: number
+      ownTransferCreditsPaise: number
+      ownTransferDebitsPaise: number
+      verifiedIncomePaise: number
+      closingBalancePaise: null | number
+      transactions: number
+    }>
+    averages: {
+      monthlyCreditsPaise: null | number
+      monthlyDebitsPaise: null | number
+      monthlyCreditsExcludingOwnTransfersPaise: null | number
+      monthlyDebitsExcludingOwnTransfersPaise: null | number
+      averageMonthEndBalancePaise: null | number
+    }
+    balance: {
+      available: boolean
+      reason: null | string
+      lowBalanceThresholdPaise: number
+      minimum: {
+        balancePaise: number
+        date: string
+      } | null
+      daysAssessed: number
+      daysBelowThreshold: number
+      monthEnd: {
+        month: string
+        balancePaise: number
+      }[]
+      monthEndTrend: {
+        label: string
+        changePerMonthPaise: null | number
+        points: number
+      }
+    }
+    bounces: {
+      chequeBounces: number
+      mandateBounces: number
+      emiBounces: number
+      returnCharges: number
+      minimumBalanceCharges: number
+      penaltyCharges: number
+      interestCredits: number
+    }
+    cash: {
+      depositsCount: number
+      depositsPaise: number
+      withdrawalsCount: number
+      withdrawalsPaise: number
+      depositShareOfCredits: null | number
+      withdrawalShareOfDebits: null | number
+    }
+    largeTransactions: {
+      thresholdPaise: number
+      count: number
+    }
+    unusualTransactions: {
+      count: number
+      rule: string
+    }
+    topCategories: Array<{
+      category: string
+      direction: "credit" | "debit"
+      count: number
+      totalPaise: number
+    }>
+  }
+  integrity: {
+    status: "completed" | "not_computed"
+    overallLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+    rule: null | string
+    countsBySeverity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signalCount: number
+    signals: Array<{
+      signalCode: string
+      severity: "low" | "medium" | "high"
+      explanation: string
+      possibleBenignCauses: string[]
+      detector: string
+    }>
+    whatToCheckManually: {
+      signalCode: string
+      check: string
+    }[]
+    detectorsEvaluated: number
+    detectorsNotEvaluated: number
+    limitedCoverage: boolean
+    reference: {
+      kind: "upload_time" | "application_date"
+      time: string
+    } | null
+    methodology: {
+      id: string
+      version: string
+    } | null
+    notice: string
+  }
+  parsingQuality: {
+    parseConfidence: null | number
+    bankDetected: null | string
+    templateVersion: null | string
+    inputKind: string
+    pagesParsed: null | number
+    pagesTotal: null | number
+    ocrPages: number
+    rowsParsed: number
+    rowsUnreadable: number
+    unclassifiedShare: number
+    needsReviewShare: number
+    aiLabelledShare: number
+    balanceRowsShare: number
+    warnings: string[]
+    notEvaluated: StatementNotEvaluatedItem[]
+    ocrNotice: null | string
+  }
+  assumptions: {
+    code: string
+    text: string
+  }[]
+}
+
+export type StatementTransaction = {
+  id: string
+  date: string
+  valueDate: null | string
+  debitPaise: null | number
+  creditPaise: null | number
+  balancePaise: null | number
+  mode: "UPI" | "NEFT" | "RTGS" | "IMPS" | "ATM" | "POS" | "NACH" | "CHEQUE" | "BBPS" | "OTHER"
+  category: null | string
+  subcategory: null | string
+  categoryGroup: "expense" | "revenue" | "transfer" | "ignore" | null
+  /** 0 to 100 */
+  confidence: null | number
+  classifiedBy: "rules" | "global_map" | "ai" | "fallback" | null
+  needsReview: boolean
+  flags: string[]
+  /** The merchant or counterparty the classifier recognised; null when none */
+  merchant: null | string
+  /** The raw narration. Present ONLY when the organisation's allow_raw_narration setting is on (default off); otherwise merchant and category are the description */
+  narration?: string
+}
+
+export type StatementSetCreated = {
+  statementSetId: string
+  /** Processing is asynchronous: poll GET /v1/statement-sets/{statementSetId} or wait for statement_set.analysis_completed */
+  status: "queued"
+}
+
+/** A customer's statements analysed together: duplicates of overlapping periods removed, own-account transfers paired, the combined analysis and the members' integrity summaries aggregated */
+export type StatementSet = {
+  statementSetId: string
+  customerId: string
+  consent: ConsentUsed
+  status: "queued" | "processing" | "completed" | "failed"
+  failureCode: null | string
+  createdAt: string
+  completedAt: null | string
+  members: Array<{
+    statementId: string
+    position: number
+    bankDetected: null | string
+    accountMasked: null | string
+    inputKind: string
+    period: {
+      start: null | string
+      end: null | string
+    }
+    rowsRead: null | number
+    duplicatesRemoved: null | number
+    rowsKept: null | number
+  }>
+  methodology: {
+    id: string
+    version: string
+  } | null
+  dedupe: {
+    rowsBefore: number
+    rowsAfter: number
+    duplicatesRemoved: number
+    overlaps: {
+      earlierStatementId: string
+      laterStatementId: string
+      periodOverlap: {
+        start: string
+        end: string
+      }
+      duplicatesRemoved: number
+    }[]
+  } | null
+  ownTransfers: {
+    pairs: number
+    windowDays: number
+  } | null
+  accounts: {
+    distinct: number
+    unknown: number
+    allSameAccount: boolean
+  } | null
+  freshness: StatementFreshness | null
+  dataCompleteness: StatementDataCompleteness | null
+  analysis: StatementAnalysisSections | null
+  integrity: {
+    status: "completed" | "not_computed"
+    overallLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+    rule: string
+    countsBySeverity: {
+      low: number
+      medium: number
+      high: number
+    }
+    signalCount: number
+    members: Array<{
+      statementId: string
+      overallLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+      countsBySeverity: {
+        low: number
+        medium: number
+        high: number
+      }
+    }>
+    topSignalCodes: Array<{
+      signalCode: string
+      highestSeverity: "low" | "medium" | "high"
+      memberCount: number
+      occurrences: number
+    }>
+    membersWithoutResult: number
+    note: string
+    notice: string
+  } | null
+  /** Fixed wording: decision support requiring human review, never a decision */
+  disclaimer: string
 }
 
 export type PackRequested = {
@@ -759,6 +1555,12 @@ export type Plan = {
   monthlyAssessments: null | number
   monthlyEstateReports: null | number
   monthlyLlmTokens: null | number
+  /** Bank statements accepted per month (null = unlimited) */
+  monthlyStatements: null | number
+  /** PDF pages parsed per month */
+  monthlyStatementPages: null | number
+  /** Scanned pages read with OCR per month */
+  monthlyStatementOcrPages: null | number
   /** hard_cap: 402 PLAN_LIMIT_REACHED at the allowance; bill: excess billed at the overage prices */
   overageRule: "hard_cap" | "bill"
   overage: {
@@ -766,6 +1568,9 @@ export type Plan = {
     perAssessmentPaise: number
     perEstateReportPaise: number
     per1000TokensPaise: number
+    perStatementPaise: number
+    per100StatementPagesPaise: number
+    perStatementOcrPagePaise: number
   }
 }
 
@@ -801,6 +1606,12 @@ export type UsageStatement = {
     llmTokensByModel: {
       model: string
       tokens: number
+    }[]
+    statementsByInputKind: {
+      inputKind: string
+      statements: number
+      pages: number
+      ocrPages: number
     }[]
     vendorCallsByVendor: {
       vendor: string
@@ -1119,6 +1930,95 @@ export type GetStatementResponse = {
   data: Statement
 }
 
+export interface GetStatementAnalysisParams {
+  /** Statement id */
+  statementId: string
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type GetStatementAnalysisResponse = {
+  success: true
+  data: StatementAnalysis
+}
+
+export interface GetStatementIntegrityParams {
+  /** Statement id */
+  statementId: string
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type GetStatementIntegrityResponse = {
+  success: true
+  data: StatementIntegrity
+}
+
+export interface GetStatementReportParams {
+  /** Statement id */
+  statementId: string
+  format?: "json" | "pdf"
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type GetStatementReportResponse = {
+  success: true
+  data: StatementReport
+}
+
+export interface ListStatementTransactionsParams {
+  /** Statement id */
+  statementId: string
+  /** Opaque cursor from the previous page's pagination.nextCursor */
+  cursor?: string
+  /** Page size (1-200) */
+  limit?: number
+  /** Transactions on or after this date (YYYY-MM-DD) */
+  from?: string
+  /** Transactions on or before this date (YYYY-MM-DD) */
+  to?: string
+  direction?: "credit" | "debit"
+  /** Category code, e.g. SALARY, EMI, ATM */
+  category?: string
+  /** Rows carrying this flag, e.g. cash_deposit, cheque_bounce, own_transfer, recurring */
+  flag?: string
+  /** Only rows the classifier could not settle (true) or only settled rows (false) */
+  needs_review?: boolean
+  /** Amount of the row (debit or credit), in paise, at least */
+  min_amount_paise?: number
+  /** Amount of the row, in paise, at most */
+  max_amount_paise?: number
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type ListStatementTransactionsResponse = {
+  success: true
+  data: StatementTransaction[]
+  pagination: Pagination
+}
+
+export interface CreateStatementSetParams {
+  /** Customer id */
+  customerId: string
+}
+export type CreateStatementSetBody = {
+  /** The statements to combine; every one must belong to this customer and be analysed */
+  statement_ids: string[]
+}
+export type CreateStatementSetResponse = {
+  success: true
+  data: StatementSetCreated
+}
+
+export interface GetStatementSetParams {
+  /** Statement set id */
+  statementSetId: string
+  /** Use this consent (default: the valid consent that covers statements) */
+  consentId?: string
+}
+export type GetStatementSetResponse = {
+  success: true
+  data: StatementSet
+}
+
 export interface ListAssessmentsParams {
   /** Customer id */
   customerId: string
@@ -1232,7 +2132,7 @@ export type ListWebhooksResponse = {
 
 export type CreateWebhookBody = {
   url: string
-  eventTypes: Array<"assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring">
+  eventTypes: Array<"assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring" | "statement.analysis_completed" | "statement_set.analysis_completed">
   description?: string
 }
 export type CreateWebhookResponse = {
@@ -1266,7 +2166,7 @@ export interface UpdateWebhookParams {
 }
 export type UpdateWebhookBody = {
   url?: string
-  eventTypes?: Array<"assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring">
+  eventTypes?: Array<"assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring" | "statement.analysis_completed" | "statement_set.analysis_completed">
   description?: string | null
   status?: "active" | "disabled"
 }
@@ -1438,6 +2338,9 @@ export type GetBillingPlanResponse = {
       llmTokens: number
       vendorCalls: number
       vendorCostPaise: number
+      statements: number
+      statementPages: number
+      statementOcrPages: number
     }
     /** null = no allowance (unlimited) */
     remaining: {
@@ -1445,6 +2348,9 @@ export type GetBillingPlanResponse = {
       assessments: null | number
       estateReports: null | number
       llmTokens: null | number
+      statements: null | number
+      statementPages: null | number
+      statementOcrPages: null | number
     }
   }
 }
@@ -1503,7 +2409,7 @@ export type ResetSandboxResponse = {
 }
 
 // ---- webhook events ---------------------------------------------------------------------
-export type WebhookEventType = "assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring" | "webhook.test"
+export type WebhookEventType = "assessment.completed" | "estate_report.completed" | "consent.revoked" | "data.refreshed" | "key.expiring" | "statement.analysis_completed" | "statement_set.analysis_completed" | "webhook.test"
 /** A lending assessment finished (status completed, failed or cancelled). Fetch it with GET /v1/assessments/{assessmentId}. */
 export type WebhookAssessmentCompletedPayload = {
   /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
@@ -1584,6 +2490,39 @@ export type WebhookKeyExpiringPayload = {
     daysLeft: number
   }
 }
+/** A bank statement was analysed (status analysed or failed), integrity signals included. Fetch it with GET /v1/statements/{statementId}/analysis, /integrity or /report. */
+export type WebhookStatementAnalysisCompletedPayload = {
+  /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
+  id: string
+  type: "statement.analysis_completed"
+  apiVersion: string
+  environment: "sandbox" | "production"
+  createdAt: string
+  data: {
+    statementId: string
+    customerId: string
+    status: "analysed" | "failed"
+    /** Overall integrity level: risk signals for human review, never a decision */
+    integrityLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+    failureCode?: string
+  }
+}
+/** A statement set was analysed (status completed or failed). Fetch it with GET /v1/statement-sets/{setId}. */
+export type WebhookStatementSetAnalysisCompletedPayload = {
+  /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
+  id: string
+  type: "statement_set.analysis_completed"
+  apiVersion: string
+  environment: "sandbox" | "production"
+  createdAt: string
+  data: {
+    statementSetId: string
+    customerId: string
+    status: "completed" | "failed"
+    integrityLevel: "clear" | "review_suggested" | "review_strongly_suggested" | "not_computed"
+    failureCode?: string
+  }
+}
 /** Test event (POST /v1/webhooks/{id}/test) */
 export type WebhookWebhookTestPayload = {
   /** Event id (same in X-AssetMap-Event-Id); use it to ignore duplicates */
@@ -1597,7 +2536,7 @@ export type WebhookWebhookTestPayload = {
     endpointId: string
   }
 }
-export type WebhookEvent = WebhookAssessmentCompletedPayload | WebhookEstateReportCompletedPayload | WebhookConsentRevokedPayload | WebhookDataRefreshedPayload | WebhookKeyExpiringPayload | WebhookWebhookTestPayload
+export type WebhookEvent = WebhookAssessmentCompletedPayload | WebhookEstateReportCompletedPayload | WebhookConsentRevokedPayload | WebhookDataRefreshedPayload | WebhookKeyExpiringPayload | WebhookStatementAnalysisCompletedPayload | WebhookStatementSetAnalysisCompletedPayload | WebhookWebhookTestPayload
 
 // ---- runtime ----------------------------------------------------------------------------
 const enc = new TextEncoder()
@@ -1857,6 +2796,47 @@ export class AssetMapClient {
   /** Get a statement's status and parse quality Scopes: statements:read. (GET /v1/statements/{statementId}) */
   async getStatement(params: GetStatementParams, options: RequestOptions = {}): Promise<GetStatementResponse> {
     return this.request<GetStatementResponse>('GET', '/v1/statements/{statementId}', { params, pathNames: ["statementId"], queryNames: ["consentId"], idempotent: false }, options)
+  }
+
+  /** Get the analysis of a statement Scopes: statements:read. (GET /v1/statements/{statementId}/analysis) */
+  async getStatementAnalysis(params: GetStatementAnalysisParams, options: RequestOptions = {}): Promise<GetStatementAnalysisResponse> {
+    return this.request<GetStatementAnalysisResponse>('GET', '/v1/statements/{statementId}/analysis', { params, pathNames: ["statementId"], queryNames: ["consentId"], idempotent: false }, options)
+  }
+
+  /** Get the integrity signals of a statement Scopes: statements:read. (GET /v1/statements/{statementId}/integrity) */
+  async getStatementIntegrity(params: GetStatementIntegrityParams, options: RequestOptions = {}): Promise<GetStatementIntegrityResponse> {
+    return this.request<GetStatementIntegrityResponse>('GET', '/v1/statements/{statementId}/integrity', { params, pathNames: ["statementId"], queryNames: ["consentId"], idempotent: false }, options)
+  }
+
+  /** Get the statement report (JSON or PDF) Scopes: statements:read. (GET /v1/statements/{statementId}/report) */
+  async getStatementReport(params: GetStatementReportParams, options: RequestOptions = {}): Promise<GetStatementReportResponse | Uint8Array> {
+    return this.request<GetStatementReportResponse | Uint8Array>('GET', '/v1/statements/{statementId}/report', { params, pathNames: ["statementId"], queryNames: ["format","consentId"], idempotent: false }, options)
+  }
+
+  /** List the transactions of a statement Scopes: statements:read. (GET /v1/statements/{statementId}/transactions) */
+  async listStatementTransactions(params: ListStatementTransactionsParams, options: RequestOptions = {}): Promise<ListStatementTransactionsResponse> {
+    return this.request<ListStatementTransactionsResponse>('GET', '/v1/statements/{statementId}/transactions', { params, pathNames: ["statementId"], queryNames: ["cursor","limit","from","to","direction","category","flag","needs_review","min_amount_paise","max_amount_paise","consentId"], idempotent: false }, options)
+  }
+
+  /** Every item of listStatementTransactions, following pagination.nextCursor until the last page. */
+  async *iterateStatementTransactions(params: ListStatementTransactionsParams, options: RequestOptions = {}): AsyncGenerator<ListStatementTransactionsResponse['data'][number], void, undefined> {
+    let cursor = params.cursor
+    for (;;) {
+      const page = await this.listStatementTransactions({ ...params, cursor }, options) as ListStatementTransactionsResponse
+      yield* page.data
+      if (!page.pagination.nextCursor) return
+      cursor = page.pagination.nextCursor
+    }
+  }
+
+  /** Analyse several statements of a customer together Scopes: statements:write. (POST /v1/customers/{customerId}/statement-sets) */
+  async createStatementSet(params: CreateStatementSetParams, body: CreateStatementSetBody, options: RequestOptions = {}): Promise<CreateStatementSetResponse> {
+    return this.request<CreateStatementSetResponse>('POST', '/v1/customers/{customerId}/statement-sets', { params, pathNames: ["customerId"], queryNames: [], body, idempotent: true }, options)
+  }
+
+  /** Get a statement set Scopes: statements:read. (GET /v1/statement-sets/{statementSetId}) */
+  async getStatementSet(params: GetStatementSetParams, options: RequestOptions = {}): Promise<GetStatementSetResponse> {
+    return this.request<GetStatementSetResponse>('GET', '/v1/statement-sets/{statementSetId}', { params, pathNames: ["statementSetId"], queryNames: ["consentId"], idempotent: false }, options)
   }
 
   /** List a customer's assessments Scopes: score:read. (GET /v1/customers/{customerId}/assessments) */

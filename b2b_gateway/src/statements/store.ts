@@ -245,9 +245,9 @@ export async function readIntegrity(client: pg.PoolClient, ctx: TenantContext, s
 // ---- deletion with a record ----------------------------------------------------------------
 
 export type DeletionReason = 'retention' | 'consent_revoked' | 'customer_erasure' | 'org_request'
-export interface DeletionCounts { statements: number; rows: number; blobs: number; bytes: number }
+export interface DeletionCounts { statements: number; rows: number; blobs: number; bytes: number; sets: number }
 
-/** Delete statements (blobs and rows go with them) and write a deletion record for each. No personal data in the record. */
+/** Delete statements (blobs and rows go with them, and every statement set that includes one of them) and write a deletion record for each. No personal data in the record. */
 export async function deleteStatements(client: pg.PoolClient, ctx: TenantContext, where: { statementIds?: string[]; customerId?: string; expired?: boolean }, reason: DeletionReason): Promise<DeletionCounts> {
   const found = await tenantRows(client, ctx, `
     SELECT s.id, s.org_id, s.environment, s.customer_id,
@@ -263,20 +263,25 @@ export async function deleteStatements(client: pg.PoolClient, ctx: TenantContext
      ORDER BY s.created_at
      LIMIT 1000
      FOR UPDATE OF s`, [ctx.orgId, ctx.environment, where.statementIds ?? null, where.customerId ?? null, where.expired ?? false])
-  const total: DeletionCounts = { statements: 0, rows: 0, blobs: 0, bytes: 0 }
+  const total: DeletionCounts = { statements: 0, rows: 0, blobs: 0, bytes: 0, sets: 0 }
   for (const s of found) {
+    // A set is only as long-lived as its shortest-lived member: every set that includes this statement goes first
+    // (the member's foreign key to the statement would refuse the delete otherwise), and is counted in the record
+    const setsDeleted = (await client.query(`
+      DELETE FROM b2b.statement_sets WHERE org_id = $1 AND environment = $2
+         AND id IN (SELECT set_id FROM b2b.statement_set_members WHERE org_id = $1 AND environment = $2 AND statement_id = $3)`, [ctx.orgId, ctx.environment, s.id])).rowCount ?? 0
     await client.query(`DELETE FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3`, [s.id, ctx.orgId, ctx.environment])
     await client.query(`
-      INSERT INTO b2b.statement_deletions (org_id, environment, statement_id, customer_id, reason, rows_deleted, blobs_deleted, bytes_deleted)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT (org_id, environment, statement_id) DO NOTHING`,
-    [ctx.orgId, ctx.environment, s.id, s.customer_id, reason, s.rows, s.blobs, s.bytes])
-    total.statements++; total.rows += s.rows as number; total.blobs += s.blobs as number; total.bytes += Number(s.bytes)
+      INSERT INTO b2b.statement_deletions (org_id, environment, statement_id, customer_id, reason, rows_deleted, blobs_deleted, bytes_deleted, sets_deleted)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) ON CONFLICT (org_id, environment, statement_id) DO NOTHING`,
+    [ctx.orgId, ctx.environment, s.id, s.customer_id, reason, s.rows, s.blobs, s.bytes, setsDeleted])
+    total.statements++; total.rows += s.rows as number; total.blobs += s.blobs as number; total.bytes += Number(s.bytes); total.sets += setsDeleted
   }
   if (total.statements) {
     await appendAuditEvent(client, ctx.orgId, {
       action: 'statement.deleted', actorType: 'system', actorId: `statement-deletion-${reason}`, environment: ctx.environment,
       resourceType: 'statement', resourceId: found.length === 1 ? (found[0].id as string) : undefined,
-      metadata: { reason, statements: total.statements, rows: total.rows, blobs: total.blobs, kilobytes: Math.round(total.bytes / 1024) },
+      metadata: { reason, statements: total.statements, rows: total.rows, blobs: total.blobs, kilobytes: Math.round(total.bytes / 1024), sets: total.sets },
     })
   }
   return total

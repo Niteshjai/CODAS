@@ -12,7 +12,7 @@
 
 export const STATEMENT_INTEGRITY_METHODOLOGY = {
   id: 'statement-integrity',
-  version: '1.0.0',
+  version: '1.1.0',      // 1.1.0: the reference of the future-date and cash-surge checks is the application date when one is sent (reference.kind and the evidence's reference_kind say which)
 
   /** overall_level rule (see overallLevel in summary.ts):
    *   any high signal                                   -> review_strongly_suggested
@@ -107,7 +107,7 @@ export const STATEMENT_INTEGRITY_METHODOLOGY = {
   },
 
   cashSurge: {
-    /** the window ends at the reference time (the upload time: no application date exists yet) */
+    /** the window ends at the reference time: the application date when the upload carried one, else the upload time */
     windowDays: 30, minDeposits: 3, minTotalPaise: 5_000_000, multiple: 2.5,
   },
 

@@ -77,6 +77,8 @@ export interface NarrationShape {
   modePrefixed: boolean
 }
 
+export type ReferenceKind = 'upload_time' | 'application_date'
+
 export type InputKind = 'digital_pdf' | 'scanned_pdf' | 'csv' | 'xlsx'
 
 export interface IntegrityInput {
@@ -88,8 +90,10 @@ export interface IntegrityInput {
   /** Template id of the detected bank ('generic' when none matched) */
   bankId: string | null
   inputKind: InputKind
-  /** When the statement was uploaded (ISO 8601). The reference for "future" and for the cash-surge window: no application date exists yet. */
+  /** The reference instant (ISO 8601) for "future" dates and the cash-surge window: the application date when the institution sent one (methodology 1.1.0), otherwise the upload time. */
   referenceTime: string
+  /** Which of the two referenceTime is; absent means the upload time */
+  referenceKind?: ReferenceKind
   /** Rows the parser rejected: code and position only */
   rejections: { code: string; pageNo: number; rowNo: number }[]
   /** Payers Phase 2 labelled as salary: the ids of their credits */
@@ -117,7 +121,7 @@ export interface IntegritySummary {
 
 export interface IntegrityResult {
   methodology: { id: string; version: string }
-  reference: { kind: 'upload_time'; time: string; note: string }
+  reference: { kind: ReferenceKind; time: string; note: string }
   integrity_summary: IntegritySummary
   signals: IntegritySignal[]
   detector_runs: DetectorRun[]

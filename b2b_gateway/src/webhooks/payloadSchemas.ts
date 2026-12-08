@@ -27,6 +27,20 @@ export const EVENT_DATA_SCHEMAS: Record<string, object> = {
     type: 'object', required: ['keyId', 'keyPrefix', 'expiresAt', 'daysLeft'],
     properties: { keyId: uuid, keyPrefix: { type: 'string' }, expiresAt: { type: 'string', format: 'date-time' }, daysLeft: { type: 'integer' } },
   },
+  'statement.analysis_completed': {
+    type: 'object', required: ['statementId', 'customerId', 'status', 'integrityLevel'],
+    properties: {
+      statementId: uuid, customerId: uuid, status: { enum: ['analysed', 'failed'] },
+      integrityLevel: { enum: ['clear', 'review_suggested', 'review_strongly_suggested', 'not_computed'], description: 'Overall integrity level: risk signals for human review, never a decision' }, failureCode: { type: 'string' },
+    },
+  },
+  'statement_set.analysis_completed': {
+    type: 'object', required: ['statementSetId', 'customerId', 'status', 'integrityLevel'],
+    properties: {
+      statementSetId: uuid, customerId: uuid, status: { enum: ['completed', 'failed'] },
+      integrityLevel: { enum: ['clear', 'review_suggested', 'review_strongly_suggested', 'not_computed'] }, failureCode: { type: 'string' },
+    },
+  },
   [TEST_EVENT_TYPE]: { type: 'object', required: ['message', 'endpointId'], properties: { message: { type: 'string' }, endpointId: uuid } },
 }
 

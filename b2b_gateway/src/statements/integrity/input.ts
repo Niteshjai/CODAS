@@ -3,7 +3,7 @@ import type { StatementAnalysis } from '../analysis/engine.js'
 import type { PdfExtract } from '../types.js'
 import type { PdfStructure } from './pdfStructure.js'
 import { narrationShape } from './shape.js'
-import type { InputKind, IntegrityInput, IntegrityRow } from './types.js'
+import type { InputKind, IntegrityInput, IntegrityRow, ReferenceKind } from './types.js'
 
 // Builds the detectors' input from what the analysis job already has: the classified rows, the
 // narrations (in memory only: they are reduced to a shape and dropped here), the analysis result and,
@@ -22,6 +22,7 @@ export interface IntegrityInputSources {
   bankId: string | null
   inputKind: InputKind
   referenceTime: string
+  referenceKind?: ReferenceKind
   rejections: { code: string; pageNo: number; rowNo: number }[]
   analysis: StatementAnalysis | null
   pdf: { extract: PdfExtract; structure: PdfStructure | null } | null
@@ -37,7 +38,7 @@ export function buildIntegrityInput(s: IntegrityInputSources): IntegrityInput {
   }))
   return {
     rows, periodStart: s.periodStart, periodEnd: s.periodEnd, openingBalancePaise: s.openingBalancePaise, closingBalancePaise: s.closingBalancePaise,
-    bankId: s.bankId, inputKind: s.inputKind, referenceTime: s.referenceTime, rejections: s.rejections,
+    bankId: s.bankId, inputKind: s.inputKind, referenceTime: s.referenceTime, referenceKind: s.referenceKind ?? 'upload_time', rejections: s.rejections,
     salaryGroups: s.analysis ? s.analysis.salary.sources.map(x => ({ payerRef: x.payerRef, transactionIds: x.evidence.transactionIds })) : null,
     pdf: s.pdf, extraHolidays: s.extraHolidays ?? [],
   }

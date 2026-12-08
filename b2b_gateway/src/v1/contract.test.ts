@@ -82,7 +82,7 @@ test('the OpenAPI document is complete and well-formed', () => {
   assert.equal(spec.openapi, '3.1.0')
   assert.match(spec.info.version, /^1\.\d+\.\d+$/)
   const ops = Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods as object).map(([m, op]) => ({ path, method: m, op: op as any })))
-  assert.equal(ops.length, 44, `${ops.length} operations`)
+  assert.equal(ops.length, 50, `${ops.length} operations`)
   const opIds = ops.map(o => o.op.operationId)
   assert.equal(new Set(opIds).size, opIds.length, 'operationIds are unique')
   for (const { path, method, op } of ops) {
@@ -326,6 +326,23 @@ test('contract: bank statements (multipart upload and read)', async () => {
   while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* process it */ }
   const done = conforms(await call('GET', `/statements/${received.statementId}`), 'GET', '/v1/statements/{statementId}').data
   assert.equal(done.status, 'parsed')
+  const sid = received.statementId
+  conforms(await call('GET', `/statements/${sid}/analysis`), 'GET', '/v1/statements/{statementId}/analysis')
+  conforms(await call('GET', `/statements/${sid}/integrity`), 'GET', '/v1/statements/{statementId}/integrity')
+  conforms(await call('GET', `/statements/${sid}/report`), 'GET', '/v1/statements/{statementId}/report')
+  const pdf = await call('GET', `/statements/${sid}/report?format=pdf`)
+  assert.equal(pdf.statusCode, 200)
+  conforms(pdf, 'GET', '/v1/statements/{statementId}/report')
+  conforms(await call('GET', `/statements/${sid}/transactions?limit=2`), 'GET', '/v1/statements/{statementId}/transactions')
+  // a set needs two statements of the same customer
+  const g2 = await generateStatement({ seed: 'contract2', layout: 'zenith', kind: 'csv', rows: 5 })
+  const m2 = multipartBody({ file: { bytes: g2.bytes, filename: g2.filename, contentType: g2.contentType } })
+  const up2 = await app.inject({ method: 'POST', url: `/v1/customers/${cid}/statements`, headers: { authorization: `Bearer ${key}`, 'content-type': m2.contentType }, payload: m2.body })
+  const sid2 = up2.json().data.statementId
+  while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* process it */ }
+  const created = conforms(await call('POST', `/customers/${cid}/statement-sets`, { statement_ids: [sid, sid2] }), 'POST', '/v1/customers/{customerId}/statement-sets').data
+  while (await runNextJob('contract', { info: () => {}, warn: () => {}, error: () => {} })) { /* process it */ }
+  conforms(await call('GET', `/statement-sets/${created.statementSetId}`), 'GET', '/v1/statement-sets/{statementSetId}')
 })
 
 test('every documented operation was exercised by these contract tests', () => {

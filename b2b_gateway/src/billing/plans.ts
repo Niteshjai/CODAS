@@ -22,12 +22,15 @@ export interface EffectivePlan {
   monthlyAssessments: number | null
   monthlyEstateReports: number | null
   monthlyLlmTokens: number | null
+  monthlyStatements: number | null
+  monthlyStatementPages: number | null
+  monthlyStatementOcrPages: number | null
   overageRule: 'hard_cap' | 'bill'
-  overage: { per1000CallsPaise: number; perAssessmentPaise: number; perEstateReportPaise: number; per1000TokensPaise: number }
+  overage: { per1000CallsPaise: number; perAssessmentPaise: number; perEstateReportPaise: number; per1000TokensPaise: number; perStatementPaise: number; per100StatementPagesPaise: number; perStatementOcrPagePaise: number }
   hasOverrides: boolean
 }
 
-const OVERRIDABLE = ['monthlyFeePaise', 'perKeyPerMinute', 'perOrgPerMinute', 'dailyQuota', 'monthlyApiCalls', 'monthlyAssessments', 'monthlyEstateReports', 'monthlyLlmTokens', 'overageRule'] as const
+const OVERRIDABLE = ['monthlyFeePaise', 'perKeyPerMinute', 'perOrgPerMinute', 'dailyQuota', 'monthlyApiCalls', 'monthlyAssessments', 'monthlyEstateReports', 'monthlyLlmTokens', 'monthlyStatements', 'monthlyStatementPages', 'monthlyStatementOcrPages', 'overageRule'] as const
 const num = (v: unknown) => (v === null || v === undefined ? null : Number(v))
 
 function toPlan(r: Record<string, any>, overrides: Record<string, unknown>): EffectivePlan {
@@ -35,10 +38,12 @@ function toPlan(r: Record<string, any>, overrides: Record<string, unknown>): Eff
     code: r.code, name: r.name, monthlyFeePaise: Number(r.monthly_fee_paise),
     perKeyPerMinute: r.per_key_per_minute, perOrgPerMinute: r.per_org_per_minute, dailyQuota: r.daily_quota,
     monthlyApiCalls: num(r.monthly_api_calls), monthlyAssessments: num(r.monthly_assessments), monthlyEstateReports: num(r.monthly_estate_reports),
-    monthlyLlmTokens: num(r.monthly_llm_tokens), overageRule: r.overage_rule,
+    monthlyLlmTokens: num(r.monthly_llm_tokens), monthlyStatements: num(r.monthly_statements), monthlyStatementPages: num(r.monthly_statement_pages),
+    monthlyStatementOcrPages: num(r.monthly_statement_ocr_pages), overageRule: r.overage_rule,
     overage: {
       per1000CallsPaise: Number(r.overage_per_1000_calls_paise), perAssessmentPaise: Number(r.overage_per_assessment_paise),
       perEstateReportPaise: Number(r.overage_per_estate_report_paise), per1000TokensPaise: Number(r.overage_per_1000_tokens_paise),
+      perStatementPaise: Number(r.overage_per_statement_paise), per100StatementPagesPaise: Number(r.overage_per_100_pages_paise), perStatementOcrPagePaise: Number(r.overage_per_ocr_page_paise),
     },
     hasOverrides: Object.keys(overrides).length > 0,
   }
@@ -87,12 +92,16 @@ export async function setOrgPlan(orgId: string, environment: Environment, planCo
 const MONTH_START = `date_trunc('month', NOW() AT TIME ZONE 'Asia/Kolkata') AT TIME ZONE 'Asia/Kolkata'`
 
 /** Refuse new work past a hard-capped monthly inclusion. */
-export async function assertWithinPlan(client: pg.PoolClient, ctx: TenantContext, kind: 'assessments' | 'estate_reports'): Promise<void> {
+export async function assertWithinPlan(client: pg.PoolClient, ctx: TenantContext, kind: 'assessments' | 'estate_reports' | 'statements'): Promise<void> {
   const plan = await getEffectivePlan(client, ctx)
-  const limit = kind === 'assessments' ? plan.monthlyAssessments : plan.monthlyEstateReports
+  const limit = kind === 'assessments' ? plan.monthlyAssessments : kind === 'estate_reports' ? plan.monthlyEstateReports : plan.monthlyStatements
   if (plan.overageRule !== 'hard_cap' || limit === null) return
-  const used = Number((await client.query(
-    `SELECT count(*) AS n FROM b2b.${kind} WHERE org_id = $1 AND environment = $2 AND created_at >= ${MONTH_START}`, [ctx.orgId, ctx.environment])).rows[0].n)
+  // Statements are counted from the meter (an accepted upload), not from the table: a deleted statement was still used
+  const used = kind === 'statements'
+    ? Number((await client.query(
+      `SELECT COALESCE(sum(quantity), 0) AS n FROM b2b.usage_daily WHERE org_id = $1 AND environment = $2 AND meter = 'statements' AND day >= (${MONTH_START})::date`, [ctx.orgId, ctx.environment])).rows[0].n)
+    : Number((await client.query(
+      `SELECT count(*) AS n FROM b2b.${kind} WHERE org_id = $1 AND environment = $2 AND created_at >= ${MONTH_START}`, [ctx.orgId, ctx.environment])).rows[0].n)
   if (used >= limit) {
     throw new ApiError(402, 'PLAN_LIMIT_REACHED', `The ${plan.name} plan includes ${limit} ${kind.replace('_', ' ')} a month, and they are used up. Ask AssetMap to change the plan.`,
       { plan: plan.code, meter: kind, limit, used })
@@ -126,9 +135,11 @@ export async function planSummary(client: pg.PoolClient, ctx: TenantContext) {
   const monthToDate = {
     apiCalls: u.api_calls?.q ?? 0, apiErrors: u.api_errors?.q ?? 0, assessments, estateReports,
     llmTokens: u.llm_tokens?.q ?? 0, vendorCalls: u.vendor_calls?.q ?? 0, vendorCostPaise: u.vendor_calls?.a ?? 0,
+    statements: u.statements?.q ?? 0, statementPages: u.statement_pages?.q ?? 0, statementOcrPages: u.statement_ocr_pages?.q ?? 0,
   }
   return {
     plan, month, monthToDate,
-    remaining: { apiCalls: left(plan.monthlyApiCalls, monthToDate.apiCalls), assessments: left(plan.monthlyAssessments, assessments), estateReports: left(plan.monthlyEstateReports, estateReports), llmTokens: left(plan.monthlyLlmTokens, monthToDate.llmTokens) },
+    remaining: { apiCalls: left(plan.monthlyApiCalls, monthToDate.apiCalls), assessments: left(plan.monthlyAssessments, assessments), estateReports: left(plan.monthlyEstateReports, estateReports), llmTokens: left(plan.monthlyLlmTokens, monthToDate.llmTokens),
+      statements: left(plan.monthlyStatements, monthToDate.statements), statementPages: left(plan.monthlyStatementPages, monthToDate.statementPages), statementOcrPages: left(plan.monthlyStatementOcrPages, monthToDate.statementOcrPages) },
   }
 }

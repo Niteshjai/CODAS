@@ -5,3 +5,4 @@
 import '../packs/results.js'
 import '../webhooks/webhooks.js'
 import '../statements/service.js'
+import '../statements/sets/service.js'

@@ -10,7 +10,7 @@ import { enqueueJob } from '../packs/jobs.js'
 // Payloads are thin: ids, statuses and counts only, never financial detail or personal data. A
 // partner that needs the data fetches it through the API, where consent is checked again.
 
-export const EVENT_TYPES = ['assessment.completed', 'estate_report.completed', 'consent.revoked', 'data.refreshed', 'key.expiring'] as const
+export const EVENT_TYPES = ['assessment.completed', 'estate_report.completed', 'consent.revoked', 'data.refreshed', 'key.expiring', 'statement.analysis_completed', 'statement_set.analysis_completed'] as const
 export type EventType = typeof EVENT_TYPES[number]
 export const TEST_EVENT_TYPE = 'webhook.test'
 export const MAX_DELIVERY_ATTEMPTS = 8
@@ -21,6 +21,8 @@ export const EVENT_DESCRIPTIONS: Record<EventType, string> = {
   'consent.revoked': 'A consent was revoked: data access under it has stopped and deletion of uncovered data is queued.',
   'data.refreshed': 'New data was stored for a customer (a push, or a sandbox reset).',
   'key.expiring': 'An API key expires within 14, 7 or 1 days. Rotate it before then.',
+  'statement.analysis_completed': 'A bank statement was analysed (status analysed or failed), integrity signals included. Fetch it with GET /v1/statements/{statementId}/analysis, /integrity or /report.',
+  'statement_set.analysis_completed': 'A statement set was analysed (status completed or failed). Fetch it with GET /v1/statement-sets/{setId}.',
 }
 
 export async function createDeliveries(client: pg.PoolClient, ctx: TenantContext, eventId: string, endpointIds: string[], replayOf: string | null = null): Promise<string[]> {

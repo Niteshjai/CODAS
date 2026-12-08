@@ -33,4 +33,5 @@ export const ENCRYPTED_COLUMNS: EncryptedColumn[] = [
   { table: 'statement_analyses', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_analysis.result:${r.org_id}:${r.environment}:${r.id}` },
   // Phase 3 (migration 064): the integrity result holds ids, dates, amounts, positions and counts as evidence, never text from the document
   { table: 'statement_integrity', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_integrity.result:${r.org_id}:${r.environment}:${r.id}` },
+  { table: 'statement_sets', column: 'result_enc', key: ['id'], environmentScoped: true, aad: r => `statement_sets.result:${r.org_id}:${r.environment}:${r.id}` },
 ]

@@ -6,12 +6,13 @@ import { requireConsent } from '../consent/enforcement.js'
 import { counterpartyHash } from '../ingest/normalise.js'
 import { InternalCallError, type ClassifiedItem, type ClassifyItem } from '../internal/backendClient.js'
 import { enqueueJob, registerProcessor, type JobProcessor } from '../packs/jobs.js'
+import { emitStatementCompleted } from './events.js'
 import { meter } from '../billing/meter.js'
 import { llmTokensAvailable } from '../billing/plans.js'
 import { beginVendorCall } from '../sandbox/vendorGuard.js'
 import { breakerFor, CircuitOpenError } from '../reliability/circuitBreaker.js'
 import { gunzipSync } from 'node:zlib'
-import { tenantRows, type TenantContext } from '../tenancy/context.js'
+import { tenantContext, tenantRows, type TenantContext } from '../tenancy/context.js'
 import { classifyInBatches, type ClassifyBatchResult } from './classify.js'
 import { analyseStatement } from './analysis/engine.js'
 import { STATEMENT_ANALYSIS_METHODOLOGY } from './analysis/methodology.js'
@@ -67,7 +68,7 @@ class AiTierUnavailable extends Error {}
 const unavailable = () => new ApiError(503, 'CLASSIFIER_UNAVAILABLE', 'The transaction classifier is not available')
 
 export const processStatementAnalysis: JobProcessor = async (c, ctx, statementId, log) => {
-  const s = (await tenantRows(c, ctx, `SELECT *, period_start::text AS ps, period_end::text AS pe FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3 FOR UPDATE`, [statementId, ctx.orgId, ctx.environment]))[0]
+  const s = (await tenantRows(c, ctx, `SELECT *, period_start::text AS ps, period_end::text AS pe, application_date::text AS app_date FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3 FOR UPDATE`, [statementId, ctx.orgId, ctx.environment]))[0]
   if (!s || !['parsed', 'analysing'].includes(s.status as string)) return           // deleted meanwhile, or already done
 
   try {
@@ -178,6 +179,8 @@ export const processStatementAnalysis: JobProcessor = async (c, ctx, statementId
   // Document-integrity signals (Phase 3): risk signals for human review. A failing step never fails the job.
   const integrity = await computeAndStoreIntegrity(c, ctx, s, statementId, { rows, txns, analysis, report: report as Partial<QualityReport> }, log)
   await c.query(`UPDATE b2b.statements SET status = 'analysed', failure_code = NULL, updated_at = NOW() WHERE id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment])
+  // statement.analysis_completed: in this transaction, ids, status and the overall level only
+  await emitStatementCompleted(c, ctx, { statementId, customerId: s.customer_id as string, status: 'analysed', integrityLevel: integrity ? integrity.integrity_summary.overall_level : 'not_computed' })
   await appendAuditEvent(c, ctx.orgId, {
     action: 'statement.analysed', actorType: 'system', actorId: 'statement-analyser', environment: ctx.environment, resourceType: 'statement', resourceId: statementId,
     metadata: {
@@ -214,7 +217,8 @@ async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s:
       periodStart: (s.ps as string | null) ?? null, periodEnd: (s.pe as string | null) ?? null,
       openingBalancePaise: s.opening_balance_paise === null ? null : Number(s.opening_balance_paise), closingBalancePaise: s.closing_balance_paise === null ? null : Number(s.closing_balance_paise),
       bankId: (s.bank_detected as string | null) ?? null, inputKind: ((s.input_kind as string) || 'csv') as IntegrityInputKind,
-      referenceTime: new Date(s.created_at as string).toISOString(), rejections: (d.report.rejections ?? []).map(r => ({ code: r.code, pageNo: r.pageNo, rowNo: r.rowNo })),
+      // The application date, when the upload carried one, is the reference; the upload time is the fallback
+      referenceTime: s.app_date ? `${s.app_date as string}T00:00:00.000Z` : new Date(s.created_at as string).toISOString(), referenceKind: s.app_date ? 'application_date' : 'upload_time', rejections: (d.report.rejections ?? []).map(r => ({ code: r.code, pageNo: r.pageNo, rowNo: r.rowNo })),
       analysis: d.analysis, pdf,
     })
     const result = runIntegrity(input)
@@ -234,6 +238,8 @@ async function computeAndStoreIntegrity(c: pg.PoolClient, ctx: TenantContext, s:
 }
 
 registerProcessor('statement_analyse', processStatementAnalysis, async (c, statementId, code) => {
-  await c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $2, updated_at = NOW() WHERE id = $1 AND status IN ('parsed', 'analysing')`,
-    [statementId, /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'])
+  const failure = /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'
+  const row = (await c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $2, updated_at = NOW() WHERE id = $1 AND status IN ('parsed', 'analysing') RETURNING org_id, environment, customer_id`,
+    [statementId, failure])).rows[0]
+  if (row) await emitStatementCompleted(c, tenantContext(row.org_id as string, row.environment as 'sandbox' | 'production'), { statementId, customerId: row.customer_id as string, status: 'failed', integrityLevel: 'not_computed', failureCode: failure })
 })

@@ -56,3 +56,5 @@ export function openBlob(dek: Buffer, ctx: TenantContext, statementId: string, k
     return Buffer.concat([d.update(c.ciphertext), d.final()])
   }))
 }
+
+export const setAad = (ctx: TenantContext, setId: string) => `statement_sets.result:${ctx.orgId}:${ctx.environment}:${setId}`

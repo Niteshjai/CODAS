@@ -12,6 +12,8 @@ with an API key that has the `webhooks:manage` scope. Sandbox and production end
 | `consent.revoked` | A consent was revoked; access under it has stopped | `consentId`, `customerId`, `reason`, `revokedAt` |
 | `data.refreshed` | Data was stored for a customer (a push, or a sandbox reset) | `customerId`, `batchId`, `consentId`, `storedScopes`, `accountsStored`, `transactionsStored` |
 | `key.expiring` | An API key expires within 14, 7 or 1 days (one notice per threshold) | `keyId`, `keyPrefix`, `expiresAt`, `daysLeft` |
+| `statement.analysis_completed` | A statement's analysis finished (`status` analysed) or processing failed (`status` failed); `integrityLevel` is `clear`, `review_suggested`, `review_strongly_suggested` or `not_computed` | `statementId`, `customerId`, `status`, `integrityLevel`, `failureCode` |
+| `statement_set.analysis_completed` | A statement set's combined analysis finished (`status` completed or failed) | `statementSetId`, `customerId`, `status`, `integrityLevel`, `failureCode` |
 | `webhook.test` | You pressed "send test event" (`POST /v1/webhooks/{id}/test`) | `message`, `endpointId` |
 
 Payloads are deliberately thin: ids, statuses and counts, never financial details or personal

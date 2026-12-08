@@ -113,5 +113,5 @@ test('the documents describe every signal the detectors can raise, and the eval 
   for (const c of signalCatalogue()) assert.ok(d.includes(c.signal_code), `docs/statement-integrity.md should document ${c.signal_code}`)
   for (const det of DETECTORS) assert.ok(d.includes(det.id), `docs/statement-integrity.md should name ${det.id}`)
   assert.match(doc('statement-integrity-eval.md'), /do not predict real-world performance/i)
-  assert.match(d, /statement-integrity@1\.0\.0|statement-integrity.*1\.0\.0/)
+  assert.match(d, /statement-integrity@1\.1\.0|statement-integrity.*1\.1\.0/)
 })

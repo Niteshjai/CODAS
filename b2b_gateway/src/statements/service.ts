@@ -7,7 +7,9 @@ import { b2bConfig } from '../config/b2bConfig.js'
 import { auditActor, type ApiActor } from '../customers/customers.js'
 import { auditDataAccess, requireConsent, type ConsentGrant } from '../consent/enforcement.js'
 import { enqueueJob, registerProcessor, type JobProcessor } from '../packs/jobs.js'
-import { tenantRows, withTenant, type TenantContext } from '../tenancy/context.js'
+import { meter } from '../billing/meter.js'
+import { assertWithinPlan } from '../billing/plans.js'
+import { tenantContext, tenantRows, withTenant, type TenantContext } from '../tenancy/context.js'
 import { newDataKey, unwrapDataKey, wrapDataKey } from './crypto.js'
 import { acceptedFormat } from './fileType.js'
 import { scanOrReject } from './scanner.js'
@@ -16,6 +18,8 @@ import { SandboxError, sandboxedAnalyse, sandboxedPdfExtract, toApiError, type A
 import { deleteStatements, getBlob, getStatementSettings, putBlob, renderedPageNumbers, replaceTransactions } from './store.js'
 import { needsReview } from './parsing/parse.js'
 import { enqueueAnalysis } from './analyse.js'
+import { emitStatementCompleted } from './events.js'
+import { publicQualityReport } from './report/build.js'
 import type { InputKind, PdfExtract, QualityReport, SourceFormat } from './types.js'
 import type { UploadParts } from './multipart.js'
 
@@ -78,24 +82,26 @@ export async function receiveStatement(ctx: TenantContext, customerId: string, p
   return withTenant(ctx, async c => {
     // Consent again under a lock: a revocation between step 1 and now wins
     const grant = await requireConsent(c, ctx, customerId, { purpose: STATEMENT_PURPOSE, scopes: STATEMENT_SCOPES, mustCover: STATEMENT_SCOPES, consentId: opts.consentId, lock: true })
+    await assertWithinPlan(c, ctx, 'statements')              // a hard-capped plan refuses the upload past its monthly allowance (402 PLAN_LIMIT_REACHED)
     const dek = newDataKey()
     const id = (await c.query(`SELECT gen_random_uuid() AS id`)).rows[0].id as string
     await c.query(`
       INSERT INTO b2b.statements (id, org_id, environment, customer_id, consent_id, status, source_format, input_kind, password_protected, file_hash, size_bytes, page_count,
-                                  dek_enc, retention_until, api_key_id, request_id)
-      VALUES ($1, $2, $3, $4, $5, 'received', $6, $7, $8, $9, $10, $11, $12, NOW() + make_interval(days => $13), $14, $15)`,
+                                  dek_enc, retention_until, api_key_id, request_id, application_date)
+      VALUES ($1, $2, $3, $4, $5, 'received', $6, $7, $8, $9, $10, $11, $12, NOW() + make_interval(days => $13), $14, $15, $16)`,
     [id, ctx.orgId, ctx.environment, customerId, grant.consent.id, format, inputKind, passwordProtected, keyedHashBuffer(bytes, `statement_file:${ctx.orgId}:${ctx.environment}`),
-      bytes.length, pageCount, wrapDataKey(dek, ctx, id), settings.retentionDays, actor.apiKeyId, actor.requestId ?? null])
+      bytes.length, pageCount, wrapDataKey(dek, ctx, id), settings.retentionDays, actor.apiKeyId, actor.requestId ?? null, parts.applicationDate ?? null])
     await putBlob(c, ctx, id, dek, 'original', 0, bytes)
     if (extract) {
       await putBlob(c, ctx, id, dek, 'extract', 0, gzipSync(Buffer.from(JSON.stringify(extract), 'utf8')))
       for (const r of renders) await putBlob(c, ctx, id, dek, 'page_render', r.pageNo, Buffer.from(r.png))
     }
     await enqueueJob(c, ctx, 'statement_process', id)
+    await meter(c, ctx, 'statements', inputKind)                // an accepted upload, in the transaction that accepts it
     await appendAuditEvent(c, ctx.orgId, {
       action: 'statement.received', ...auditActor(actor), environment: ctx.environment, resourceType: 'statement', resourceId: id, consentId: grant.consent.id,
       requestId: actor.requestId ?? null, sourceIp: actor.sourceIp ?? null,
-      metadata: { sourceFormat: format, inputKind, passwordProtected, sizeKb: Math.ceil(bytes.length / 1024), pageCount },
+      metadata: { sourceFormat: format, inputKind, passwordProtected, sizeKb: Math.ceil(bytes.length / 1024), pageCount, applicationDateGiven: !!parts.applicationDate },
     })
     return { statementId: id, status: 'received' as const }
   })
@@ -122,6 +128,13 @@ export interface StatementView {
   receivedAt: string
   parsedAt: string | null
   retentionUntil: string
+  /** The date the customer applied, when the upload carried one (YYYY-MM-DD) */
+  applicationDate: string | null
+  /** The analysis (classification and cash-flow measurements) of this statement; see GET /v1/statements/{id}/analysis */
+  analysis: { status: 'pending' | 'completed' | 'failed' | 'not_available'; analysedAt: string | null; methodology: { id: string; version: string } | null }
+  /** Integrity signals (risk signals for human review); see GET /v1/statements/{id}/integrity */
+  integrity: { status: 'pending' | 'completed' | 'not_computed' | 'not_available'; overallLevel: string | null; signalCounts: { low: number; medium: number; high: number } | null; methodologyVersion: string | null; computedAt: string | null }
+  links: { analysis: string; integrity: string; report: string; transactions: string }
 }
 
 const rupees = (paise: unknown) => (paise === null || paise === undefined ? null : Number(paise) / 100)
@@ -145,7 +158,9 @@ export async function readStatement(ctx: TenantContext, statementId: string, act
   return withTenant(ctx, async c => {
     const customerId = await statementCustomer(c, ctx, statementId)
     const grant = await requireConsent(c, ctx, customerId, { purpose: STATEMENT_PURPOSE, scopes: STATEMENT_SCOPES, mustCover: STATEMENT_SCOPES, consentId: opts.consentId })
-    const r = (await tenantRows(c, ctx, `SELECT *, period_start::text AS ps, period_end::text AS pe FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
+    const r = (await tenantRows(c, ctx, `SELECT *, period_start::text AS ps, period_end::text AS pe, application_date::text AS app_date FROM b2b.statements WHERE id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
+    const an = (await tenantRows(c, ctx, `SELECT methodology_id, methodology_version, created_at FROM b2b.statement_analyses WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
+    const ig = (await tenantRows(c, ctx, `SELECT overall_level, signal_counts, methodology_version, created_at FROM b2b.statement_integrity WHERE statement_id = $1 AND org_id = $2 AND environment = $3`, [statementId, ctx.orgId, ctx.environment]))[0]
     await auditDataAccess(c, ctx, grant, actor, { endpoint: 'GET /v1/statements/{id}' })
     const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null)
     return {
@@ -157,8 +172,15 @@ export async function readStatement(ctx: TenantContext, statementId: string, act
         period: { start: (r.ps as string | null) ?? null, end: (r.pe as string | null) ?? null },
         balances: { opening: rupees(r.opening_balance_paise), closing: rupees(r.closing_balance_paise) },
         parseConfidence: r.parse_confidence === null ? null : Number(r.parse_confidence), pageCount: (r.page_count as number | null) ?? null,
-        qualityReport: r.quality_report as StatementView['qualityReport'], failureCode: (r.failure_code as string | null) ?? null,
-        receivedAt: iso(r.created_at)!, parsedAt: iso(r.parsed_at), retentionUntil: iso(r.retention_until)!,
+        qualityReport: publicQualityReport(r.quality_report) as StatementView['qualityReport'], failureCode: (r.failure_code as string | null) ?? null,
+        receivedAt: iso(r.created_at)!, parsedAt: iso(r.parsed_at), retentionUntil: iso(r.retention_until)!, applicationDate: (r.app_date as string | null) ?? null,
+        analysis: an
+          ? { status: 'completed', analysedAt: iso(an.created_at), methodology: { id: an.methodology_id as string, version: an.methodology_version as string } }
+          : { status: r.status === 'failed' ? 'failed' : r.status === 'needs_manual_review' ? 'not_available' : 'pending', analysedAt: null, methodology: null },
+        integrity: ig
+          ? { status: 'completed', overallLevel: ig.overall_level as string, signalCounts: ig.signal_counts as { low: number; medium: number; high: number }, methodologyVersion: ig.methodology_version as string, computedAt: iso(ig.created_at) }
+          : { status: an ? 'not_computed' : r.status === 'failed' || r.status === 'needs_manual_review' ? 'not_available' : 'pending', overallLevel: null, signalCounts: null, methodologyVersion: null, computedAt: null },
+        links: { analysis: `/v1/statements/${statementId}/analysis`, integrity: `/v1/statements/${statementId}/integrity`, report: `/v1/statements/${statementId}/report`, transactions: `/v1/statements/${statementId}/transactions` },
       },
     }
   })
@@ -168,9 +190,13 @@ export async function readStatement(ctx: TenantContext, statementId: string, act
 
 const PERMANENT = new Set(['FILE_UNREADABLE', 'TOO_MANY_ROWS', 'PARSE_TIMEOUT', 'PARSE_MEMORY_LIMIT'])
 
-const failStatement = (c: pg.PoolClient, ctx: TenantContext, id: string, code: string) =>
-  c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $4, updated_at = NOW() WHERE id = $1 AND org_id = $2 AND environment = $3 AND status IN ('received', 'processing')`,
-    [id, ctx.orgId, ctx.environment, /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'])
+const failStatement = async (c: pg.PoolClient, ctx: TenantContext, id: string, code: string) => {
+  const failure = /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'
+  const row = (await c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $4, updated_at = NOW() WHERE id = $1 AND org_id = $2 AND environment = $3 AND status IN ('received', 'processing') RETURNING customer_id`,
+    [id, ctx.orgId, ctx.environment, failure])).rows[0]
+  // A statement that failed before it could be analysed still ends the wait: statement.analysis_completed with status failed
+  if (row) await emitStatementCompleted(c, ctx, { statementId: id, customerId: row.customer_id as string, status: 'failed', integrityLevel: 'not_computed', failureCode: failure })
+}
 
 /**
  * statement_process: re-check consent (a revocation cancels the job and the statement is deleted),
@@ -242,6 +268,9 @@ export const processStatement: JobProcessor = async (c, ctx, statementId, log) =
   }
 
   const p = outcome.parsed
+  // Pages actually read are metered where they are read (rolled back with the job if this attempt fails)
+  if (format === 'pdf' && p.report.pagesParsed > 0) await meter(c, ctx, 'statement_pages', outcome.inputKind, p.report.pagesParsed)
+  if (outcome.inputKind === 'scanned_pdf' && source.kind === 'pdf' && source.renders.length) await meter(c, ctx, 'statement_ocr_pages', outcome.inputKind, source.renders.length)
   const status = needsReview(p) ? 'needs_manual_review' : 'parsed'
   await replaceTransactions(c, ctx, statementId, p.rows)
   await c.query(`
@@ -265,6 +294,8 @@ async function auditParsed(c: pg.PoolClient, ctx: TenantContext, statementId: st
 }
 
 registerProcessor('statement_process', processStatement, async (c, statementId, code) => {
-  await c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $2, updated_at = NOW() WHERE id = $1 AND status IN ('received', 'processing')`,
-    [statementId, /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'])
+  const failure = /^[A-Z][A-Z0-9_]{2,63}$/.test(code) ? code : 'PROCESSING_ERROR'
+  const row = (await c.query(`UPDATE b2b.statements SET status = 'failed', failure_code = $2, updated_at = NOW() WHERE id = $1 AND status IN ('received', 'processing') RETURNING org_id, environment, customer_id`,
+    [statementId, failure])).rows[0]
+  if (row) await emitStatementCompleted(c, tenantContext(row.org_id as string, row.environment as 'sandbox' | 'production'), { statementId, customerId: row.customer_id as string, status: 'failed', integrityLevel: 'not_computed', failureCode: failure })
 })

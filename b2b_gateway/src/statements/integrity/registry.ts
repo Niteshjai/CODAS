@@ -50,7 +50,9 @@ export function runIntegrity(input: IntegrityInput, detectors: Detector[] = DETE
   }
   return {
     methodology: { id: M.id, version: M.version },
-    reference: { kind: 'upload_time', time: input.referenceTime, note: 'No application date exists yet: the statement\'s upload time is the reference for future dates and for the cash-deposit window.' },
+    reference: input.referenceKind === 'application_date'
+      ? { kind: 'application_date', time: input.referenceTime, note: 'The application date sent with the upload is the reference for future dates and for the cash-deposit window.' }
+      : { kind: 'upload_time', time: input.referenceTime, note: 'No application date was sent with the upload: the statement\'s upload time is the reference for future dates and for the cash-deposit window.' },
     integrity_summary: summarise(signals, runs, detectors), signals, detector_runs: runs,
   }
 }

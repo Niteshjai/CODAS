@@ -265,7 +265,7 @@ test('window_dressing: non-salary credits in the last week against the earlier w
   assert.equal(notEvaluated(windowDressing, input(weekly.slice(0, 3), { periodEnd: day(21) })), 'PERIOD_TOO_SHORT')
 })
 
-test('cash_surge: deposits in the 30 days before the UPLOAD time (no application date exists); not evaluated when the statement does not reach it', () => {
+test('cash_surge: deposits in the 30 days before the UPLOAD time (no application date sent); not evaluated when the statement does not reach it', () => {
   const cash = (d: string, a: number) => row(d, { creditPaise: a, flags: ['cash_deposit'] })
   const rows = [row('2026-06-01', { creditPaise: 100 }), cash('2026-06-10', 1_500_000), cash('2026-09-08', 6_000_000), cash('2026-09-15', 4_500_000), cash('2026-09-25', 7_000_000), row('2026-09-30', { creditPaise: 100 })]
   const o = run(cashSurge, input(rows))
@@ -447,7 +447,7 @@ test('overall_level rule and the summary: any high is strongly suggested, any me
   assert.ok(r.integrity_summary.detectors_not_evaluated >= 8, 'the PDF detectors are listed as not evaluated for a CSV')
   assert.ok(r.detector_runs.filter(d => d.group === 'pdf').every(d => d.status === 'not_evaluated' && d.reason))
   assert.equal(r.reference.kind, 'upload_time')
-  assert.deepEqual(r.methodology, { id: 'statement-integrity', version: '1.0.0' })
+  assert.deepEqual(r.methodology, { id: 'statement-integrity', version: '1.1.0' })
   const empty = summarise([], [], DETECTORS)
   assert.equal(empty.overall_level, 'clear')
   assert.match(empty.rule, /not a statement that the document is genuine/)

@@ -96,6 +96,22 @@ Transaction classification will be deterministic rules first. An LLM tier is lim
 
 **Not implemented / left for later:** missing-page inference from sequential references (no fictional template has them; page-boundary balance jumps and page-number gaps cover missing pages), real-bank layouts and producers, an optional holiday calendar input (starts empty), read endpoints, webhooks and the console (Phases 4 and 5). No new public endpoint or error code, so the OpenAPI document and CHANGELOG are unchanged.
 
+### 14. Phase 4: report and API (migration 065)
+
+**Endpoints** (all consent-gated for purpose `bank_statement_analysis` and scope `statements`, tenant-isolated, audited with `auditDataAccess()`; reads need `statements:read`, the set POST `statements:write`): `GET /v1/statements/{id}/analysis`, `/integrity`, `/report` (JSON, or PDF with `?format=pdf`), `/transactions`; `POST /v1/customers/{id}/statement-sets`, `GET /v1/statement-sets/{id}`. A statement without an analysis answers `409 STATEMENT_NOT_ANALYSED`. A resource of another organisation or environment answers 404. Transactions are readable once parsed (classification fields null until analysed); the raw narration is returned only if the organisation's `allow_raw_narration` is on.
+
+**Report.** `buildReport` (`src/statements/report/`) assembles summary, income, obligations, cash flow, integrity, parsing quality, assumptions, freshness and methodology from the stored analysis and integrity result, plus a fixed disclaimer (decision support, human review required, not a statement about the genuineness of the document). It is generated on demand and never stored. The PDF (pdfkit, already a dependency) repeats the disclaimer on a box and in every page footer and draws two charts. A test scans the report JSON, the PDF text and every API response for the forbidden vocabulary (`FORBIDDEN_WORDING`).
+
+**Wording.** The Phase 1 quality report named the unreadable-row counts differently; they now appear as `rowsUnreadable`, `unreadableRows`, `unreadableRowsTruncated` and the warning `ROWS_UNREADABLE`, in the statement view and the report (the internal parser report is unchanged).
+
+**Application date.** The upload accepts `application_date` (YYYY-MM-DD, not before 2000, not in the future; `statements.application_date`). It becomes the reference time of the future-date and cash-surge signals; the integrity methodology moves to 1.1.0 and every result states `reference.kind`.
+
+**Statement sets** (`statement_sets`, `statement_set_members`, RLS enabled and forced, composite FKs cascading from the organisation, to the customer and consent). A set is 2 to 12 statements of ONE customer (`422 STATEMENT_SET_MIXED_CUSTOMERS` otherwise), all analysed (`409`). A job on the Postgres queue (`statement_set_analyse`) re-checks consent, then (1) drops duplicate rows of the same account over overlapping periods (date, direction, amount, balance and, when both have one, a keyed hash of the payment reference), (2) pairs a debit and a credit of equal amount within 2 days across different accounts as own-account transfers (flag `own_transfer`), (3) re-runs the analysis on the merged rows (balances are not combined across accounts) and (4) aggregates the members' integrity summaries without recomputing them. The result is gzip + field-encrypted (`statement_sets.result_enc`, AAD `statement_sets.result:<org>:<env>:<id>`, registered for key rotation). The members' FK to statements is NO ACTION, so a statement can only be deleted after the sets that contain it: retention, consent revocation and erasure delete those sets first and count them (`statement_deletions.sets_deleted`, `DeletionCounts.sets`, erasure verification check `statement_sets`). Methodology `statement-set@1.0.0`.
+
+**Webhooks and meters.** `statement.analysis_completed` (also on failure) and `statement_set.analysis_completed`, ids, status and integrity level only. Meters `statements` (per accepted upload, dimension input kind), `statement_pages` (PDF pages parsed) and `statement_ocr_pages`, with plan allowances and overage prices (placeholders) in `b2b.plans`; a hard-capped plan refuses an upload past the monthly allowance with `402 PLAN_LIMIT_REACHED`.
+
+**Not done / later:** the console view of reports (Phase 5), real-bank evaluation of any threshold, caching of reports.
+
 ## Consequences
 
 - A new class of sensitive data is stored; its safety rests on the envelope encryption, the short retention, the deletion records and the tests that look for plaintext everywhere.
@@ -103,3 +119,4 @@ Transaction classification will be deterministic rules first. An LLM tier is lim
 - Phase 2 sends narrations to the backend over the signed internal call for classification (section 12); the AI tier is off unless an organisation opts in, only in production.
 - Phase 1 has no production-grade scanner or OS-level sandbox in this repository: production must configure `STATEMENT_VIRUS_SCANNER=clamd` or uploads are refused.
 - Phase 3 adds integrity signals for human review; they are not decisions, and their thresholds are unvalidated on real statements (section 13).
+- Phase 4 exposes the results; they are decision support for human review, and statement sets add a second place where statement-derived data is stored (encrypted, deleted with the statements).

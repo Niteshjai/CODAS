@@ -2,7 +2,7 @@
 
 Phase 3 of the bank statement analyzer (ADR 0014, section 13). After a statement is parsed and analysed, the gateway runs a set of independent detectors over it and stores their result next to the analysis. **The output is risk signals for human review. It is not a conclusion about the document or the person, and nothing in it is a decision.** Every signal says what is inconsistent, shows the evidence, and lists innocent causes that produce the same pattern.
 
-Methodology: `statement-integrity@1.0.0` (`src/statements/integrity/methodology.ts`). Every threshold is part of that version; changing one is a new version, and every stored result records the version that produced it. Read access to the result arrives with the Phase 4 endpoints; this phase adds no public endpoint.
+Methodology: `statement-integrity@1.1.0` (`src/statements/integrity/methodology.ts`). Every threshold is part of that version; changing one is a new version, and every stored result records the version that produced it. The result is read with `GET /v1/statements/{statementId}/integrity` and summarised in the report (`docs/statement-report.md`).
 
 ## What a signal contains
 
@@ -45,9 +45,9 @@ A detector that cannot run for an input returns "not evaluated" with a reason co
 | `TOO_MANY_ITEMS` | A page has more text items than the overlap check examines. |
 | `EVIDENCE_NOT_CLEAN`, `DETECTOR_ERROR` | A detector's output was refused by the evidence rule, or the detector failed. |
 
-## Reference time: no application date exists yet
+## Reference time: the application date, else the upload time
 
-"Future" dates and the cash-deposit window are measured against the statement's **upload time**, because the platform has no application date yet. Evidence says so (`reference_kind: upload_time`). A statement uploaded long after it was generated will show a window that is not the time of any application.
+"Future" dates and the cash-deposit window are measured against a **reference time**. When the upload carried an `application_date` (YYYY-MM-DD, methodology 1.1.0) that date is the reference; otherwise it is the statement's **upload time**. The result states which one was used (`reference.kind`: `application_date` or `upload_time`), and so does the evidence of the two signals (`reference_kind`). A statement uploaded long after it was generated will show a window that is not the time of any application unless the application date is sent.
 
 ## Holidays
 
