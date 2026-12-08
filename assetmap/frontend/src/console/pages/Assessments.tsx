@@ -54,9 +54,9 @@ export default function Assessments() {
             <option value="">Any</option><option value="true">Needs review</option><option value="false">No review needed</option>
           </select>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid w-full gap-1.5 sm:w-auto">
           <Label htmlFor="as-customer">Customer ID</Label>
-          <Input id="as-customer" className="w-80 max-w-full font-mono" placeholder="Customer UUID" value={customerId} onChange={e => setParam('customerId', e.target.value.trim())} aria-invalid={!validCustomer} />
+          <Input id="as-customer" className="w-full font-mono sm:w-80" placeholder="Customer UUID" value={customerId} onChange={e => setParam('customerId', e.target.value.trim())} aria-invalid={!validCustomer} />
         </div>
         {filtered && <Button variant="ghost" size="sm" onClick={clear}>Clear filters</Button>}
       </div>

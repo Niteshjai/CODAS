@@ -492,7 +492,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* CENTER - Calendar */}
-                  <div className="hidden md:flex flex-1 items-center justify-center px-4">
+                  <div className="hidden lg:flex flex-1 items-center justify-center px-4">
                     <span className={`flex items-center gap-2 bg-white/5 rounded-full transition-all duration-500 ease-out ${isSidebarOpen ? 'px-4 py-1.5' : 'px-5 py-1.5'} text-white/90 border border-white/5`}>
                       <Calendar className="size-4 text-white" strokeWidth={2} />
                       <span className="text-sm font-medium whitespace-nowrap">{new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}</span>
@@ -514,7 +514,7 @@ export default function Dashboard() {
               </div>
 
               <div className="flex w-auto items-center gap-1.5 sm:gap-3 shrink-0 justify-end">
-                <div className="hidden md:flex items-center gap-2 sm:gap-4 mr-1 sm:mr-2">
+                <div className="hidden lg:flex items-center gap-2 sm:gap-4 mr-1 sm:mr-2">
                   <AnimatedNetWorthKpi summary={summary} isPrivacyMode={isPrivacyMode} delta={netWorthDelta} />
                   <div className="hidden md:block h-10 w-px bg-zinc-300/70 dark:bg-zinc-600/70" />
                   <div className="hidden md:block">
@@ -1044,8 +1044,8 @@ function FilterChip({ children, active, onClick }: { children: React.ReactNode; 
 
 function SectionHeader({ title, count, label, totalValue, children }: { title: string; count: string; label: string; totalValue?: number; children?: React.ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 mb-5 w-full">
-      <div className="flex items-baseline gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-5 w-full">
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
         <h2 className="text-[26px] font-sans font-normal tracking-tight text-zinc-900 dark:text-zinc-100">{title}</h2>
         <span className="text-sm text-zinc-500 dark:text-zinc-400 flex items-baseline gap-1.5">
           {totalValue !== undefined && (

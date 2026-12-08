@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:responsive": "playwright test -c playwright.responsive.config.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

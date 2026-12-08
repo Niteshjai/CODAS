@@ -62,9 +62,9 @@ export default function Consents() {
             <option value="">All</option><option value="active">Active</option><option value="expired">Expired</option><option value="revoked">Revoked</option>
           </select>
         </div>
-        <div className="grid gap-1.5">
+        <div className="grid w-full gap-1.5 sm:w-auto">
           <Label htmlFor="consent-customer">Customer ID</Label>
-          <Input id="consent-customer" className="w-80 max-w-full font-mono" placeholder="Customer UUID" value={customerId} onChange={e => setParam('customerId', e.target.value.trim())} aria-invalid={!validCustomer} />
+          <Input id="consent-customer" className="w-full font-mono sm:w-80" placeholder="Customer UUID" value={customerId} onChange={e => setParam('customerId', e.target.value.trim())} aria-invalid={!validCustomer} />
         </div>
         {(status || customerId) && <Button variant="ghost" size="sm" onClick={() => setParams({}, { replace: true })}>Clear filters</Button>}
       </div>

@@ -107,7 +107,7 @@ export default function UnclaimedAssets() {
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 lg:gap-10 ml-[4.5rem] sm:ml-0 w-full sm:w-auto">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-4 sm:gap-6 lg:gap-10 ml-[4.5rem] sm:ml-0 w-[calc(100%-4.5rem)] sm:w-auto">
                       <div className="flex flex-col items-start min-w-[130px]">
                         <p className="text-[13px] font-medium text-muted-foreground uppercase tracking-wider mb-1">Estimated Value</p>
                         <p className="text-xl sm:text-2xl font-bold text-[#10b981] tracking-tight">₹{asset.estimatedValue.toLocaleString('en-IN')}</p>
