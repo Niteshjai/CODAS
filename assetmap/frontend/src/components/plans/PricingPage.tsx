@@ -212,17 +212,17 @@ export const PricingPage: React.FC = () => {
           </p>
 
           <div className="mt-8 flex justify-center">
-            <div className="relative flex items-center p-1 bg-muted rounded-full border border-border">
+            <div className="relative flex max-w-full flex-col items-stretch p-1 bg-muted rounded-[1.75rem] border border-border sm:flex-row sm:items-center sm:rounded-full">
               <button
                 onClick={() => setBillingCycle('monthly')}
-                className={`relative rounded-full py-2.5 px-8 text-sm font-semibold whitespace-nowrap transition-colors ${billingCycle === 'monthly' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+                className={`relative rounded-full py-2.5 px-5 sm:px-8 text-sm font-semibold whitespace-nowrap transition-colors ${billingCycle === 'monthly' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 Monthly billing
               </button>
               <button
                 onClick={() => setBillingCycle('yearly')}
-                className={`relative rounded-full py-2.5 px-8 text-sm font-semibold whitespace-nowrap transition-colors ${billingCycle === 'yearly' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
+                className={`relative rounded-full py-2.5 px-5 sm:px-8 text-sm font-semibold whitespace-nowrap transition-colors ${billingCycle === 'yearly' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 Yearly billing <span className="ml-1.5 text-lime-600 dark:text-lime-400 font-bold">Save 25%</span>
