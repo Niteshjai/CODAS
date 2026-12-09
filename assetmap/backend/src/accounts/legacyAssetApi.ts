@@ -136,3 +136,44 @@ export async function addAncestralLandAsset(
   const existing = await pool.query('SELECT id FROM canonical_assets WHERE dedup_hash = $1 AND user_id = $2', [dedupHash, userId])
   return { assetId: existing.rows[0]?.id ?? '', created: false }
 }
+
+/** A land parcel as legacy needs it to match DigiLocker land documents. Identifiers stay encrypted. */
+export interface LandParcelRef {
+  id: string
+  surveyNumberEnc: string | null
+  khasraNumberEnc: string | null
+  village: string | null
+  district: string | null
+  state: string | null
+  digilockerDocAvailable: boolean
+}
+
+/** The user's land parcels, survey and khasra numbers encrypted as stored (legacy callers only). */
+export async function listLandParcelRefs(pool: Pool, userId: string): Promise<LandParcelRef[]> {
+  const r = await pool.query(
+    `SELECT id, survey_number_enc, khasra_number_enc, village, district, state, digilocker_doc_available
+       FROM land_records WHERE user_id = $1 ORDER BY created_at, id`, [userId])
+  return r.rows.map((x: any) => ({
+    id: x.id, surveyNumberEnc: x.survey_number_enc ?? null, khasraNumberEnc: x.khasra_number_enc ?? null,
+    village: x.village ?? null, district: x.district ?? null, state: x.state ?? null,
+    digilockerDocAvailable: x.digilocker_doc_available === true,
+  }))
+}
+
+/**
+ * Marks the user's parcels that a DigiLocker document was found for, with that document's
+ * encrypted URI. Parcels of other users are never touched. Returns how many parcels changed.
+ */
+export async function markLandDigilockerDocs(
+  pool: Pool, userId: string, matches: Array<{ landRecordId: string; uriEnc: string }>,
+): Promise<number> {
+  if (!matches.length) return 0
+  const r = await pool.query(
+    `UPDATE land_records l
+        SET digilocker_doc_available = true, digilocker_doc_uri_enc = m.uri_enc
+       FROM unnest($2::uuid[], $3::text[]) AS m(id, uri_enc)
+      WHERE l.id = m.id AND l.user_id = $1
+        AND (l.digilocker_doc_available IS DISTINCT FROM true OR l.digilocker_doc_uri_enc IS DISTINCT FROM m.uri_enc)`,
+    [userId, matches.map(m => m.landRecordId), matches.map(m => m.uriEnc)])
+  return r.rowCount ?? 0
+}

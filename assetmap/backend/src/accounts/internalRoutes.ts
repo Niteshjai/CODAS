@@ -14,6 +14,7 @@ import {
 } from './scoringInputs'
 import {
   listNomineeCandidates, getNomineeStates, getDigilockerUriEnc, addAncestralLandAsset,
+  listLandParcelRefs, markLandDigilockerDocs,
 } from './legacyAssetApi'
 import { enqueueAgentRun } from '../agent/agentRuns'
 import { PARTNER_DATA_CALLERS } from '../platform/partnerCallers'
@@ -37,6 +38,9 @@ const NomineeCandidatesQuery = z.object({
 })
 const NomineeStatesBody = z.object({ assetIds: z.array(z.string().uuid()).max(500) })
 const DigilockerQuery = z.object({ subtype: z.string().min(1).max(40) })
+const LandDigilockerDocsBody = z.object({
+  matches: z.array(z.object({ landRecordId: z.string().uuid(), uriEnc: z.string().min(1).max(4000) })).max(500),
+})
 const AncestralLandBody = z.object({
   resultId: z.string().uuid(),
   village: z.string().max(200), district: z.string().max(200), state: z.string().max(100),
@@ -131,6 +135,27 @@ export async function registerAccountsInternalRoutes(app: FastifyInstance): Prom
         return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read encrypted asset fields'))
       }
       return successResponse({ uriEnc: await getDigilockerUriEnc(pool, p.data.id, q.data.subtype) })
+    })
+
+    // DigiLocker land documents (legacy matches them to parcels, see legacy/digilockerConnect.ts):
+    // the parcels with their survey/khasra numbers still encrypted, and marking the matched ones.
+    scope.get('/users/:id/land-records/refs', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      if (!ENCRYPTED_ASSET_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read encrypted asset fields'))
+      }
+      return successResponse({ parcels: await listLandParcelRefs(pool, p.data.id) })
+    })
+
+    scope.post('/users/:id/land-records/digilocker-docs', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      const b = LandDigilockerDocsBody.safeParse(request.body)
+      if (!p.success || !b.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid request'))
+      if (!ENCRYPTED_ASSET_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not write encrypted asset fields'))
+      }
+      return successResponse({ updated: await markLandDigilockerDocs(pool, p.data.id, b.data.matches) })
     })
 
     // Family's confirmed ancestral-search lead becomes a manual land asset. Idempotent per resultId.

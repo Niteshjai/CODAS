@@ -200,3 +200,30 @@ export async function requestAgentRun(
     return null
   }
 }
+
+export interface LandParcelRef {
+  id: string
+  /** Encrypted as stored; legacy decrypts with ENCRYPTION_KEY */
+  surveyNumberEnc: string | null
+  khasraNumberEnc: string | null
+  village: string | null
+  district: string | null
+  state: string | null
+  digilockerDocAvailable: boolean
+}
+
+/** The user's land parcels with encrypted survey/khasra numbers (legacy only). */
+export async function listLandParcelRefs(userId: string, opts: { as: string }): Promise<LandParcelRef[]> {
+  const r = await serviceClient.call<{ parcels: LandParcelRef[] }>('accounts', 'GET', userPath(userId, 'land-records/refs'), { as: opts.as })
+  return r.parcels
+}
+
+/** Marks parcels a DigiLocker land document was matched to (legacy only). Returns how many changed. */
+export async function markLandDigilockerDocs(
+  userId: string, matches: Array<{ landRecordId: string; uriEnc: string }>, opts: { as: string },
+): Promise<number> {
+  const r = await serviceClient.call<{ updated: number }>('accounts', 'POST', userPath(userId, 'land-records/digilocker-docs'), {
+    as: opts.as, body: { matches }, idempotent: true, // repeating it changes nothing more
+  })
+  return r.updated
+}

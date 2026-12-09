@@ -192,6 +192,7 @@ async function makeUser(): Promise<Fixture> {
   const docKey = `erasure-test/${RUN}/${crypto.randomBytes(4).toString('hex')}`;
   await documentStore.put(docKey, Buffer.from('secret'));
   await insertRow('legacy', 'user_documents', { ...own, storage_key: docKey });
+  await insertRow('legacy', 'digilocker_connections', own);
 
   // commerce
   const plan = (await pool.query('SELECT id FROM commerce.plans LIMIT 1')).rows[0];

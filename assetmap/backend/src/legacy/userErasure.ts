@@ -24,6 +24,7 @@ export const ERASE_STEPS: readonly ErasureStep[] = [
   del('recovery_revenue'),
   del('recovery_cases'),
   del('user_documents'),
+  del('digilocker_connections'),
 ]
 
 export async function eraseUserData(client: PoolClient, userId: string): Promise<void> {

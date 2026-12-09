@@ -16,6 +16,8 @@ import { RecoveryCaseSchema, RecoveryDocumentSchema, RecoveryLegacyRequestSchema
 import { successFeeCalculator } from '../recovery/billing/successFeeCalculator'
 import { formFiller } from '../recovery/documents/formFiller'
 import * as digilocker from '../services/digilocker'
+import { connectDigilocker } from '../legacy/digilockerConnect'
+import { z } from 'zod'
 import { ROLES, PERMISSIONS } from '../config/roles'
 import { requireFeature } from '../platform/entitlements'
 import { requireStepUp } from '../platform/stepUp'
@@ -342,6 +344,30 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
     } catch (error: any) {
       request.log.error(error)
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'DigiLocker connection failed'))
+    }
+  })
+
+  // ─── POST /digilocker/complete — finish a DigiLocker consent ───
+  // Called by the frontend page Setu redirects to (/digilocker/callback?success=true&id=...):
+  // stores the connection and marks the land parcels a DigiLocker land record was found for.
+  // parcelId is the parcel the user connected from (the development mock issues its land record).
+  const DigilockerCompleteBody = z.object({
+    sessionId: z.string().min(1).max(200),
+    parcelId: z.string().uuid().optional(),
+  })
+  fastify.post('/digilocker/complete', {
+    preHandler: [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('digilocker_vault', { as: 'legacy' })]
+  }, async (request, reply) => {
+    const b = DigilockerCompleteBody.safeParse(request.body)
+    if (!b.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'sessionId is required'))
+    try {
+      const result = await connectDigilocker(request.user!.id, b.data.sessionId, {
+        parcelId: b.data.parcelId, ipAddress: request.ip, userAgent: request.headers['user-agent'],
+      })
+      return successResponse(result)
+    } catch (error: any) {
+      request.log.error({ err: error?.message }, 'DigiLocker connection failed')
+      return reply.status(502).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Could not read your DigiLocker documents. Please try again.'))
     }
   })
 
