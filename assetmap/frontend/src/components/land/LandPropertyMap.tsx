@@ -14,6 +14,7 @@ import {
 import { toast } from 'sonner';
 import LandRecordDialog from './LandRecordDialog';
 import LandValuationDialog from './LandValuationDialog';
+import { startDigilockerConnect } from '../../services/digilocker';
 import { type LandUnit, UNIT_LABELS, formatArea, formatDate, formatINR } from './landFormat';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
@@ -66,6 +67,7 @@ const ownershipColors = {
   inherited: { bg: '#E1F5EE', text: '#0F6E56', dot: '#0F6E56', label: 'Inherited' },
   joint: { bg: '#FAEEDA', text: '#854F0B', dot: '#BA7517', label: 'Joint' },
   disputed: { bg: '#FCEBEB', text: '#A32D2D', dot: '#E24B4A', label: 'Disputed' },
+  unknown: { bg: '#F1EFE8', text: '#5F5E5A', dot: '#888780', label: 'Ownership unknown' },
 };
 
 const titleStatusColors = {
@@ -73,7 +75,13 @@ const titleStatusColors = {
   dispute: { color: '#A32D2D', label: 'Dispute pending' },
   mutation_pending: { color: '#854F0B', label: 'Mutation pending' },
   encumbered: { color: '#854F0B', label: 'Encumbered' },
+  unknown: { color: '#888780', label: 'Title not verified' },
 };
+
+// The registry sync stores 'unknown' (land_records allows it); fall back to it for any other value
+// too, so one odd record can't crash the property list.
+const ownershipStyle = (t: string) => ownershipColors[t as keyof typeof ownershipColors] ?? ownershipColors.unknown;
+const titleStatusStyle = (t: string) => titleStatusColors[t as keyof typeof titleStatusColors] ?? titleStatusColors.unknown;
 
 export interface LandParcel {
   id: string;
@@ -87,8 +95,8 @@ export interface LandParcel {
   areaAcres: number;
   areaUnit: string;
   landType: string;
-  ownershipType: 'self' | 'inherited' | 'joint' | 'disputed';
-  titleStatus: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered';
+  ownershipType: 'self' | 'inherited' | 'joint' | 'disputed' | 'unknown';
+  titleStatus: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered' | 'unknown';
   registrationDate: string;
   estimatedValue: number;
   latitude: number | null;
@@ -200,6 +208,7 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
   const [showValuationModal, setShowValuationModal] = useState(false);
   const [showDigilockerModal, setShowDigilockerModal] = useState(false);
   const [isFetchingDigilocker, setIsFetchingDigilocker] = useState(false);
+  const [isConnectingDigilocker, setIsConnectingDigilocker] = useState(false);
   const [activeStateFilter, setActiveStateFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'size-asc' | 'size-desc'>('default');
   const [displayUnit, setDisplayUnit] = useState<LandUnit>('acres');
@@ -235,6 +244,18 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
       setMapZoom(13);
     }
   }
+
+  // No DigiLocker document yet: ask for DigiLocker consent. The page leaves for DigiLocker and comes
+  // back through /digilocker/callback, which matches DigiLocker land records to the parcels.
+  const handleConnectDigilocker = async (parcelId: string) => {
+    setIsConnectingDigilocker(true);
+    try {
+      await startDigilockerConnect(parcelId);
+    } catch (err: any) {
+      setIsConnectingDigilocker(false);
+      toast.error(err?.userMessage || err?.message || 'Could not open DigiLocker. Please try again.');
+    }
+  };
 
   const handleFetchDigilocker = () => {
     setIsFetchingDigilocker(true);
@@ -350,8 +371,8 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
             <div className="flex flex-col gap-2 mt-1">
               {filteredParcels.map((parcel, index) => {
                 const isSelected = selectedParcelId === parcel.id;
-                const ownStyle = ownershipColors[parcel.ownershipType];
-                const titleStatus = titleStatusColors[parcel.titleStatus];
+                const ownStyle = ownershipStyle(parcel.ownershipType);
+                const titleStatus = titleStatusStyle(parcel.titleStatus);
 
                 return (
                   <div
@@ -451,7 +472,7 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                 <Marker
                   key={parcel.id}
                   position={[parcel.latitude, parcel.longitude]}
-                  icon={createColoredMarker(ownershipColors[parcel.ownershipType].dot, index)}
+                  icon={createColoredMarker(ownershipStyle(parcel.ownershipType).dot, index)}
                   eventHandlers={{ click: () => handleSelectParcel(parcel) }}
                 >
                   <Popup className="custom-map-popup border-0 shadow-lg">
@@ -519,8 +540,8 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                   <div className="col-span-1">
                     <p className="text-[10px] text-muted-foreground mb-0.5 uppercase tracking-wider font-medium">Title Status</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <div className="size-1.5 rounded-full" style={{ backgroundColor: titleStatusColors[selectedParcel.titleStatus].color }} />
-                      <p className="text-sm font-medium text-foreground truncate">{titleStatusColors[selectedParcel.titleStatus].label}</p>
+                      <div className="size-1.5 rounded-full" style={{ backgroundColor: titleStatusStyle(selectedParcel.titleStatus).color }} />
+                      <p className="text-sm font-medium text-foreground truncate">{titleStatusStyle(selectedParcel.titleStatus).label}</p>
                     </div>
                   </div>
                   <div className="col-span-1">
@@ -556,19 +577,19 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                     <LineChartIcon className="size-3.5 group-hover:scale-110 transition-transform duration-300 text-muted-foreground group-hover:text-zinc-700 dark:group-hover:text-zinc-300" /> Get valuation report
                   </button>
                   <button
-                    disabled={!selectedParcel.digilockerDocAvailable || isFetchingDigilocker}
-                    onClick={handleFetchDigilocker}
-                    className={`flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-300 group ${selectedParcel.digilockerDocAvailable
-                      ? 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/40 hover:shadow-sm hover:-translate-y-0.5 active:scale-95 active:translate-y-0'
-                      : 'bg-muted/50 text-zinc-400 cursor-not-allowed border border-border'
-                      }`}
+                    disabled={isFetchingDigilocker || isConnectingDigilocker}
+                    onClick={selectedParcel.digilockerDocAvailable ? handleFetchDigilocker : () => { void handleConnectDigilocker(selectedParcel.id); }}
+                    title={selectedParcel.digilockerDocAvailable ? undefined : 'No DigiLocker document is linked to this property yet. Give DigiLocker consent to look for its land record.'}
+                    className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-300 group bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/40 hover:shadow-sm hover:-translate-y-0.5 active:scale-95 active:translate-y-0 disabled:opacity-70 disabled:cursor-wait disabled:hover:translate-y-0"
                   >
-                    {isFetchingDigilocker ? (
+                    {isFetchingDigilocker || isConnectingDigilocker ? (
                       <div className="size-3.5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
                     ) : (
-                      <ShieldCheck className={`size-3.5 ${selectedParcel.digilockerDocAvailable ? 'group-hover:rotate-12 transition-transform duration-300' : ''}`} />
+                      <ShieldCheck className="size-3.5 group-hover:rotate-12 transition-transform duration-300" />
                     )}
-                    {isFetchingDigilocker ? 'Fetching...' : selectedParcel.digilockerDocAvailable ? 'Fetch DigiLocker document' : 'No DigiLocker document'}
+                    {isFetchingDigilocker ? 'Fetching...'
+                      : isConnectingDigilocker ? 'Opening DigiLocker...'
+                      : selectedParcel.digilockerDocAvailable ? 'Fetch DigiLocker document' : 'Connect DigiLocker'}
                   </button>
                 </div>
               </div>

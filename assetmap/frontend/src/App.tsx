@@ -19,6 +19,7 @@ import Report from './pages/Report';
 import Profile from './pages/Profile';
 import Settings from './pages/Settings';
 import Help from './pages/Help';
+import DigilockerCallback from './pages/DigilockerCallback';
 import UnclaimedAssets from './pages/UnclaimedAssets';
 import { PricingPage } from './components/plans/PricingPage';
 import { BillingDashboard } from './components/plans/BillingDashboard';
@@ -174,6 +175,7 @@ function ConsumerApp() {
               <Route path="/" element={<Login />} />
               <Route path="/consent" element={<ProtectedRoute><ConsentFlow /></ProtectedRoute>} />
               <Route path="/consent/callback" element={<ProtectedRoute><ConsentFlow /></ProtectedRoute>} />
+              <Route path="/digilocker/callback" element={<ProtectedRoute><DigilockerCallback /></ProtectedRoute>} />
               <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
               <Route path="/asset/:id" element={<ProtectedRoute><AssetDetail /></ProtectedRoute>} />
               <Route path="/broker/:id" element={<ProtectedRoute><BrokerPortfolio /></ProtectedRoute>} />

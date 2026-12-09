@@ -99,8 +99,8 @@ export default function Dashboard() {
     dashboardQuery: query, setDashboardQuery: setQuery
   } = useAssetStore();
 
-  const activeConsent = consents?.find(c => c.status === 'ACTIVE');
-  const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') || false;
+  // A user can hold several active consents (each can add data types): any of them can carry land
+  const hasLandConsent = consents?.some(c => c.status === 'ACTIVE' && c.fiTypes?.includes('LAND_RECORDS')) || false;
 
   const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
   const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');
@@ -255,8 +255,8 @@ export default function Dashboard() {
       areaAcres: (record.area_unit === 'sqft' && record.area_value > 0) ? record.area_value / 43560 : (record.area_value || 0),
       areaUnit: 'acres',
       landType: record.land_type || 'Unknown',
-      ownershipType: record.ownership_type || 'self',
-      titleStatus: record.title_status || 'clear',
+      ownershipType: record.ownership_type || 'unknown',
+      titleStatus: record.title_status || 'unknown',
       // Missing registry fields stay empty (shown as "—"/"Unknown"), never invented
       registrationDate: record.registration_date || '',
       estimatedValue: record.estimated_value_paise ? record.estimated_value_paise / 100 : 0,
@@ -533,7 +533,8 @@ export default function Dashboard() {
             {/* Heading + CTA */}
             {activeTab === 'overview' && (
               <div className="flex flex-wrap items-center justify-between gap-y-4 gap-x-6 mb-8">
-                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4rem] leading-[0.9] tracking-tighter text-zinc-900 dark:text-zinc-100 truncate font-light min-w-0 sm:min-w-[200px] flex-1">Welcome, {firstName}</h1>
+                {/* Never truncated: long names wrap (a single long word breaks), and the line height leaves room for descenders */}
+                <h1 className="font-display text-4xl sm:text-5xl lg:text-[4rem] leading-[1.2] tracking-tighter text-zinc-900 dark:text-zinc-100 [overflow-wrap:anywhere] font-light min-w-0 sm:min-w-[200px] flex-1">Welcome, {firstName}</h1>
                 <div className="flex w-full sm:w-auto items-center gap-3 shrink-0">
                   <button
                     onClick={handleGenerateReport}
@@ -970,15 +971,16 @@ function ProfileMenu({ name, onLogout }: { name: string; onLogout: () => void })
       <button onClick={() => setOpen(v => !v)} aria-label="Profile menu" aria-expanded={open}
         className="flex items-center gap-1 sm:gap-2 bg-white dark:bg-white/10 rounded-full pl-1 pr-2 md:pr-3 py-1 shadow-sm hover:bg-zinc-100 dark:hover:bg-white/15 active:scale-[0.98] transition border border-transparent dark:border-white/10">
         <img src={advisor1} alt={name} width={32} height={32} className="size-6 sm:size-8 rounded-full object-cover" />
-        <span className="hidden md:flex flex-col items-start leading-tight">
-          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">{name}</span>
+        <span className="hidden md:flex flex-col items-start leading-tight text-left">
+          {/* Bounded width so a long name wraps instead of pushing the top bar off screen */}
+          <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100 max-w-[6rem] [overflow-wrap:anywhere]">{name}</span>
           <span className="text-[10px] text-zinc-500 dark:text-zinc-400">Codas</span>
         </span>
         <ChevronDown className={"hidden md:block size-3.5 text-zinc-500 dark:text-zinc-400 transition " + (open ? "rotate-180" : "")} strokeWidth={2} />
       </button>
       {open && (
         <div className="absolute right-0 mt-2 w-60 bg-white dark:bg-[#21253A] rounded-2xl shadow-lg ring-1 ring-black/5 dark:ring-white/10 py-2 z-30">
-          <div className="px-4 py-3 border-b border-zinc-100 dark:border-[#2E3148]"><p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{name}</p><p className="text-xs text-zinc-500 dark:text-zinc-400">Codas User</p></div>
+          <div className="px-4 py-3 border-b border-zinc-100 dark:border-[#2E3148]"><p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 [overflow-wrap:anywhere]">{name}</p><p className="text-xs text-zinc-500 dark:text-zinc-400">Codas User</p></div>
           <MenuItem onClick={() => { setOpen(false); navigate('/profile'); }} icon={<UserRound className="size-4" strokeWidth={1.75} />}>My Profile</MenuItem>
           <MenuItem onClick={() => { setOpen(false); navigate('/settings'); }} icon={<Settings className="size-4" strokeWidth={1.75} />}>Account Settings</MenuItem>
           <MenuItem onClick={() => { setOpen(false); navigate('/help'); }} icon={<HelpCircle className="size-4" strokeWidth={1.75} />}>Help & Support</MenuItem>

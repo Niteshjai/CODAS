@@ -60,7 +60,7 @@ export function registerBackgroundWorkerTests() {
       await pool.query('DELETE FROM users WHERE id = $1', [userId]).catch(() => {});
     });
 
-    it('snapshots only the newest active consent (no double count, no revoked accounts)', async () => {
+    it('counts each account once across active consents (no double count, no revoked accounts)', async () => {
       const older = await consent('ACTIVE', 3);
       const newer = await consent('ACTIVE', 0);     // a renewal: same account under both
       const revoked = await consent('REVOKED', 10);

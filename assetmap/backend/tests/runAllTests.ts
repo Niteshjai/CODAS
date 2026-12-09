@@ -40,6 +40,7 @@ import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
 import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerDevConsentTests } from './services/devConsent.test';
+import { registerMultiConsentAssetsTests } from './services/multiConsentAssets.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
 import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
@@ -62,6 +63,7 @@ import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
+import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
 async function main() {
   // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
   // devConsent.test.ts turns it on where it is under test.
@@ -116,6 +118,7 @@ async function main() {
   registerDocumentVaultTests();
   registerConsentRenewalTests();
   registerDevConsentTests();
+  registerMultiConsentAssetsTests();
   registerInsuranceCoverTests();
   registerSpendAlertTests();
   registerSpendAccountsSplitTests();
@@ -136,6 +139,7 @@ async function main() {
   registerEntitlementsTests();
   registerLegacyAssetsApiTests();
   registerUnclaimedAssetsTests();
+  registerDigilockerConnectTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();
   registerOrgMerchantMemoryTests();
