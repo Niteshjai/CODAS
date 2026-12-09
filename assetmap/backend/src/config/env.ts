@@ -11,6 +11,9 @@ const envSchema = z.object({
   PORT: z.string().default('3000'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
   MOCK_MODE: z.enum(['true', 'false']).default('false'),
+  // Outside production only: users without any consent get an all-types consent and the mock AA
+  // data when the dashboard first loads (services/accountAggregator.ts). Ignored in production.
+  DEV_MOCK_DATA: z.preprocess(v => (v === '' ? undefined : v), z.enum(['true', 'false']).default('true')),
   REDIS_URL: z.string().optional(),
   // Postgres pool sizing/timeouts (read in db/connection.ts). Keep instances × PG_POOL_MAX
   // (+ b2b gateway + agent worker) under ~80% of the server's max_connections.

@@ -2,6 +2,7 @@ import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { landRegistryService } from '../services/landRegistry'
 import { verifyAccessToken } from '../middleware/auth'
+import { devMockDataPreHandler } from '../services/accountAggregator'
 import { softDeleteLandRecord, updateLandRecordManual, insertLandRecord } from '../db/queries/landRecords'
 import { ManualLandRecordSchema } from '../models/landRecord'
 import { landCache } from '../services/landCache'
@@ -15,7 +16,7 @@ export async function landRoutes(app: FastifyInstance) {
 
   // GET all land records for authenticated user
   app.get('/land', {
-    preHandler: [verifyAccessToken, requireFeature('land_records', { as: 'accounts' })],
+    preHandler: [verifyAccessToken, devMockDataPreHandler, requireFeature('land_records', { as: 'accounts' })],
     schema: {
       querystring: {
         type: 'object',

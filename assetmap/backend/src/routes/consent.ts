@@ -1,5 +1,5 @@
 import { FastifyPluginAsync } from 'fastify';
-import { createConsentRequest, handleConsentCallback, revokeConsent, verifySetuWebhookSignature, fetchSetuConsentStatus } from '../services/accountAggregator';
+import { createConsentRequest, devMockDataPreHandler, handleConsentCallback, revokeConsent, verifySetuWebhookSignature, fetchSetuConsentStatus } from '../services/accountAggregator';
 import { ConsentCreateSchema, ConsentCallbackSchema } from '../utils/validators';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { ConsentModel } from '../models/consent';
@@ -175,7 +175,7 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // GET /api/consent — List user's consents
   // ─────────────────────────────────────────────
   fastify.get('/', {
-    preHandler: [verifyAccessToken]
+    preHandler: [verifyAccessToken, devMockDataPreHandler]
   }, async (request, reply) => {
     try {
       const consents = await ConsentModel.findByUserId(request.user!.id);
