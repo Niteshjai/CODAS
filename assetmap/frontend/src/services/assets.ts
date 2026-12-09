@@ -35,8 +35,8 @@ export interface LandRecord {
   area_value: number;
   area_unit: string;
   land_type: string;
-  ownership_type: 'self' | 'inherited' | 'joint' | 'disputed';
-  title_status: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered';
+  ownership_type: 'self' | 'inherited' | 'joint' | 'disputed' | 'unknown';
+  title_status: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered' | 'unknown';
   registration_date: string | null;
   estimated_value_paise: number;
   latitude: number | null;

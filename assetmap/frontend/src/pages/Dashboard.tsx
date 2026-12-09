@@ -255,8 +255,8 @@ export default function Dashboard() {
       areaAcres: (record.area_unit === 'sqft' && record.area_value > 0) ? record.area_value / 43560 : (record.area_value || 0),
       areaUnit: 'acres',
       landType: record.land_type || 'Unknown',
-      ownershipType: record.ownership_type || 'self',
-      titleStatus: record.title_status || 'clear',
+      ownershipType: record.ownership_type || 'unknown',
+      titleStatus: record.title_status || 'unknown',
       // Missing registry fields stay empty (shown as "—"/"Unknown"), never invented
       registrationDate: record.registration_date || '',
       estimatedValue: record.estimated_value_paise ? record.estimated_value_paise / 100 : 0,

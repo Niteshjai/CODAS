@@ -66,6 +66,7 @@ const ownershipColors = {
   inherited: { bg: '#E1F5EE', text: '#0F6E56', dot: '#0F6E56', label: 'Inherited' },
   joint: { bg: '#FAEEDA', text: '#854F0B', dot: '#BA7517', label: 'Joint' },
   disputed: { bg: '#FCEBEB', text: '#A32D2D', dot: '#E24B4A', label: 'Disputed' },
+  unknown: { bg: '#F1EFE8', text: '#5F5E5A', dot: '#888780', label: 'Ownership unknown' },
 };
 
 const titleStatusColors = {
@@ -73,7 +74,13 @@ const titleStatusColors = {
   dispute: { color: '#A32D2D', label: 'Dispute pending' },
   mutation_pending: { color: '#854F0B', label: 'Mutation pending' },
   encumbered: { color: '#854F0B', label: 'Encumbered' },
+  unknown: { color: '#888780', label: 'Title not verified' },
 };
+
+// The registry sync stores 'unknown' (land_records allows it); fall back to it for any other value
+// too, so one odd record can't crash the property list.
+const ownershipStyle = (t: string) => ownershipColors[t as keyof typeof ownershipColors] ?? ownershipColors.unknown;
+const titleStatusStyle = (t: string) => titleStatusColors[t as keyof typeof titleStatusColors] ?? titleStatusColors.unknown;
 
 export interface LandParcel {
   id: string;
@@ -87,8 +94,8 @@ export interface LandParcel {
   areaAcres: number;
   areaUnit: string;
   landType: string;
-  ownershipType: 'self' | 'inherited' | 'joint' | 'disputed';
-  titleStatus: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered';
+  ownershipType: 'self' | 'inherited' | 'joint' | 'disputed' | 'unknown';
+  titleStatus: 'clear' | 'dispute' | 'mutation_pending' | 'encumbered' | 'unknown';
   registrationDate: string;
   estimatedValue: number;
   latitude: number | null;
@@ -350,8 +357,8 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
             <div className="flex flex-col gap-2 mt-1">
               {filteredParcels.map((parcel, index) => {
                 const isSelected = selectedParcelId === parcel.id;
-                const ownStyle = ownershipColors[parcel.ownershipType];
-                const titleStatus = titleStatusColors[parcel.titleStatus];
+                const ownStyle = ownershipStyle(parcel.ownershipType);
+                const titleStatus = titleStatusStyle(parcel.titleStatus);
 
                 return (
                   <div
@@ -451,7 +458,7 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                 <Marker
                   key={parcel.id}
                   position={[parcel.latitude, parcel.longitude]}
-                  icon={createColoredMarker(ownershipColors[parcel.ownershipType].dot, index)}
+                  icon={createColoredMarker(ownershipStyle(parcel.ownershipType).dot, index)}
                   eventHandlers={{ click: () => handleSelectParcel(parcel) }}
                 >
                   <Popup className="custom-map-popup border-0 shadow-lg">
@@ -519,8 +526,8 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                   <div className="col-span-1">
                     <p className="text-[10px] text-muted-foreground mb-0.5 uppercase tracking-wider font-medium">Title Status</p>
                     <div className="flex items-center gap-1.5 mt-0.5">
-                      <div className="size-1.5 rounded-full" style={{ backgroundColor: titleStatusColors[selectedParcel.titleStatus].color }} />
-                      <p className="text-sm font-medium text-foreground truncate">{titleStatusColors[selectedParcel.titleStatus].label}</p>
+                      <div className="size-1.5 rounded-full" style={{ backgroundColor: titleStatusStyle(selectedParcel.titleStatus).color }} />
+                      <p className="text-sm font-medium text-foreground truncate">{titleStatusStyle(selectedParcel.titleStatus).label}</p>
                     </div>
                   </div>
                   <div className="col-span-1">
