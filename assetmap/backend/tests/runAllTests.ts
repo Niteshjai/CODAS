@@ -62,6 +62,9 @@ import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 async function main() {
+  // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
+  // devConsent.test.ts turns it on where it is under test.
+  process.env.DEV_MOCK_DATA = 'false';
   const startTime = Date.now();
 
   // Use real Redis when it's reachable (as the app does), so Lua-script paths (token rotation,

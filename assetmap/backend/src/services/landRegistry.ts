@@ -92,6 +92,23 @@ function getMockZoopRecords(stateCode: string): ZoopLandRecord[] {
 
 export const landRegistryService = {
 
+  /**
+   * Dev mode only: stores the mock land records (the same ones a key-less dev fetch returns)
+   * without calling Zoop, so a dev user's Property tab has data. Idempotent per record.
+   */
+  async storeDevMockLandRecords(pool: Pool, userId: string, stateCode = 'MH'): Promise<number> {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Mock land records are not available in production')
+    }
+    let stored = 0
+    for (const raw of getMockZoopRecords(stateCode)) {
+      await insertLandRecord(pool, userId, normalizeZoopRecord(raw, stateCode), raw)
+      stored++
+    }
+    await landCache.invalidateUserRecords(userId)
+    return stored
+  },
+
   async fetchAndStoreLandRecords(
     pool: Pool,
     userId: string,

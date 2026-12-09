@@ -8,7 +8,7 @@ import { InsurancePolicyModel } from '../models/insurancePolicy';
 import { getLandRecordsByUser } from '../db/queries/landRecords';
 import { pool } from '../db/connection';
 import { ConsentModel } from '../models/consent';
-import { fetchFinancialData } from '../services/accountAggregator';
+import { devMockDataPreHandler, fetchFinancialData } from '../services/accountAggregator';
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants';
 import { auditLogger } from '../services/auditLogger';
 import { logger } from '../utils/logger';
@@ -40,7 +40,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // Aggregated net worth + category breakdown
   // ─────────────────────────────────────────────
   fastify.get('/summary', {
-    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
+    preHandler: [verifyAccessToken, devMockDataPreHandler, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const userId = request.user!.id;
@@ -121,7 +121,7 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
   // All AA-fetched financial data
   // ─────────────────────────────────────────────
   fastify.get('/financial', {
-    preHandler: [verifyAccessToken, requireFeature('asset_dashboard', { as: 'accounts' })]
+    preHandler: [verifyAccessToken, devMockDataPreHandler, requireFeature('asset_dashboard', { as: 'accounts' })]
   }, async (request, reply) => {
     try {
       const assets = await AssetSnapshotModel.findByUserId(request.user!.id);

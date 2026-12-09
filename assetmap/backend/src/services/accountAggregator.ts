@@ -13,6 +13,7 @@ import { accountKeyOf, accountObject, flattenFiResponse, nomineeFlagOf, parseTra
 import { getUserContact } from '../platform/identityClient';
 import { CONSENT_DURATION_MONTHS } from '../models/consent';
 import { enqueueAgentRun } from '../agent/agentRuns';
+import { landRegistryService } from './landRegistry';
 
 /** Why an AA fetch ran: decides the agent trigger after the data is stored. Not PII. */
 export type AaFetchReason = 'consent_callback' | 'aa_refresh';
@@ -180,6 +181,76 @@ async function createDevConsent(
     redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/consent/callback?consentId=${consentId}&status=SUCCESS`,
     status: 'PENDING',
   };
+}
+
+// ─────────────────────────────────────────────
+// Dev mock data (never in production)
+// ─────────────────────────────────────────────
+
+/** Dev mode, unless DEV_MOCK_DATA=false: users without any consent get mock data automatically. */
+export function devMockDataEnabled(): boolean {
+  return isDevConsentMode() && process.env.DEV_MOCK_DATA !== 'false';
+}
+
+// One seeding attempt per user per process; concurrent dashboard requests share it
+const devMockSeeds = new Map<string, Promise<void>>();
+
+/**
+ * Dev mode only: a user who has never had a consent gets an ACTIVE consent covering every FI type,
+ * the mock AA data (bank accounts, stocks, mutual funds, insurance, NPS) and the mock land records,
+ * so the dashboard can be checked without going through the consent flow. A user who already has any consent, even a revoked one, is left
+ * alone. Failures are logged, never thrown: the request carries on without mock data.
+ */
+export async function ensureDevMockData(userId: string): Promise<void> {
+  if (!devMockDataEnabled()) return;
+  let seed = devMockSeeds.get(userId);
+  if (!seed) {
+    seed = seedDevMockData(userId).catch((error) => {
+      devMockSeeds.delete(userId);
+      logger.warn('Dev mock data seeding failed', { userId, error: (error as Error).message });
+    });
+    devMockSeeds.set(userId, seed);
+  }
+  await seed;
+}
+
+/** Route preHandler (after verifyAccessToken) that seeds dev mock data for the signed-in user. */
+export async function devMockDataPreHandler(request: { user?: { id: string } }): Promise<void> {
+  if (request.user?.id) await ensureDevMockData(request.user.id);
+}
+
+async function seedDevMockData(userId: string): Promise<void> {
+  const dateRange = consentDataRange(new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10));
+  let consentId: string | null = null;
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Serialises seeding across processes; the existence check runs inside the lock
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`dev-mock-seed:${userId}`]);
+    const existing = await client.query('SELECT 1 FROM consents WHERE user_id = $1 LIMIT 1', [userId]);
+    if (existing.rows.length === 0) {
+      consentId = randomUUID();
+      await client.query(
+        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status)
+         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'ACTIVE')`,
+        [userId, consentId, [...FI_TYPES], 'Dev mode mock data (not real accounts)', dateRange.start, dateRange.end]
+      );
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+
+  if (!consentId) return;
+  await auditLogger.log(userId, 'CONSENT_CREATED', 'consents', consentId, undefined, undefined, { devMockData: true });
+  logger.info('Dev mock data: created an all-types consent', { userId, consentId });
+  await fetchFinancialData(consentId, userId, undefined, undefined, 'consent_callback');
+  // Land records come from a separate (paid) lookup: store the mock ones directly
+  await landRegistryService.storeDevMockLandRecords(pool, userId);
 }
 
 export async function createConsentRequest(
