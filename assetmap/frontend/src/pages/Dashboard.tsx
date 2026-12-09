@@ -492,7 +492,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* CENTER - Calendar */}
-                  <div className="hidden lg:flex flex-1 items-center justify-center px-4">
+                  <div className="hidden xl:flex flex-1 items-center justify-center px-4">
                     <span className={`flex items-center gap-2 bg-white/5 rounded-full transition-all duration-500 ease-out ${isSidebarOpen ? 'px-4 py-1.5' : 'px-5 py-1.5'} text-white/90 border border-white/5`}>
                       <Calendar className="size-4 text-white" strokeWidth={2} />
                       <span className="text-sm font-medium whitespace-nowrap">{new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long' })}</span>
@@ -500,7 +500,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* RIGHT - Synced */}
-                  <div className="flex flex-1 items-center justify-end pl-2 sm:pl-4">
+                  <div className={`${isSidebarOpen ? 'flex md:hidden lg:flex' : 'flex'} flex-1 items-center justify-end pl-2 sm:pl-4`}>
                     {summary?.lastFetchedAt && (
                       <span className={`flex items-center gap-1.5 sm:gap-2 bg-lime-300 text-foreground rounded-full transition-all duration-500 ease-out px-2.5 sm:px-4 py-0.5 sm:py-1.5 shadow-[0_0_12px_rgba(190,242,100,0.3)]`}>
                         <span className="text-[10px] sm:text-sm font-bold whitespace-nowrap tracking-tight">
@@ -514,7 +514,7 @@ export default function Dashboard() {
               </div>
 
               <div className="flex w-auto items-center gap-1.5 sm:gap-3 shrink-0 justify-end">
-                <div className="hidden lg:flex items-center gap-2 sm:gap-4 mr-1 sm:mr-2">
+                <div className={`${isSidebarOpen ? 'hidden min-[1440px]:flex' : 'hidden xl:flex'} items-center gap-2 sm:gap-4 mr-1 sm:mr-2`}>
                   <AnimatedNetWorthKpi summary={summary} isPrivacyMode={isPrivacyMode} delta={netWorthDelta} />
                   <div className="hidden md:block h-10 w-px bg-zinc-300/70 dark:bg-zinc-600/70" />
                   <div className="hidden md:block">
