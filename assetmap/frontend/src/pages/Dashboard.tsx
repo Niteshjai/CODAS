@@ -99,8 +99,8 @@ export default function Dashboard() {
     dashboardQuery: query, setDashboardQuery: setQuery
   } = useAssetStore();
 
-  const activeConsent = consents?.find(c => c.status === 'ACTIVE');
-  const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') || false;
+  // A user can hold several active consents (each can add data types): any of them can carry land
+  const hasLandConsent = consents?.some(c => c.status === 'ACTIVE' && c.fiTypes?.includes('LAND_RECORDS')) || false;
 
   const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
   const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');

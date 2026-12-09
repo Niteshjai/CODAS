@@ -66,8 +66,8 @@ export async function buildReportData(pool: Pool, userId: string): Promise<Repor
     `, [userId]),
   ]);
 
-  // Same rule as GET /api/assets/summary: land counts only when the active consent covers it
-  const hasLandConsent = consents[0]?.fiTypes?.includes('LAND_RECORDS') ?? false;
+  // Same rule as GET /api/assets/summary: land counts only when an active consent covers it
+  const hasLandConsent = consents.some((c) => c.fiTypes?.includes('LAND_RECORDS'));
   const land = hasLandConsent ? await getLandRecordsByUser(pool, userId) : [];
 
   const accounts = snapshots

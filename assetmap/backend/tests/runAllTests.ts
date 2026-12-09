@@ -40,6 +40,7 @@ import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
 import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerDevConsentTests } from './services/devConsent.test';
+import { registerMultiConsentAssetsTests } from './services/multiConsentAssets.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
 import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
@@ -115,6 +116,7 @@ async function main() {
   registerDocumentVaultTests();
   registerConsentRenewalTests();
   registerDevConsentTests();
+  registerMultiConsentAssetsTests();
   registerInsuranceCoverTests();
   registerSpendAlertTests();
   registerSpendAccountsSplitTests();
