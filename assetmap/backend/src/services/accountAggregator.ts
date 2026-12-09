@@ -5,7 +5,7 @@ import { decryptPII, encryptPII } from '../utils/encryption';
 import { nomineeChecker } from './nomineeChecker';
 import { dormantAccountFinder } from './dormantAccountFinder';
 import { insuranceGapFinder } from './insuranceGapFinder';
-import { FIType, FI_TYPE_LABELS } from '../utils/constants';
+import { FIType, FI_TYPES, FI_TYPE_LABELS } from '../utils/constants';
 import { logger } from '../utils/logger';
 import { auditLogger } from './auditLogger';
 import { enqueueSpendAnalysis } from '../workers/queues';
@@ -143,6 +143,45 @@ export async function createAAHandle(
 // Create Consent Request
 // ─────────────────────────────────────────────
 
+/** Dev mode (any NODE_ENV but production): consents are mocked locally and cover every FI type. */
+export function isDevConsentMode(): boolean {
+  return process.env.NODE_ENV !== 'production';
+}
+
+/**
+ * Dev-only mock consent: stored PENDING with every FI type, whatever the user selected, so the
+ * mock data fetch returns all asset classes (and land records) once the consent page approves it
+ * through /api/consent/callback. Never reached in production.
+ */
+async function createDevConsent(
+  userId: string,
+  purpose: string,
+  dateRange: { start: string; end: string },
+  ipAddress: string,
+  userAgent: string,
+  replacesConsentId?: string
+): Promise<ConsentArtefact> {
+  if (!isDevConsentMode()) {
+    throw new Error('Mock consents are not available in production');
+  }
+  const consentId = randomUUID();
+  const fiTypes: FIType[] = [...FI_TYPES];
+
+  await pool.query(
+    `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
+     VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
+    [userId, consentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
+  );
+  await auditLogger.log(userId, 'CONSENT_CREATED', 'consents', consentId, ipAddress, userAgent);
+  logger.info('Consent request created (dev mock, all FI types)', { userId, consentId, fiTypes });
+
+  return {
+    consentId,
+    redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/consent/callback?consentId=${consentId}&status=SUCCESS`,
+    status: 'PENDING',
+  };
+}
+
 export async function createConsentRequest(
   userId: string,
   fiTypes: FIType[],
@@ -156,17 +195,12 @@ export async function createConsentRequest(
   // The server, not the client, decides where the data window ends
   const dateRange = consentDataRange(dateRangeStart);
 
-  try {
-    if (process.env.MOCK_MODE === 'true') {
-      const mockConsentId = randomUUID();
-      logger.info('Consent request created (MOCK)', { userId, consentId: mockConsentId, fiTypes });
-      return {
-        consentId: mockConsentId,
-        redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/consent/callback?id=${mockConsentId}`,
-        status: 'PENDING',
-      };
-    }
+  // MOCK_MODE (refused in production by env validation) never calls Setu
+  if (process.env.MOCK_MODE === 'true' && isDevConsentMode()) {
+    return createDevConsent(userId, purpose, dateRange, ipAddress, userAgent, replacesConsentId);
+  }
 
+  try {
     let consentId: string;
     let redirectUrl: string;
 
@@ -247,21 +281,9 @@ export async function createConsentRequest(
     });
     
     // Fallback to mock consent creation if Setu fails (e.g. invalid mock credentials in dev)
-    if (process.env.NODE_ENV !== 'production') {
+    if (isDevConsentMode()) {
       logger.warn('Falling back to mock consent creation due to Setu API failure');
-      const mockConsentId = randomUUID();
-      
-      await pool.query(
-        `INSERT INTO consents (user_id, consent_id, fi_types, purpose, date_range_start, date_range_end, status, replaces_consent_id)
-         VALUES ($1, $2, $3::fi_type[], $4, $5, $6, 'PENDING', $7)`,
-        [userId, mockConsentId, fiTypes, purpose, dateRange.start, dateRange.end, replacesConsentId ?? null]
-      );
-      
-      return {
-        consentId: mockConsentId,
-        redirectUrl: `${process.env.FRONTEND_URL || 'http://localhost:5173'}/consent/callback?consentId=${mockConsentId}&status=SUCCESS`,
-        status: 'PENDING',
-      };
+      return await createDevConsent(userId, purpose, dateRange, ipAddress, userAgent, replacesConsentId);
     }
     
     throw new Error(`Failed to create consent request: ${errMsg}`);
