@@ -64,6 +64,7 @@ import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
+import { registerDigilockerPullTests } from './legacy/digilockerPull.test';
 async function main() {
   // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
   // devConsent.test.ts turns it on where it is under test.
@@ -140,6 +141,7 @@ async function main() {
   registerLegacyAssetsApiTests();
   registerUnclaimedAssetsTests();
   registerDigilockerConnectTests();
+  registerDigilockerPullTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();
   registerOrgMerchantMemoryTests();

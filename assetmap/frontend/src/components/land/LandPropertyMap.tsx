@@ -1,23 +1,22 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { useSearchParams } from 'react-router-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
 import markerIcon from 'leaflet/dist/images/marker-icon.png';
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import {
-  ChevronDown, CheckCircle2, FileText,
+  ChevronDown, FileText,
   MapPin, ShieldCheck, LineChart as LineChartIcon,
   Map as MapIcon, X, ArrowUpDown, RefreshCw
 } from 'lucide-react';
 
-import { toast } from 'sonner';
 import LandRecordDialog from './LandRecordDialog';
 import LandValuationDialog from './LandValuationDialog';
-import { startDigilockerConnect } from '../../services/digilocker';
+import DigilockerDocumentDialog from './DigilockerDocumentDialog';
 import { type LandUnit, UNIT_LABELS, formatArea, formatDate, formatINR } from './landFormat';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../ui/dropdown-menu';
-import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 
 const DEFAULT_MAP_TILE_URL = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const DEFAULT_MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -206,9 +205,10 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
   const [selectedParcelId, setSelectedParcelId] = useState<string | null>(null);
   const [showFullRecord, setShowFullRecord] = useState(false);
   const [showValuationModal, setShowValuationModal] = useState(false);
-  const [showDigilockerModal, setShowDigilockerModal] = useState(false);
-  const [isFetchingDigilocker, setIsFetchingDigilocker] = useState(false);
-  const [isConnectingDigilocker, setIsConnectingDigilocker] = useState(false);
+  const [showDigilockerDialog, setShowDigilockerDialog] = useState(false);
+  // Parcels a DigiLocker document was downloaded for in this session (the parcels prop is not refetched)
+  const [digilockerDownloaded, setDigilockerDownloaded] = useState<Set<string>>(() => new Set());
+  const [searchParams, setSearchParams] = useSearchParams();
   const [activeStateFilter, setActiveStateFilter] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'default' | 'price-asc' | 'price-desc' | 'size-asc' | 'size-desc'>('default');
   const [displayUnit, setDisplayUnit] = useState<LandUnit>('acres');
@@ -245,25 +245,20 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
     }
   }
 
-  // No DigiLocker document yet: ask for DigiLocker consent. The page leaves for DigiLocker and comes
-  // back through /digilocker/callback, which matches DigiLocker land records to the parcels.
-  const handleConnectDigilocker = async (parcelId: string) => {
-    setIsConnectingDigilocker(true);
-    try {
-      await startDigilockerConnect(parcelId);
-    } catch (err: any) {
-      setIsConnectingDigilocker(false);
-      toast.error(err?.userMessage || err?.message || 'Could not open DigiLocker. Please try again.');
-    }
-  };
-
-  const handleFetchDigilocker = () => {
-    setIsFetchingDigilocker(true);
-    setTimeout(() => {
-      setIsFetchingDigilocker(false);
-      setShowDigilockerModal(true);
-    }, 1200);
-  };
+  // Back from DigiLocker consent (/digilocker/callback sends ?digilocker=<parcel id>): reopen the
+  // download dialog for the parcel the user started from.
+  const digilockerReturn = searchParams.get('digilocker');
+  useEffect(() => {
+    if (!digilockerReturn) return;
+    const parcel = parcels.find(p => p.id === digilockerReturn);
+    if (!parcel) return; // parcels may still be loading
+    handleSelectParcel(parcel);
+    setShowDigilockerDialog(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('digilocker');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [digilockerReturn, parcels]);
 
   // Derived states
   const uniqueStates = Array.from(new Set(parcels.map(p => p.stateCode)));
@@ -390,7 +385,7 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                         </h4>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0 pl-2">
-                        {parcel.digilockerDocAvailable && (
+                        {(parcel.digilockerDocAvailable || digilockerDownloaded.has(parcel.id)) && (
                           <ShieldCheck className="size-3.5 text-emerald-500" strokeWidth={2} />
                         )}
                         <span className="px-1.5 py-0.5 rounded-full text-[9px] font-medium" style={{ backgroundColor: ownStyle.bg, color: ownStyle.text }}>
@@ -577,19 +572,12 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
                     <LineChartIcon className="size-3.5 group-hover:scale-110 transition-transform duration-300 text-muted-foreground group-hover:text-zinc-700 dark:group-hover:text-zinc-300" /> Get valuation report
                   </button>
                   <button
-                    disabled={isFetchingDigilocker || isConnectingDigilocker}
-                    onClick={selectedParcel.digilockerDocAvailable ? handleFetchDigilocker : () => { void handleConnectDigilocker(selectedParcel.id); }}
-                    title={selectedParcel.digilockerDocAvailable ? undefined : 'No DigiLocker document is linked to this property yet. Give DigiLocker consent to look for its land record.'}
-                    className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-300 group bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/40 hover:shadow-sm hover:-translate-y-0.5 active:scale-95 active:translate-y-0 disabled:opacity-70 disabled:cursor-wait disabled:hover:translate-y-0"
+                    onClick={() => setShowDigilockerDialog(true)}
+                    title="Download this property's land record from DigiLocker"
+                    className="flex items-center justify-center gap-1.5 w-full py-2 px-3 rounded-lg text-xs font-semibold transition-all duration-300 group bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950/40 hover:shadow-sm hover:-translate-y-0.5 active:scale-95 active:translate-y-0"
                   >
-                    {isFetchingDigilocker || isConnectingDigilocker ? (
-                      <div className="size-3.5 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <ShieldCheck className="size-3.5 group-hover:rotate-12 transition-transform duration-300" />
-                    )}
-                    {isFetchingDigilocker ? 'Fetching...'
-                      : isConnectingDigilocker ? 'Opening DigiLocker...'
-                      : selectedParcel.digilockerDocAvailable ? 'Fetch DigiLocker document' : 'Connect DigiLocker'}
+                    <ShieldCheck className="size-3.5 group-hover:rotate-12 transition-transform duration-300" />
+                    Fetch DigiLocker document
                   </button>
                 </div>
               </div>
@@ -617,91 +605,14 @@ export default function LandPropertyMap({ parcels = [], isLoading = false, hasLa
         </>
       )}
 
-      {/* DigiLocker Document Modal */}
+      {/* DigiLocker land document download */}
       {selectedParcel && (
-        <Dialog open={showDigilockerModal} onOpenChange={setShowDigilockerModal}>
-          <DialogContent className="max-w-3xl p-0 overflow-hidden bg-muted/50 border-border shadow-2xl rounded-2xl">
-            <div className="bg-indigo-600 p-4 md:p-6 text-white flex justify-between items-center">
-              <div>
-                <div className="flex items-center gap-2 mb-1 text-indigo-200 uppercase tracking-widest text-xs font-bold">
-                  <ShieldCheck className="size-4" /> DigiLocker Verified
-                </div>
-                <DialogTitle className="text-xl md:text-2xl font-semibold text-white">
-                  Official Record of Rights (7/12 Extract)
-                </DialogTitle>
-              </div>
-              <img src="https://upload.wikimedia.org/wikipedia/commons/thumb/c/c5/DigiLocker_logo.png/600px-DigiLocker_logo.png" alt="DigiLocker" className="h-8 md:h-10 opacity-90" />
-            </div>
-
-            <div className="p-6 md:p-8 space-y-6">
-              <div className="bg-card border-2 border-border shadow-sm p-8 rounded-lg relative overflow-hidden">
-                <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 opacity-[0.03] pointer-events-none">
-                  <ShieldCheck className="w-96 h-96" />
-                </div>
-
-                <div className="flex justify-between items-start border-b border-border pb-6 mb-6">
-                  <div>
-                    <h2 className="text-2xl font-serif text-foreground font-bold mb-2">Government of {selectedParcel.state}</h2>
-                    <p className="text-zinc-600 dark:text-zinc-400 text-sm">Revenue Department</p>
-                  </div>
-                  <div className="text-right">
-                    <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-bold rounded-full border border-emerald-200 dark:border-emerald-800/60">
-                      <CheckCircle2 className="size-3.5" /> Digitally Signed
-                    </div>
-                    <p className="text-xs text-zinc-400 mt-2 font-mono">ID: DL-{Math.random().toString(36).substr(2, 9).toUpperCase()}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-y-6 gap-x-12 relative z-10">
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Owner Name</p>
-                    <p className="text-base font-bold text-foreground">{(selectedParcel as any).ownerName}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Survey / Khasra No.</p>
-                    <p className="text-base font-bold text-foreground">{selectedParcel.surveyNumber || selectedParcel.khasraNumber}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Area</p>
-                    <p className="text-base font-bold text-foreground">{selectedParcel.areaAcres} Acres</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground uppercase font-semibold mb-1">Village & District</p>
-                    <p className="text-base font-bold text-foreground">{selectedParcel.village}, {selectedParcel.district}</p>
-                  </div>
-                </div>
-
-                <div className="mt-8 pt-6 border-t border-border flex items-center gap-3 relative z-10">
-                  <div className="size-16 border-2 border-indigo-100 dark:border-indigo-800/60 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 flex items-center justify-center text-indigo-400">
-                    <span className="text-[10px] uppercase font-bold transform -rotate-45 tracking-widest">Valid</span>
-                  </div>
-                  <div>
-                    <p className="text-xs text-muted-foreground font-medium">This document is digitally signed by the authorized revenue officer.</p>
-                    <p className="text-xs text-zinc-400 mt-1 font-mono">Timestamp: {new Date().toLocaleString()}</p>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-3 pt-2">
-                <button
-                  onClick={() => setShowDigilockerModal(false)}
-                  className="px-4 py-2 text-sm font-semibold text-zinc-600 dark:text-zinc-400 hover:text-foreground transition"
-                >
-                  Close
-                </button>
-                <button
-                  onClick={() => {
-                    toast.success('Document downloaded successfully.');
-                    setShowDigilockerModal(false);
-                  }}
-                  className="px-4 py-2 bg-indigo-600 text-white text-sm font-semibold rounded-lg hover:bg-indigo-700 shadow-sm transition active:scale-95 flex items-center gap-2"
-                >
-                  <FileText className="size-4" /> Download PDF
-                </button>
-              </div>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <DigilockerDocumentDialog
+          parcel={selectedParcel}
+          open={showDigilockerDialog}
+          onOpenChange={setShowDigilockerDialog}
+          onDownloaded={(id) => setDigilockerDownloaded(prev => new Set(prev).add(id))}
+        />
       )}
     </div>
   );
