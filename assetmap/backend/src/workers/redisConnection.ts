@@ -1,7 +1,8 @@
 // BullMQ connection options shared by the queue workers.
-// BullMQ needs maxRetriesPerRequest: null; rediss:// URLs (e.g. Azure Cache for Redis) need TLS.
+// BullMQ needs maxRetriesPerRequest: null; rediss:// URLs (e.g. Upstash) need TLS.
+// Same choice as src/db/connection.ts: REDIS_URL whenever it is set, else REDIS_HOST/REDIS_PORT.
 export function getRedisConnection() {
-  if (process.env.NODE_ENV !== 'development' && process.env.REDIS_URL) {
+  if (process.env.REDIS_URL) {
     try {
       const u = new URL(process.env.REDIS_URL);
       return {

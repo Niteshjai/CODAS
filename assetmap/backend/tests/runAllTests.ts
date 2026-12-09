@@ -36,6 +36,7 @@ import { registerAgentRunsTests } from './services/agentRuns.test';
 import { registerAgentDataReaderTests } from './services/agentDataReaders.test';
 import { Queue } from 'bullmq';
 import { getRedisConnection } from '../src/workers/redisConnection';
+import { registerRedisConnectionTests } from './runtime/redisConnection.test';
 import { setAgentQueueForTests, AgentQueueLike } from '../src/agent/agentRuns';
 import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
@@ -97,6 +98,7 @@ async function main() {
   registerAlertServiceTests();
   registerOtpGuardAndStoreTests();
   registerSessionStoreTests();
+  registerRedisConnectionTests();
   registerAuditLoggerTests();
   registerLoanEligibilityTests();
   registerLoanScoringInputsTests();

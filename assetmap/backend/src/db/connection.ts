@@ -86,9 +86,11 @@ const localRedisOptions: RedisOptions = {
   port: parseInt(process.env.REDIS_PORT ?? '6379', 10),
 };
 
-export const redis = process.env.NODE_ENV === 'development'
-  ? new Redis({ ...redisClientOptions, ...localRedisOptions })
-  : new Redis(process.env.REDIS_URL || 'redis://localhost:6379', redisClientOptions);
+// REDIS_URL wins whenever it is set, in development too (rediss:// turns on TLS, as hosted Redis
+// such as Upstash needs); without it, REDIS_HOST/REDIS_PORT (default 127.0.0.1:6379).
+export const redis = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, redisClientOptions)
+  : new Redis({ ...redisClientOptions, ...localRedisOptions });
 
 redis.on('error', (err) => {
   if (redisAvailable) {
