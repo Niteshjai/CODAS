@@ -145,6 +145,7 @@ export function registerDataOwnershipTests() {
         "WITH latest AS (SELECT 1) SELECT * FROM latest JOIN users u ON 1=1 JOIN unclaimed_assets a ON 1=1\n" +
         "SELECT * FROM jsonb_array_elements(x) JOIN pg_roles r ON 1=1 JOIN information_schema.tables t ON 1=1\n" +
         "SELECT * FROM commerce.user_current_plan; UPDATE mystery_table SET a = 1\n" +
+        "UPDATE users SET a = 1 WHERE a IS DISTINCT FROM true AND b IS NOT DISTINCT FROM m.uri_enc\n" +
         "throw new Error('Failed to load from server') // FROM ghost_table";
       expect(findUnknownTableRefs(src, new Set(['user_current_plan'])).join(',')).toBe('mystery_table,unclaimed_assets');
       expect(parseSqlViews('CREATE OR REPLACE VIEW commerce.user_current_plan AS SELECT 1').join(',')).toBe('commerce.user_current_plan,user_current_plan');

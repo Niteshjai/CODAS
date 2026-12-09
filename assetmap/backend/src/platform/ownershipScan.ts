@@ -136,8 +136,9 @@ export function parseSqlViews(sql: string): string[] {
 }
 
 // Stricter than TABLE_RE on purpose: the codebase writes SQL keywords in upper case and identifiers
-// in lower case, so this skips prose such as "Failed to load from server".
-const SQL_REF_RE = /\b(?:FROM|JOIN|INTO|UPDATE)\s+(?:ONLY\s+)?("?[a-z_][a-z0-9_]*"?(?:\."?[a-z_][a-z0-9_]*"?)?)(\s*\()?/g;
+// in lower case, so this skips prose such as "Failed to load from server". `IS [NOT] DISTINCT FROM
+// <value>` is a comparison, not a relation.
+const SQL_REF_RE = /\b(?<!\bDISTINCT\s+)(?:FROM|JOIN|INTO|UPDATE)\s+(?:ONLY\s+)?("?[a-z_][a-z0-9_]*"?(?:\."?[a-z_][a-z0-9_]*"?)?)(\s*\()?/g;
 const CTE_RE = /\b([a-z_][a-z0-9_]*)\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/gi;
 
 /**
