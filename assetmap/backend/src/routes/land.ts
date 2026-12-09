@@ -1,6 +1,6 @@
 import { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { landRegistryService } from '../services/landRegistry'
+import { landRegistryService, LandProviderUnavailableError } from '../services/landRegistry'
 import { verifyAccessToken } from '../middleware/auth'
 import { devMockDataPreHandler } from '../services/accountAggregator'
 import { softDeleteLandRecord, updateLandRecordManual, insertLandRecord } from '../db/queries/landRecords'
@@ -115,17 +115,25 @@ export async function landRoutes(app: FastifyInstance) {
     },
     handler: async (request, reply) => {
       const body = request.body as Record<string, any>
-      const result = await landRegistryService.fetchAndStoreLandRecords(
-        pool, request.user!.id,
-        {
-          name: body.name,
-          state: body.state,
-          stateCode: body.stateCode,
-          district: body.district,
-          taluka: body.taluka,
-        },
-        'user_request'
-      )
+      let result
+      try {
+        result = await landRegistryService.fetchAndStoreLandRecords(
+          pool, request.user!.id,
+          {
+            name: body.name,
+            state: body.state,
+            stateCode: body.stateCode,
+            district: body.district,
+            taluka: body.taluka,
+          },
+          'user_request'
+        )
+      } catch (err) {
+        if (err instanceof LandProviderUnavailableError) {
+          return reply.status(503).send({ success: false, error: { code: 'LAND_PROVIDER_UNAVAILABLE', message: err.message } })
+        }
+        throw err
+      }
       return {
         success: true,
         data: {
