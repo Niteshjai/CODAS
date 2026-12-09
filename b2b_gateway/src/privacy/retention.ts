@@ -3,6 +3,7 @@ import { ApiError } from '../http/errors.js'
 import { appendAuditEvent } from '../audit/auditLog.js'
 import { platformPool } from '../db/tenantPool.js'
 import { deleteStatements } from '../statements/store.js'
+import { recordRetentionSweep } from '../statements/retentionStatus.js'
 import { ENVIRONMENTS, tenantContext, withPlatformTenant, withTenant, type Environment, type TenantContext } from '../tenancy/context.js'
 
 // Retention policy per org and environment (migration 052). The institution, as data fiduciary,
@@ -98,6 +99,8 @@ export async function sweepRetention(): Promise<{ resultsWithdrawn: number; webh
     const r = await withTenant(ctx, c => applyRetention(c, ctx))
     for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r[k]
   }
+  // Only a sweep that reached the end counts: the statement_retention health check reads this marker
+  await recordRetentionSweep()
   return totals
 }
 

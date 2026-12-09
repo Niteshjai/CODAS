@@ -18,7 +18,7 @@ const gatewayUrl = (process.env.GATEWAY_URL ?? 'http://localhost:3001').replace(
 const asJson = process.argv.includes('--json')
 
 await initKeyProvider()
-registerBuiltinChecks({ pool, redis })
+registerBuiltinChecks({ pool, redis, includePlatformChecks: true })
 registerTenancyChecks({ includePlatformChecks: true })
 
 // A running gateway is optional (CI runs this before starting one), so it only warns

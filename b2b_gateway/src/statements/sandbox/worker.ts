@@ -29,6 +29,7 @@ export type WorkerRequest =
   | { op: 'analyse'; source: { kind: 'pdf'; extract: PdfExtract; renders: { pageNo: number; png: Uint8Array }[] } | { kind: 'tabular'; format: 'csv' | 'xlsx'; bytes: Uint8Array }
       ocrLangPath: string | null; threshold: number; maxRows: number }
   | { op: 'probe_capabilities' }
+  | { op: 'probe_ocr'; ocrLangPath: string | null }   // health check: the OCR engine and its local data load
   | { op: 'probe_spin' }     // tests only: never returns, to prove the wall-clock limit
   | { op: 'probe_alloc' }    // tests only: allocates until the heap limit, to prove the memory limit
 
@@ -50,6 +51,13 @@ async function handle(req: WorkerRequest): Promise<unknown> {
       try { results[name] = String(fn()) } catch (err) { results[name] = (err as Error).message }
     }
     return results
+  }
+
+  if (req.op === 'probe_ocr') {
+    const { TesseractOcrEngine, defaultLangPath } = await import('./ocr.js')
+    const engine = new TesseractOcrEngine(req.ocrLangPath ?? defaultLangPath())
+    if (!(await engine.available())) return 'unavailable'
+    try { await engine.warm(); return 'ready' } finally { await engine.close() }
   }
 
   if (req.op === 'pdf_extract') {

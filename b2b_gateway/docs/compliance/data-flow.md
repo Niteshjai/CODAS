@@ -39,10 +39,13 @@ flowchart LR
 | API keys (keyed hash, encrypted signing secret) | `api_keys` | RLS; never deleted (audit) | Indefinitely (revoked keys inert) |
 | Audit events (ids, actions, metadata without PII) | `audit_events` | RLS; append-only, hash-chained | Audit retention (see gap: no purge procedure yet) |
 | LLM usage (tokens, model, outcome; no content) | `llm_usage` | RLS | Indefinitely (billing) |
+| Uploaded bank statements (ADR 0014: file, extracted text, page images; account number masked, keyed hash) | `statements`, `statement_blobs` | RLS; files and extracts AES-GCM under a per-statement key wrapped by the field key | The organisation's statement retention (default 30 days), consent end or erasure; a deletion record (ids and counts) remains |
+| Statement transactions (narration, reference, merchant), analyses, integrity results, sets, signals, reviews, overrides | `statement_transactions`, `statement_analyses`, `statement_integrity`, `statement_sets`, `statement_signals`, `statement_signal_reviews`, `statement_overrides` | RLS; narrations, references, merchants, results and reviewer notes field-encrypted | With the statement |
+| Organisation merchant memory (HMAC key of organisation + merchant; category) | backend `spend.org_merchant_memory` | Keyed, no merchant text, never used for the shared map | Not deleted with statements; an operator step at organisation closure (ADR 0014) |
 | Rate-limit counters, cached key records | Redis | Short TTLs (60-90 s; day counters 25 h) | Expiry |
 
 Never stored: Aadhaar, PAN, mobile numbers, emails of customers, full account numbers, transaction
-narrations, raw pushed payloads, LLM prompts or responses, webhook response bodies.
+narrations (the one bounded exception is an uploaded bank statement, above), raw pushed payloads, LLM prompts or responses, webhook response bodies.
 
 ## Trust boundaries
 

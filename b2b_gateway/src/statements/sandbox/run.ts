@@ -67,6 +67,11 @@ export function probeSandboxCapabilities(): Promise<Record<string, string>> {
   return runWorker<Record<string, string>>({ op: 'probe_capabilities' })
 }
 
+/** Health check: can the OCR engine load its local language data inside the sandbox? 'unavailable' when the data is missing. */
+export function probeOcr(timeoutMs: number): Promise<'ready' | 'unavailable'> {
+  return runWorker<'ready' | 'unavailable'>({ op: 'probe_ocr', ocrLangPath: b2bConfig().statements.ocrLangPath }, { timeoutMs })
+}
+
 /** Scanned PDFs are OCR'd up to this many pages (renders are stored encrypted, one blob per page). */
 export const ocrMaxPages = () => 30
 

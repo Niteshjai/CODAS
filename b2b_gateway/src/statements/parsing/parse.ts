@@ -30,7 +30,7 @@ export interface ParseOptions {
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000
 
-function continuity(rows: ParsedRow[], newestFirst: boolean): { checked: number; agree: number; disagreeing: ParsedRow[] } {
+export function continuity(rows: ParsedRow[], newestFirst: boolean): { checked: number; agree: number; disagreeing: ParsedRow[] } {
   let checked = 0
   let agree = 0
   const disagreeing: ParsedRow[] = []

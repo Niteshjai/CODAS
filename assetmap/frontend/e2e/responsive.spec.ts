@@ -94,6 +94,8 @@ const ROUTES: RouteDef[] = [
 ]
 
 const openIf = (selector: string) => (p: Page) => clickIf(p, selector)
+// Set by the console setup below (RESP_CONSOLE=1) before any console route is visited
+let consoleStatementId = ''
 const CONSOLE_PUBLIC: RouteDef[] = [
   { name: 'console-login', path: '/console/login', unauth: true },
   { name: 'console-accept-invite', path: '/console/accept-invite', unauth: true },
@@ -106,6 +108,10 @@ const CONSOLE_ROUTES: RouteDef[] = [
   { name: 'console-customers', path: '/console/customers' },
   { name: 'console-assessments', path: '/console/assessments' },
   { name: 'console-billing', path: '/console/billing' },
+  // Statement pages: the detail page is for the analysed synthetic PDF statement the gateway fixture seeds (consoleStatementId)
+  { name: 'console-statements', path: '/console/statements', interactions: [{ name: 'upload-dialog', run: openIf('button:has-text("Upload statement")') }] },
+  { name: 'console-statement-detail', path: () => `/console/statements/${consoleStatementId}`, interactions: [{ name: 'show-on-page', run: openIf('button:has-text("Show on the page")') }] },
+  { name: 'console-statement-review-stats', path: '/console/statement-review-stats' },
   { name: 'console-audit', path: '/console/audit' },
   { name: 'console-team', path: '/console/team', interactions: [{ name: 'invite', run: openIf('button:has-text("Invite member")') }] },
   { name: 'console-branding', path: '/console/branding' },
@@ -322,8 +328,9 @@ if (process.env.RESP_CONSOLE) {
     test.beforeAll(async ({ browser }) => {
       const line = fixture('create').split(/\r?\n/).map((l) => l.trim()).find((l) => l.startsWith('E2E_ORG {'))
       if (!line) throw new Error('the gateway fixture did not create an organisation')
-      const org = JSON.parse(line.slice('E2E_ORG '.length)) as { orgId: string; inviteUrl: string }
+      const org = JSON.parse(line.slice('E2E_ORG '.length)) as { orgId: string; inviteUrl: string; statementId: string }
       orgId = org.orgId
+      consoleStatementId = org.statementId
       try {
         execFileSync('npm', ['run', 'org', '--', 'seed-sandbox', orgId], { cwd: GATEWAY_DIR, encoding: 'utf8', shell: process.platform === 'win32', stdio: 'ignore' })
       } catch { /* sandbox data is optional */ }

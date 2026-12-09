@@ -132,7 +132,21 @@ Transaction classification will be deterministic rules first. An LLM tier is lim
 
 **/v1 changes (additive).** The analysis response gains `revision` and `overrideCount`; integrity signals gain `signal_key` and `review`; transactions gain `override`.
 
-**Deviations and limits.** (1) `spend.org_merchant_memory` has no RLS or foreign key: the spend roles do not use the gateway's tenant session variables, so isolation is by key (org and environment are part of the primary key and every internal query), not by policy. (2) Reviewer statistics cover only statements still held (default 30-day retention), because signals and reviews are deleted with their statement. (3) The gateway has no organisation-deletion path yet: calling `deleteOrgMerchantMemory` from it is a TODO (the route and client exist). (4) Reviewer notes are visible to members with `statements:review` only.
+**Deviations and limits.** (1) `spend.org_merchant_memory` has no RLS or foreign key: the spend roles do not use the gateway's tenant session variables, so isolation is by key (org and environment are part of the primary key and every internal query), not by policy. (2) Reviewer statistics cover only statements still held (default 30-day retention), because signals and reviews are deleted with their statement. (3) The gateway has no organisation-deletion path, so `deleteOrgMerchantMemory` is an operator step (section 16). (4) Reviewer notes are visible to members with `statements:review` only.
+
+### 16. Phase 6: testing, isolation decision, health, performance
+
+**Tests.** Property tests (`fast-check`, MIT, fixed seed, 200 runs) cover continuity, date and amount parsing. Fuzz tests generate a corpus of malformed and hostile PDFs, CSVs and XLSX files at test time, plus a bounded fixed-seed mutation run, and assert every input ends as a clean status or a `SandboxError` with a closed code. `matrix.test.ts` is the access matrix: every /v1 and console statement route against missing credentials, wrong scope or role, cross-organisation, cross-environment, missing, revoked and expired consent, and retention across every table with a `statement_id` column. `docs/statement-testing.md` holds the coverage matrix.
+
+**Parser isolation decision.** The parser stays on `worker_threads` with resource limits, a wall-clock timeout, a minimal environment and network and child-process stubs. This is process-level isolation, not an OS sandbox. Node's permission model (`--permission`) was evaluated on the installed Node v26.13.0 and not adopted. Evidence: it denies fs, child-process and worker access for plain scripts, but `@napi-rs/canvas` (page rendering) fails without `--allow-addons`, which Node itself warns can invalidate the model; tesseract.js needs `--allow-worker`; and `tsx` fails under it (it writes a probe file and checks case-swapped paths), so it would need a precompiled pipeline. The two flags needed would weaken the model for the code it is meant to contain. OS-level isolation (a container with no network, a read-only file system, seccomp and cgroup limits) is recommended for production and is not provided by this repository.
+
+**Health checks.** `statement_queue` (advisory: backlog or age is an operations signal, not a data-safety fault), `statement_ocr` (advisory: OCR is optional and degrades to manual review), `statement_retention` (advisory: warns on sweep age or overdue statements; reads a Redis marker written by `sweepRetention`, so no migration 068 was needed), `statement_encryption` (critical, platform and CLI mode only: a statement stored without working encryption is a data-protection failure). Only queue and OCR feed the public `/status` component.
+
+**Performance.** See `docs/statement-performance.md` (50-page PDF, 5 runs, median and max, machine stated; `npm run statements:perf`).
+
+**Organisation closure (item 9).** The gateway has no organisation closure or deletion path (statuses are pending_review, active, suspended; test-org cleanup is test-only), so there is nothing to hook `deleteOrgMerchantMemory` into. It is an operator step: when an organisation is closed, an operator calls `POST /internal/spend/org-merchant-memory/delete` (`BackendClient.deleteOrgMerchantMemory`) for that organisation. This replaces deviation (3) above.
+
+**Remaining.** Everything in `docs/statement-verification-status.md` that needs real statements, real scanners and OS-level isolation.
 
 ## Consequences
 
@@ -143,3 +157,4 @@ Transaction classification will be deterministic rules first. An LLM tier is lim
 - Phase 3 adds integrity signals for human review; they are not decisions, and their thresholds are unvalidated on real statements (section 13).
 - Phase 4 exposes the results; they are decision support for human review, and statement sets add a second place where statement-derived data is stored (encrypted, deleted with the statements).
 - Phase 5 stores reviewers' work (outcomes, overrides, encrypted notes) with the statement and deletes it with the statement; organisation merchant memory is a separate, pseudonymous store that outlives statements and is never used for global learning (section 15).
+- Phase 6 adds property, fuzz and access-matrix tests, health checks and measured performance; the parser isolation is process-level only (section 16), and real-world accuracy remains unverified.

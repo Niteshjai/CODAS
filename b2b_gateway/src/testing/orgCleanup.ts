@@ -10,6 +10,20 @@ import { platformPool } from '../db/tenantPool.js'
  */
 export async function destroyTestOrgs(orgIds: string[]): Promise<void> {
   if (!orgIds.length) return
+  // Background writes that outlive a test file (the buffered API-call meter flush, a job finishing)
+  // can lock the same organisation rows; Postgres then aborts one side with a deadlock. The delete is
+  // safe to repeat, so retry a few times before failing the file.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await destroyOnce(orgIds)
+    } catch (err) {
+      if ((err as { code?: string }).code !== '40P01' || attempt >= 3) throw err
+      await new Promise(r => setTimeout(r, 200 * attempt))
+    }
+  }
+}
+
+async function destroyOnce(orgIds: string[]): Promise<void> {
   const client = await platformPool().connect()
   try {
     await client.query('BEGIN')

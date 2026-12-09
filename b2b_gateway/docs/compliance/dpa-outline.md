@@ -20,7 +20,9 @@ directions for regulated entities and outsourcing, and CERT-In directions.
 - Data principals: the Institution's customers (pseudonymous to AssetMap).
 - Data: account and holding details (no full account numbers), balances and values, categorised
   transactions (no narrations), insurance and liability details, self-declared property information.
-- Not processed: Aadhaar, PAN, contact details, narrations (refused or dropped at ingestion).
+- Not processed: Aadhaar, PAN, contact details, narrations (refused or dropped at ingestion), **except** in the
+  optional bank statement analysis feature, where an uploaded statement, its account number (masked on read)
+  and its narrations are stored encrypted for the organisation's statement retention period (ADR 0014).
 
 ## 4. Institution obligations
 - Lawful basis and valid consent for each customer and purpose; notice to data principals.
