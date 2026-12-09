@@ -3,10 +3,15 @@ import * as path from 'path';
 import { describe, it, expect } from '../testFramework';
 import { MODULE_OWNERS, ownerOfModule, ownerOfTable, TABLE_OWNERS, SERVICES, SEARCH_PATH, schemaOfTable } from '../../src/platform/ownership';
 import { pool } from '../../src/db/connection';
-import { findImports, findTableRefs, parseSqlTables, scanFile } from '../../src/platform/ownershipScan';
+import { findImports, findTableRefs, findUnknownTableRefs, parseSqlTables, parseSqlViews, scanFile } from '../../src/platform/ownershipScan';
 import { listSourceFiles, listSqlFiles, readBaseline, scanTree } from '../../src/platform/ownershipTree';
 
 const HOW = "Call the owning service's internal API or consume its events instead (see docs/microservices-plan.md).";
+
+/** Tables the code queries on purpose although no migration creates them, each with the reason. */
+const KNOWN_MISSING_TABLES: Record<string, string> = {
+  digilocker_tokens: 'agent-worker fetchDocuments.ts treats the missing table (42P01) as "DigiLocker not set up"',
+};
 
 export function registerDataOwnershipTests() {
   describe('data ownership: tables and modules', () => {
@@ -19,6 +24,25 @@ export function registerDataOwnershipTests() {
       }
       expect(missing.join(', ')).toBe('');
       expect(Object.keys(TABLE_OWNERS).length).toBeGreaterThan(80);
+    });
+
+    it('every table the code queries is created by a migration and owned', () => {
+      // The ratchet below only sees tables ownership.ts knows, so a query on a table that no
+      // migration creates (it fails on every fresh database, and no service's eraser covers it)
+      // went unnoticed: public.unclaimed_assets did. Views created by migrations count as known.
+      const known = new Set<string>();
+      for (const f of listSqlFiles()) for (const v of parseSqlViews(fs.readFileSync(f, 'utf8'))) known.add(v);
+      const unknown: string[] = [];
+      const seenMissing = new Set<string>();
+      for (const f of listSourceFiles()) {
+        for (const t of findUnknownTableRefs(fs.readFileSync(f.abs, 'utf8'), known)) {
+          if (KNOWN_MISSING_TABLES[t]) seenMissing.add(t);
+          else unknown.push(`${t} (${f.rel})`);
+        }
+      }
+      expect(unknown.length ? 'Queried but no migration creates it or ownership.ts has no owner: ' + unknown.join(', ') : '').toBe('');
+      const stale = Object.keys(KNOWN_MISSING_TABLES).filter(t => !seenMissing.has(t));
+      expect(stale.length ? 'No longer queried, remove from KNOWN_MISSING_TABLES: ' + stale.join(', ') : '').toBe('');
     });
 
     it('every source file has exactly one module owner', () => {
@@ -114,6 +138,16 @@ export function registerDataOwnershipTests() {
       expect(scanFile('spend/spendAlerts', 'DELETE FROM audit_logs').length).toBe(1);
       expect(scanFile('routes/logs', 'SELECT * FROM audit_logs').length).toBe(0);
       expect(scanFile('services/auditLogger', 'SELECT * FROM audit_logs').length).toBe(0);
+    });
+
+    it('reports queried relations nobody owns, but not CTEs, functions, catalogs or known views', () => {
+      const src =
+        "WITH latest AS (SELECT 1) SELECT * FROM latest JOIN users u ON 1=1 JOIN unclaimed_assets a ON 1=1\n" +
+        "SELECT * FROM jsonb_array_elements(x) JOIN pg_roles r ON 1=1 JOIN information_schema.tables t ON 1=1\n" +
+        "SELECT * FROM commerce.user_current_plan; UPDATE mystery_table SET a = 1\n" +
+        "throw new Error('Failed to load from server') // FROM ghost_table";
+      expect(findUnknownTableRefs(src, new Set(['user_current_plan'])).join(',')).toBe('mystery_table,unclaimed_assets');
+      expect(parseSqlViews('CREATE OR REPLACE VIEW commerce.user_current_plan AS SELECT 1').join(',')).toBe('commerce.user_current_plan,user_current_plan');
     });
 
     it('ignores comments and URLs', () => {

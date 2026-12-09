@@ -35,9 +35,19 @@ export const UnclaimedAssetModel = {
       ];
     }
     
-    // Real DB implementation (future)
+    // The findings of the user's latest completed search (each search stores its own copy, see
+    // services/unclaimedAssets.ts); both tables belong to legacy and its eraser deletes them.
     const result = await pool.query(
-      'SELECT * FROM unclaimed_assets WHERE user_id = $1',
+      `SELECT f.id, f.user_id, f.source, f.asset_type, f.company_name,
+              f.amount_paise::text AS amount_paise, f.is_claimed, f.created_at
+         FROM unclaimed_assets_found f
+        WHERE f.user_id = $1
+          AND f.search_id = (
+                SELECT r.id FROM unclaimed_search_requests r
+                 WHERE r.user_id = $1 AND r.search_status = 'completed'
+                 ORDER BY r.completed_at DESC NULLS LAST, r.created_at DESC
+                 LIMIT 1)
+        ORDER BY f.amount_paise DESC NULLS LAST, f.id`,
       [userId]
     );
     return result.rows.map(mapRow);
@@ -73,14 +83,23 @@ export const UnclaimedAssetModel = {
   }
 };
 
-function mapRow(row: any): UnclaimedAsset {
+const SOURCE_LABELS: Record<string, string> = {
+  iepf: 'IEPF',
+  epfo: 'EPFO',
+  irdai_insurance: 'IRDAI',
+  rbi_unclaimed: 'RBI UDGAM',
+  npci: 'NPCI',
+};
+
+export function mapRow(row: any): UnclaimedAsset {
+  const label = SOURCE_LABELS[row.source] ?? row.source;
   return {
     id: row.id,
     userId: row.user_id,
-    type: row.asset_type,
-    estimatedValue: parseFloat(row.estimated_value),
-    sourceInstitution: row.source_institution,
-    status: row.status,
-    createdAt: row.created_at
+    type: row.asset_type ?? label,
+    estimatedValue: row.amount_paise == null ? 0 : Number(row.amount_paise) / 100,
+    sourceInstitution: row.company_name ?? label,
+    status: row.is_claimed ? 'Recovered' : 'Identified',
+    createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
   };
 }

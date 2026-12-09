@@ -61,6 +61,7 @@ import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
+import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 async function main() {
   const startTime = Date.now();
 
@@ -131,6 +132,7 @@ async function main() {
   registerUserErasureTests();
   registerEntitlementsTests();
   registerLegacyAssetsApiTests();
+  registerUnclaimedAssetsTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();
   registerOrgMerchantMemoryTests();
