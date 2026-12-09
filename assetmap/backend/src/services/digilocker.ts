@@ -9,12 +9,33 @@ const SETU_DG_BASE_URL = process.env.NODE_ENV === 'production'
   ? 'https://dg.setu.co' 
   : 'https://dg-sandbox.setu.co';
 
-interface DigiLockerDocument {
+export interface DigiLockerDocument {
   docType: string;
   name: string;
   issuer: string;
   issuedDate: string;
   uri: string;
+  /** Free text from the issuer (land records carry the survey / khasra number here) */
+  description?: string;
+}
+
+/** A parcel to put in the development mock as an issued land record (never used in production). */
+export interface MockLandParcel {
+  surveyNumber: string;
+  village: string | null;
+  district: string | null;
+  state: string | null;
+}
+
+const frontendUrl = () => (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+
+/**
+ * Where Setu sends the browser after consent: the frontend page that completes the connection
+ * (it calls POST /api/recovery/digilocker/complete). Not a backend URL: the session cookies are
+ * SameSite=Strict, so a redirect from Setu's site would reach the backend without them.
+ */
+export function redirectUrl(): string {
+  return process.env.DIGILOCKER_REDIRECT_URI || `${frontendUrl()}/digilocker/callback`;
 }
 
 function getSetuHeaders() {
@@ -34,7 +55,7 @@ export async function getAuthorizationUrl(state: string): Promise<string> {
     const response = await axios.post(
       `${SETU_DG_BASE_URL}/api/digilocker`,
       {
-        redirectUrl: process.env.DIGILOCKER_REDIRECT_URI,
+        redirectUrl: redirectUrl(),
         // state isn't natively passed through Setu's request body usually, 
         // but we can append it to the redirectUrl if needed, or store it in DB.
       },
@@ -48,7 +69,7 @@ export async function getAuthorizationUrl(state: string): Promise<string> {
     
     // Fallback for local testing if Setu API keys are invalid/missing
     if (process.env.NODE_ENV !== 'production') {
-      return `http://localhost:5173/dashboard?setu_mock_digilocker=true`;
+      return `${redirectUrl()}?success=true&id=mock`;
     }
     throw new Error('Failed to initiate DigiLocker session with Setu');
   }
@@ -69,11 +90,26 @@ export async function exchangeToken(id: string): Promise<string> {
  */
 export async function fetchDocuments(
   sessionId: string,
-  docType?: string
+  docType?: string,
+  opts: { mockLand?: MockLandParcel[] } = {}
 ): Promise<DigiLockerDocument[]> {
   try {
-    if (process.env.NODE_ENV !== 'production' || sessionId === 'mock') {
+    // Outside production every session is mocked; in production a "mock" session is refused, or
+    // anyone could mark parcels as having a DigiLocker document.
+    if (process.env.NODE_ENV === 'production' && sessionId === 'mock') {
+      throw new Error('Mock DigiLocker sessions are not accepted in production');
+    }
+    if (process.env.NODE_ENV !== 'production') {
+      const land: DigiLockerDocument[] = (opts.mockLand ?? []).map((p, i) => ({
+        docType: 'LAND_RECORD',
+        name: 'Record of Rights (land record extract)',
+        issuer: `Revenue Department${p.state ? `, ${p.state}` : ''}`,
+        issuedDate: '2021-03-15',
+        uri: `dl://LAND_RECORD/mock-${i + 1}`,
+        description: `Survey No. ${p.surveyNumber}${p.village ? `, ${p.village}` : ''}${p.district ? `, ${p.district}` : ''}`,
+      }));
       return [
+        ...land,
         {
           docType: 'PANCR',
           name: 'PAN Card',
@@ -107,6 +143,7 @@ export async function fetchDocuments(
       issuer: doc.issuerName || doc.issuer || 'Issuer',
       issuedDate: doc.date || doc.issuedDate || new Date().toISOString(),
       uri: doc.uri || doc.id,
+      description: doc.description || undefined,
     }));
   } catch (error: any) {
     logger.error('Setu DigiLocker document fetch failed', { error: error?.response?.data || error.message });

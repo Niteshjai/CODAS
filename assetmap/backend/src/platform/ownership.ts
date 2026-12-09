@@ -29,7 +29,7 @@ const OWNER_TABLES: Record<Owner, string[]> = {
     'nominee_update_batches', 'nominee_update_tasks', 'nominee_task_timeline', 'nomination_requests',
     'recovery_cases', 'recovery_documents', 'recovery_fee_agreements', 'recovery_notifications',
     'recovery_revenue', 'recovery_timeline', 'unclaimed_search_requests', 'unclaimed_assets_found',
-    'user_documents',
+    'user_documents', 'digilocker_connections',
   ],
   family: [
     'family_activity_feed', 'family_goal_contributions', 'family_goals', 'family_networth_snapshots',
