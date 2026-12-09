@@ -62,6 +62,7 @@ import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
+import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
 async function main() {
   // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
@@ -137,6 +138,7 @@ async function main() {
   registerUserErasureTests();
   registerEntitlementsTests();
   registerLegacyAssetsApiTests();
+  registerUnclaimedAssetsTests();
   registerDigilockerConnectTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();

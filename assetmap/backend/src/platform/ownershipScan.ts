@@ -121,3 +121,42 @@ export function parseSqlTables(sql: string): string[] {
   for (const m of text.matchAll(re)) out.add(m[1].replace(/"/g, '').toLowerCase());
   return [...out].sort();
 }
+
+/** Names of views created by `CREATE [OR REPLACE] [MATERIALIZED] VIEW [schema.]name` in SQL text, qualified and bare. */
+export function parseSqlViews(sql: string): string[] {
+  const text = sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*--.*$/gm, '');
+  const out = new Set<string>();
+  const re = /CREATE\s+(?:OR\s+REPLACE\s+)?(?:MATERIALIZED\s+)?VIEW\s+(?:IF\s+NOT\s+EXISTS\s+)?("?[A-Za-z_]\w*"?(?:\."?[A-Za-z_]\w*"?)?)/gi;
+  for (const m of text.matchAll(re)) {
+    const name = m[1].replace(/"/g, '').toLowerCase();
+    out.add(name);
+    out.add(name.split('.').pop()!);
+  }
+  return [...out].sort();
+}
+
+// Stricter than TABLE_RE on purpose: the codebase writes SQL keywords in upper case and identifiers
+// in lower case, so this skips prose such as "Failed to load from server". `IS [NOT] DISTINCT FROM
+// <value>` is a comparison, not a relation.
+const SQL_REF_RE = /\b(?<!\bDISTINCT\s+)(?:FROM|JOIN|INTO|UPDATE)\s+(?:ONLY\s+)?("?[a-z_][a-z0-9_]*"?(?:\."?[a-z_][a-z0-9_]*"?)?)(\s*\()?/g;
+const CTE_RE = /\b([a-z_][a-z0-9_]*)\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(/gi;
+
+/**
+ * Relations a file's SQL reads or writes that no service owns: not an owned table, not in `known`
+ * (views created by migrations), not a CTE of the same file, not a function call and not a system
+ * catalog. A name found here is usually a table that no migration creates.
+ */
+export function findUnknownTableRefs(content: string, known: ReadonlySet<string>): string[] {
+  const text = stripComments(content);
+  const ctes = new Set([...text.matchAll(CTE_RE)].map(m => m[1].toLowerCase()));
+  const out = new Set<string>();
+  for (const m of text.matchAll(SQL_REF_RE)) {
+    if (m[2]) continue; // FROM fn(...)
+    const name = m[1].replace(/"/g, '');
+    const bare = name.split('.').pop()!;
+    if (ownerOfTable(name) || known.has(name) || known.has(bare) || ctes.has(bare)) continue;
+    if (/^(pg_catalog\.|information_schema\.)/.test(name) || /^pg_/.test(bare)) continue;
+    out.add(name);
+  }
+  return [...out].sort();
+}
