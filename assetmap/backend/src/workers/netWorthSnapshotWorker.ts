@@ -1,25 +1,15 @@
 import cron from 'node-cron'
 import { Pool } from 'pg'
 import { netWorthTracker } from '../services/netWorthTracker'
-import { decryptPII as decrypt } from '../utils/encryption'
+import { AssetSnapshotModel } from '../models/assetSnapshot'
 import { logger } from '../utils/logger'
 import { cronExclusive } from '../runtime/jobLock'
 
 /** Today's net worth snapshot for one user, from the same accounts the dashboard shows. */
 export async function snapshotUserNetWorth(pool: Pool, userId: string): Promise<void> {
-  // Same scope as the dashboard (AssetSnapshotModel.findByUserId): the newest ACTIVE
-  // consent. Rows from an older consent still awaiting retirement, or from revoked
-  // consents, would otherwise be counted twice / forever.
-  const rows = await pool.query(`
-    SELECT fi_type, balance_encrypted
-    FROM asset_snapshots_aa
-    WHERE user_id = $1
-      AND consent_id = (
-        SELECT id FROM consents
-         WHERE user_id = $1 AND status = 'ACTIVE'
-         ORDER BY created_at DESC LIMIT 1
-      )
-  `, [userId])
+  // Same accounts as the dashboard (AssetSnapshotModel.findByUserId): every ACTIVE consent,
+  // each account once, so a renewal's old consent or an account linked twice is not counted twice.
+  const assets = await AssetSnapshotModel.findByUserId(userId)
 
   let bankBalancePaise = 0;
   let mfValuePaise = 0;
@@ -29,20 +19,19 @@ export async function snapshotUserNetWorth(pool: Pool, userId: string): Promise<
   let bankAccounts = 0;
   let investmentAccounts = 0;
 
-  for (const row of rows.rows) {
-    const balanceDecrypted = decrypt(row.balance_encrypted);
-    // balance_encrypted holds rupees (e.g. "450000.50"); snapshots are stored in paise
-    const balance = Math.round(parseFloat(balanceDecrypted || '0') * 100) || 0;
-    
-    if (row.fi_type === 'DEPOSIT') {
+  for (const asset of assets) {
+    // balance holds rupees (e.g. 450000.50); snapshots are stored in paise
+    const balance = Math.round((asset.balance || 0) * 100) || 0;
+
+    if (asset.fiType === 'DEPOSIT') {
       bankBalancePaise += balance;
       bankAccounts += 1;
     } else {
       investmentAccounts += 1;
-      if (row.fi_type === 'MUTUAL_FUND') mfValuePaise += balance;
-      else if (row.fi_type === 'EQUITY') equityValuePaise += balance;
-      else if (row.fi_type === 'NPS') npsValuePaise += balance;
-      else if (row.fi_type === 'INSURANCE_POLICIES') insuranceValuePaise += balance;
+      if (asset.fiType === 'MUTUAL_FUND') mfValuePaise += balance;
+      else if (asset.fiType === 'EQUITY') equityValuePaise += balance;
+      else if (asset.fiType === 'NPS') npsValuePaise += balance;
+      else if (asset.fiType === 'INSURANCE_POLICIES') insuranceValuePaise += balance;
     }
   }
 

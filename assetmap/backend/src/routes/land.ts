@@ -32,8 +32,8 @@ export async function landRoutes(app: FastifyInstance) {
         request.query as Record<string, any>
 
       const consents = await ConsentModel.getActiveConsents(request.user!.id);
-      const activeConsent = consents[0];
-      const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') ?? false;
+      // Any active consent can carry land records, not only the newest
+      const hasLandConsent = consents.some((c) => c.fiTypes?.includes('LAND_RECORDS'));
 
       if (!hasLandConsent) {
         return { success: true, data: { records: [], count: 0 } };

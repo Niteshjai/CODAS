@@ -46,8 +46,8 @@ const assetRoutes: FastifyPluginAsync = async (fastify, opts) => {
       const userId = request.user!.id;
       const summary = await AssetSnapshotModel.getSummary(userId);
       const consents = await ConsentModel.getActiveConsents(userId);
-      const activeConsent = consents[0];
-      const hasLandConsent = activeConsent?.fiTypes?.includes('LAND_RECORDS') ?? false;
+      // Any active consent can carry land records, not only the newest
+      const hasLandConsent = consents.some((c) => c.fiTypes?.includes('LAND_RECORDS'));
       const landRecords = hasLandConsent ? await getLandRecordsByUser(pool, userId) : [];
 
       // Add land value to summary if available

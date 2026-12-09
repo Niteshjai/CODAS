@@ -35,19 +35,23 @@ const FI_TYPE_LABELS: Record<string, string> = {
 };
 
 export const AssetSnapshotModel = {
+  /**
+   * The user's accounts across every ACTIVE consent. A user can hold several (each consent can
+   * add data types, and a renewal keeps the old one until the new one has fetched), so an account
+   * linked under more than one consent appears once: rows are read newest fetch first and the
+   * first consent seen for an account wins, as in the agent worker's AA loader. Revoked and
+   * expired consents contribute nothing.
+   */
   async findByUserId(userId: string): Promise<AssetSnapshot[]> {
     const result = await pool.query(
-      `SELECT * FROM asset_snapshots_aa 
-       WHERE user_id = $1 
-         AND consent_id = (
-           SELECT id FROM consents 
-           WHERE user_id = $1 AND status = 'ACTIVE' 
-           ORDER BY created_at DESC LIMIT 1
-         )
-       ORDER BY fi_type, institution_name`,
+      `SELECT s.* FROM asset_snapshots_aa s
+         JOIN consents c ON c.id = s.consent_id
+        WHERE s.user_id = $1 AND c.user_id = $1 AND c.status = 'ACTIVE'
+        ORDER BY s.fetched_at DESC, s.id`,
       [userId]
     );
-    return result.rows.map(mapRow);
+    return dedupeAccounts(result.rows.map(mapRow)).sort((a, b) =>
+      a.fiType.localeCompare(b.fiType) || (a.institutionName || '').localeCompare(b.institutionName || ''));
   },
 
   async findByConsentId(consentId: string): Promise<AssetSnapshot[]> {
@@ -94,6 +98,19 @@ export const AssetSnapshotModel = {
     return result.rowCount || 0;
   },
 };
+
+/** Rows newest first: keeps every row of the first consent seen for an account, drops the rest. */
+export function dedupeAccounts(rows: AssetSnapshot[]): AssetSnapshot[] {
+  const winningConsent = new Map<string, string | null>();
+  return rows.filter((row) => {
+    const key = `${row.fiType}|${(row.institutionName || '').trim().toLowerCase()}|${(row.accountRef || '').trim().toUpperCase()}`;
+    if (!winningConsent.has(key)) {
+      winningConsent.set(key, row.consentId);
+      return true;
+    }
+    return winningConsent.get(key) === row.consentId;
+  });
+}
 
 function mapRow(row: any): AssetSnapshot {
   return {
