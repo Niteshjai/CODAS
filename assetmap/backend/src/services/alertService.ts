@@ -4,6 +4,8 @@ import { redis } from '../db/connection'
 import { logger } from '../utils/logger'
 import { getUserContact } from '../platform/identityClient'
 import { sendEmail as deliverEmail } from '../utils/mailer'
+import { cert, getApps, initializeApp } from 'firebase-admin/app'
+import { getMessaging, type Messaging } from 'firebase-admin/messaging'
 
 import twilio from 'twilio'
 
@@ -12,6 +14,9 @@ const TWILIO_AUTH_TOKEN = process.env.TWILIO_AUTH_TOKEN!
 const TWILIO_PHONE_NUMBER = process.env.TWILIO_PHONE_NUMBER!
 
 const twilioClient = TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN ? twilio(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN) : null;
+
+// Named so it never clashes with another firebase-admin app in the process
+const PUSH_APP_NAME = 'assetmap-push'
 
 const PREFERENCE_COLUMNS = new Set([
   'sms_enabled', 'push_enabled', 'email_enabled', 'marketing_opt_in',
@@ -92,25 +97,29 @@ export const alertService = {
     return deliverEmail(options)
   },
 
+  // FCM through firebase-admin's modular API (v12+ dropped admin.apps / admin.credential / admin.messaging()).
+  // Null when FIREBASE_PROJECT_ID is not set. Initialising makes no network call; the first send does.
+  getPushMessaging(): Messaging | null {
+    if (!process.env.FIREBASE_PROJECT_ID) return null
+    const app = getApps().find((a) => a.name === PUSH_APP_NAME) ?? initializeApp({
+      credential: cert({
+        projectId: process.env.FIREBASE_PROJECT_ID,
+        clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
+        privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+      }),
+    }, PUSH_APP_NAME)
+    return getMessaging(app)
+  },
+
   async sendPushNotification(
     pool: Pool,
     userId: string,
     title: string,
     body: string
   ): Promise<boolean> {
-    // FCM implementation — use firebase-admin
     try {
-      const admin = require('firebase-admin')
-      if (!admin.apps.length) {
-        if (!process.env.FIREBASE_PROJECT_ID) return false;
-        admin.initializeApp({
-          credential: admin.credential.cert({
-            projectId: process.env.FIREBASE_PROJECT_ID,
-            clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-            privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-          }),
-        });
-      }
+      const messaging = alertService.getPushMessaging()
+      if (!messaging) return false
 
       // Respect the user's "Push notifications" setting for every push we send
       // The device token belongs to identity; the push preference is ours
@@ -121,7 +130,7 @@ export const alertService = {
       const token = contact?.fcmToken
       if (!token || prefs.rows[0]?.push_enabled === false) return false
 
-      await admin.messaging().send({
+      await messaging.send({
         token,
         notification: { title, body },
         android: { priority: 'high' },
@@ -130,7 +139,7 @@ export const alertService = {
       return true
     } catch (err) {
       logger.error('[AlertService] Push failed', { error: (err as Error).message })
-      return false 
+      return false
     }
   },
 
