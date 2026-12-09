@@ -25,6 +25,10 @@ services:
       # Sample-user demo: bypasses sign-in (refused when NODE_ENV=production)
       - key: MOCK_MODE
         value: "true"
+      # "Quick Login (Dev Mode)" on the login page: POST /api/auth/dev-login signs in as the oldest
+      # user with the pro plan, no OTP. Refused unless NODE_ENV=development, so never in production.
+      - key: ENABLE_DEV_LOGIN
+        value: "true"
       - key: SERVICE
         value: all
       - key: RUN_BACKGROUND_JOBS

@@ -14,6 +14,8 @@ GitHub push to main ─> "Migrate demo database" workflow ─> Render deploys on
 sign-in, every visitor is the same sample user ("Arjun Mock User"), and Aadhaar, PAN, Setu,
 DigiLocker and land records return mock data. No integration keys are set, so no SMS, email or paid
 API call is made. Uploaded documents live on the container disk (lost on every deploy or restart).
+`ENABLE_DEV_LOGIN=true` makes the login page's **Quick Login (Dev Mode)** button work: it signs in
+as the database's oldest user with the pro plan, without an OTP (refused when `NODE_ENV=production`).
 Everyone sees and can change the same account: never enter real data. Free-tier limits:
 
 - The Render backend sleeps after 15 minutes without traffic; the next request takes about a minute.
