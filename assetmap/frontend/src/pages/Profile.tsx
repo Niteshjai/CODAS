@@ -41,8 +41,8 @@ export default function Profile() {
               </div>
             </div>
             
-            <div className="flex-1 text-center sm:text-left">
-              <h2 className="text-2xl font-display font-semibold text-foreground">{user?.name || 'Codas User'}</h2>
+            <div className="flex-1 min-w-0 text-center sm:text-left">
+              <h2 className="text-2xl font-display font-semibold text-foreground [overflow-wrap:anywhere]">{user?.name || 'Codas User'}</h2>
               <p className="text-sm text-zinc-600 dark:text-zinc-400 flex items-center justify-center sm:justify-start gap-1.5 mt-1">
                 <ShieldCheck className="size-4 text-emerald-600" /> KYC Verified
               </p>
