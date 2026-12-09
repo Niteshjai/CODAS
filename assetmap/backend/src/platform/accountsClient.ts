@@ -207,9 +207,12 @@ export interface LandParcelRef {
   surveyNumberEnc: string | null
   khasraNumberEnc: string | null
   village: string | null
+  taluka: string | null
   district: string | null
   state: string | null
   digilockerDocAvailable: boolean
+  /** Encrypted: the DigiLocker document last matched or pulled for the parcel */
+  digilockerDocUriEnc: string | null
 }
 
 /** The user's land parcels with encrypted survey/khasra numbers (legacy only). */

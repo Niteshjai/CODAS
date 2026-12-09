@@ -38,3 +38,50 @@ export async function completeDigilockerConnect(sessionId: string, parcelId?: st
   });
   return res.data.data!;
 }
+
+// ─── Land documents for one parcel (Setu's pull API: pick the issuer's document, give its details) ───
+
+export interface LandDocumentOption {
+  docType: string;
+  orgId: string;
+  orgName: string;
+  description: string;
+  /** value: prefilled from the parcel or from the last download, null when the user must enter it */
+  parameters: Array<{ name: string; description: string; value: string | null }>;
+}
+
+export interface LandDocumentOptions {
+  connected: boolean;
+  /** The parcel's state, by name */
+  state: string | null;
+  /** false when no issuer is from the parcel's state (all land issuers are listed) */
+  stateMatched: boolean;
+  options: LandDocumentOption[];
+  saved: { docType: string; orgId: string } | null;
+}
+
+export async function getLandDocumentOptions(parcelId: string): Promise<LandDocumentOptions> {
+  const res = await api.get<ApiResponse<LandDocumentOptions>>(`/recovery/digilocker/land-records/${parcelId}/documents`);
+  return res.data.data!;
+}
+
+/** Pulls the document from DigiLocker and saves it in the browser's downloads. */
+export async function downloadLandDocument(
+  parcelId: string,
+  body: { docType: string; orgId: string; parameters: Array<{ name: string; value: string }> },
+): Promise<{ sample: boolean }> {
+  const res: any = await api.post(`/recovery/digilocker/land-records/${parcelId}/document`, body, {
+    responseType: 'blob', suppressErrorToast: true,
+  } as any);
+  const disposition: string = res.headers?.get?.('Content-Disposition') ?? '';
+  const fileName = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'land-record.pdf';
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  return { sample: res.headers?.get?.('X-Digilocker-Sample') === 'true' };
+}
