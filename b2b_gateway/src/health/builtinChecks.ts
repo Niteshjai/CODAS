@@ -2,11 +2,12 @@ import type { Pool } from 'pg'
 import type { Redis } from 'ioredis'
 import { registerHealthCheck, type HealthCheck } from './checks.js'
 import { jobQueueCheck, webhookQueueCheck } from './queueChecks.js'
+import { registerStatementChecks } from './statementChecks.js'
 
 // The newest backend migration this gateway build depends on. Bump it whenever a phase adds a
 // migration the gateway code reads or writes, so a deploy against an un-migrated database
 // reports unhealthy instead of failing request by request.
-export const REQUIRED_MIGRATION = '065'
+export const REQUIRED_MIGRATION = '066'
 
 export function databaseCheck(pool: Pool): HealthCheck {
   return {
@@ -77,11 +78,12 @@ export function rlsRoleCheck(pool: Pool): HealthCheck {
   }
 }
 
-export function registerBuiltinChecks(deps: { pool: Pool; redis: Redis }): void {
+export function registerBuiltinChecks(deps: { pool: Pool; redis: Redis; includePlatformChecks?: boolean }): void {
   registerHealthCheck(databaseCheck(deps.pool))
   registerHealthCheck(redisCheck(deps.redis))
   registerHealthCheck(schemaVersionCheck(deps.pool))
   registerHealthCheck(rlsRoleCheck(deps.pool))
   registerHealthCheck(jobQueueCheck(deps.pool))
   registerHealthCheck(webhookQueueCheck(deps.pool))
+  registerStatementChecks({ pool: deps.pool, redis: deps.redis, includePlatformChecks: deps.includePlatformChecks ?? false })
 }

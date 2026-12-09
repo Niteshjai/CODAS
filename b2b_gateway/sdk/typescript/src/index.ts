@@ -416,6 +416,10 @@ export type StatementAnalysis = {
   freshness: StatementFreshness
   dataCompleteness: StatementDataCompleteness
   analysis: StatementAnalysisSections
+  /** Revision of this analysis: 1 is the first; it increases each time a reviewer override is applied or reverted and the analysis is recomputed */
+  revision: number
+  /** How many reviewer overrides of a row classification this revision includes (see override on GET .../transactions) */
+  overrideCount: number
   /** Fixed wording: decision support requiring human review, never a decision */
   disclaimer: string
 }
@@ -791,6 +795,14 @@ export type StatementIntegrity = {
     possible_benign_causes: string[]
     detector: string
     detector_version: string
+    /** Stable key of this signal instance (a hash of detector, code and the row ids in its evidence): the same across recomputations of the statement */
+    signal_key: string
+    /** The latest outcome a reviewer at your institution recorded for this signal in the console; null when none. No note and no reviewer identity are returned */
+    review: {
+      outcome: "reviewed_benign" | "reviewed_concern" | "escalated"
+      label: "Reviewed: benign" | "Reviewed: concern" | "Escalated"
+      reviewed_at: string
+    } | null
   }>
   detector_runs: Array<{
     detector: string
@@ -1079,6 +1091,15 @@ export type StatementTransaction = {
   classifiedBy: "rules" | "global_map" | "ai" | "fallback" | null
   needsReview: boolean
   flags: string[]
+  /** The active override of this row; the classification fields above stay the original and the analysis is computed with the override applied. Null when none */
+  override: {
+    overrideId: string
+    kind: "reclassify" | "non_income" | "confirm_income" | "own_transfer"
+    category: null | string
+    subcategory: null | string
+    categoryGroup: "expense" | "revenue" | "transfer" | "ignore" | null
+    createdAt: string
+  } | null
   /** The merchant or counterparty the classifier recognised; null when none */
   merchant: null | string
   /** The raw narration. Present ONLY when the organisation's allow_raw_narration setting is on (default off); otherwise merchant and category are the description */

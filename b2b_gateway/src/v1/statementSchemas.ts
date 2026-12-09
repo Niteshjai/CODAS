@@ -96,13 +96,18 @@ export const AnalysisSections = component('StatementAnalysisSections', obj({
 }))
 
 export const StatementAnalysisView = component('StatementAnalysis', obj({
-  statementId: uuid, customerId: uuid, consent: ConsentUsed, freshness: Freshness, dataCompleteness: DataCompleteness, analysis: AnalysisSections, disclaimer,
+  statementId: uuid, customerId: uuid, consent: ConsentUsed, freshness: Freshness, dataCompleteness: DataCompleteness, analysis: AnalysisSections,
+  revision: { type: 'integer', minimum: 1, description: 'Revision of this analysis: 1 is the first; it increases each time a reviewer override is applied or reverted and the analysis is recomputed' },
+  overrideCount: { type: 'integer', minimum: 0, description: 'How many reviewer overrides of a row classification this revision includes (see override on GET .../transactions)' },
+  disclaimer,
 }))
 
 // ---- integrity ---------------------------------------------------------------------------------------------
 
 const integritySignal = obj({
   signal_code: str, severity, evidence: { ...free, description: 'Ids, dates, amounts, positions, counts and hashes: never text from the document' }, explanation: str, possible_benign_causes: arr(str), detector: str, detector_version: str,
+  signal_key: { type: 'string', description: 'Stable key of this signal instance (a hash of detector, code and the row ids in its evidence): the same across recomputations of the statement' },
+  review: { anyOf: [obj({ outcome: { enum: ['reviewed_benign', 'reviewed_concern', 'escalated'] }, label: { enum: ['Reviewed: benign', 'Reviewed: concern', 'Escalated'] }, reviewed_at: dateTime }), { type: 'null' }], description: 'The latest outcome a reviewer at your institution recorded for this signal in the console; null when none. No note and no reviewer identity are returned' },
 })
 const integritySummary = obj({
   overall_level: { enum: LEVELS.slice(0, 3) }, rule: str, counts_by_severity: sev3, signal_count: int,
@@ -175,13 +180,14 @@ export const StatementReportView = component('StatementReport', {
 
 export const StatementTransaction = component('StatementTransaction', {
   type: 'object',
-  required: ['id', 'date', 'valueDate', 'debitPaise', 'creditPaise', 'balancePaise', 'mode', 'category', 'subcategory', 'categoryGroup', 'confidence', 'classifiedBy', 'needsReview', 'flags', 'merchant'],
+  required: ['id', 'date', 'valueDate', 'debitPaise', 'creditPaise', 'balancePaise', 'mode', 'category', 'subcategory', 'categoryGroup', 'confidence', 'classifiedBy', 'needsReview', 'flags', 'override', 'merchant'],
   properties: {
     id: uuid, date, valueDate: ndate, debitPaise: nint, creditPaise: nint, balancePaise: nint,
     mode: { enum: ['UPI', 'NEFT', 'RTGS', 'IMPS', 'ATM', 'POS', 'NACH', 'CHEQUE', 'BBPS', 'OTHER'] },
     category: nstr, subcategory: nstr, categoryGroup: { type: ['string', 'null'], enum: ['expense', 'revenue', 'transfer', 'ignore', null] },
     confidence: { ...nint, description: '0 to 100' }, classifiedBy: { type: ['string', 'null'], enum: ['rules', 'global_map', 'ai', 'fallback', null] },
     needsReview: bool, flags: arr(str),
+    override: { anyOf: [obj({ overrideId: uuid, kind: { enum: ['reclassify', 'non_income', 'confirm_income', 'own_transfer'] }, category: nstr, subcategory: nstr, categoryGroup: { type: ['string', 'null'], enum: ['expense', 'revenue', 'transfer', 'ignore', null] }, createdAt: dateTime }), { type: 'null' }], description: 'The active override of this row; the classification fields above stay the original and the analysis is computed with the override applied. Null when none' },
     merchant: { ...nstr, description: 'The merchant or counterparty the classifier recognised; null when none' },
     narration: { type: 'string', description: 'The raw narration. Present ONLY when the organisation\'s allow_raw_narration setting is on (default off); otherwise merchant and category are the description' },
   },

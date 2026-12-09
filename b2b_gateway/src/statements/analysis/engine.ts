@@ -27,7 +27,7 @@ export interface AnalysisRow {
   categoryGroup: string | null
   /** 0 to 100 */
   confidence: number | null
-  classifiedBy: 'rules' | 'global_map' | 'ai' | 'fallback' | null
+  classifiedBy: 'rules' | 'global_map' | 'ai' | 'fallback' | 'reviewer' | null
   needsReview: boolean
   flags: string[]
   counterpartyHash: string | null

@@ -64,6 +64,9 @@ export class TesseractOcrEngine implements OcrEngine {
     return this.worker
   }
 
+  /** Load the engine and its language data (health check): no page is read. */
+  async warm(): Promise<void> { await this.ensure() }
+
   async recognize(png: Uint8Array): Promise<OcrWord[]> {
     const w = await this.ensure()
     const { data } = await w.recognize(png, {}, { blocks: true })

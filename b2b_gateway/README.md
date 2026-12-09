@@ -12,6 +12,7 @@ security and compliance plumbing around them. The consumer app (`assetmap/`) is 
 - **Status:** `GET /status` (public, cached) for a status page; `GET /health` for load balancers.
 - **Design decisions:** `docs/adr/0001`–`0013`. **Security:** `SECURITY.md`, `docs/compliance/`.
 - **Reliability targets and measurements:** `docs/slo.md`, `docs/load-test-results.md`.
+- **Bank statement analyser** (ADR 0014): formats and limits `docs/statement-formats.md`, parsing confidence `docs/statement-parsing.md`, integrity signals `docs/statement-integrity.md` (and its eval `docs/statement-integrity-eval.md`), report `docs/statement-report.md`, responsible use `docs/statement-responsible-use.md`, **what is verified and what is not** `docs/statement-verification-status.md`, testing `docs/statement-testing.md`, performance `docs/statement-performance.md`.
 
 ## Running it
 

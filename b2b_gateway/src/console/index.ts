@@ -11,6 +11,8 @@ import { registerOrgRoutes } from './routes/org.js'
 import { registerIntegrationRoutes } from './routes/integration.js'
 import { registerDataRoutes } from './routes/data.js'
 import { registerComplianceRoutes } from './routes/compliance.js'
+import { registerStatementRoutes } from './routes/statements.js'
+import { parseUpload } from '../statements/multipart.js'
 
 // The institution admin console API (/console/*). Not part of /v1 or its OpenAPI document: it is
 // called only by AssetMap's console pages, with a member's session cookie instead of an API key.
@@ -40,6 +42,14 @@ function applyCors(req: FastifyRequest, reply: FastifyReply): boolean {
 export async function consoleRoutes(app: FastifyInstance): Promise<void> {
   app.addContentTypeParser(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml', 'application/octet-stream'],
     { parseAs: 'buffer', bodyLimit: MAX_LOGO_BYTES * 2 }, (_req, body, done) => done(null, body))
+
+  // Statement uploads (multipart/form-data) only on routes that opt in with config.console.multipart. The session, CSRF and
+  // role checks run in onRequest, before the body is read; busboy enforces the file limit itself.
+  app.addContentTypeParser('multipart/form-data', { parseAs: 'buffer', bodyLimit: b2bConfig().statements.maxFileBytes + 1024 * 1024 }, (req, body, done) => {
+    if (!req.routeOptions.config?.console?.multipart) return done(Object.assign(new Error('Unsupported media type'), { statusCode: 415 }), undefined)
+    parseUpload(body as Buffer, String(req.headers['content-type']), { maxFileBytes: b2bConfig().statements.maxFileBytes })
+      .then(parts => done(null, parts), err => done(err as Error, undefined))
+  })
 
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('Cache-Control', 'no-store')
@@ -96,4 +106,5 @@ export async function consoleRoutes(app: FastifyInstance): Promise<void> {
   registerIntegrationRoutes(app)
   registerDataRoutes(app)
   registerComplianceRoutes(app)
+  registerStatementRoutes(app)
 }

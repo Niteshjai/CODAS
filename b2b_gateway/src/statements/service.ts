@@ -94,7 +94,7 @@ export async function receiveStatement(ctx: TenantContext, customerId: string, p
     await putBlob(c, ctx, id, dek, 'original', 0, bytes)
     if (extract) {
       await putBlob(c, ctx, id, dek, 'extract', 0, gzipSync(Buffer.from(JSON.stringify(extract), 'utf8')))
-      for (const r of renders) await putBlob(c, ctx, id, dek, 'page_render', r.pageNo, Buffer.from(r.png))
+      for (const r of renders) await putBlob(c, ctx, id, dek, 'page_render', r.pageNo, Buffer.from(r.png))      // scanned pages (for OCR) and, since Phase 5, digital pages (for the console's side-by-side view)
     }
     await enqueueJob(c, ctx, 'statement_process', id)
     await meter(c, ctx, 'statements', inputKind)                // an accepted upload, in the transaction that accepts it
@@ -231,9 +231,12 @@ export const processStatement: JobProcessor = async (c, ctx, statementId, log) =
     if (!raw) throw new ApiError(500, 'STATEMENT_EXTRACT_MISSING', 'The stored extract is missing')
     const extract = JSON.parse(gunzipSync(raw).toString('utf8')) as PdfExtract
     const renders: { pageNo: number; png: Uint8Array }[] = []
-    for (const n of await renderedPageNumbers(c, ctx, statementId)) {
-      const png = await getBlob(c, ctx, statementId, dek, 'page_render', n)
-      if (png) renders.push({ pageNo: n, png: new Uint8Array(png) })
+    // Page images are only input to OCR: digital PDFs (rendered for the console view) do not send them to the sandbox
+    if (isScanned(extract)) {
+      for (const n of await renderedPageNumbers(c, ctx, statementId)) {
+        const png = await getBlob(c, ctx, statementId, dek, 'page_render', n)
+        if (png) renders.push({ pageNo: n, png: new Uint8Array(png) })
+      }
     }
     source = { kind: 'pdf', extract, renders }
   } else {

@@ -73,9 +73,11 @@ export interface ClassifyResponse {
   /** Aggregate token usage of the AI tier; null when it did not run */
   aiUsage: { inputTokens: number; outputTokens: number; model: string; calls: number } | null
 }
+/** Names the organisation (and environment) whose reviewer-taught merchant memory is consulted first. Org rows are never promoted or shared. */
+export interface OrgScope { orgId: string; environment: 'sandbox' | 'production' }
 export const CLASSIFY_MAX_ITEMS = 200
 export interface StatementClassifier {
-  classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean }): Promise<ClassifyResponse>
+  classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean; orgScope?: OrgScope }): Promise<ClassifyResponse>
 }
 
 export interface BackendClientOptions {
@@ -175,10 +177,22 @@ export class BackendClient implements PartnerDataSource, StatementClassifier {
   }
 
   /** At most CLASSIFY_MAX_ITEMS rows per call (the caller batches). `ai: true` allows the AI tier for rows the rules cannot settle. */
-  async classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean }): Promise<ClassifyResponse> {
-    const d = await this.call<ClassifyResponse>('spend', 'POST', 'classify', { body: { items, ai: opts.ai }, timeoutMs: opts.ai ? 120_000 : 30_000 })
+  async classifyStatementRows(items: ClassifyItem[], opts: { ai: boolean; orgScope?: OrgScope }): Promise<ClassifyResponse> {
+    const d = await this.call<ClassifyResponse>('spend', 'POST', 'classify', { body: { items, ai: opts.ai, ...(opts.orgScope ? { orgScope: opts.orgScope } : {}) }, timeoutMs: opts.ai ? 120_000 : 30_000 })
     if (!d || !Array.isArray(d.results) || d.results.length !== items.length) throw new InternalCallError('spend', 502, 'spend returned an unexpected answer')
     return d
+  }
+
+  /** A reviewer's reclassification teaches this organisation's merchant memory (spend, org scope only). The narration is sent for normalisation and is never stored. */
+  async recordOrgMerchantMemory(orgScope: OrgScope, input: { narration: string; type: 'debit' | 'credit'; category: string; subcategory?: string | null }): Promise<{ recorded: boolean }> {
+    const d = await this.call<{ recorded: boolean }>('spend', 'POST', 'org-merchant-memory', { body: { orgScope, ...input } })
+    if (!d || typeof d.recorded !== 'boolean') throw new InternalCallError('spend', 502, 'spend returned an unexpected answer')
+    return d
+  }
+
+  /** Forget everything an organisation taught (all its environments, or one). */
+  async deleteOrgMerchantMemory(orgId: string, environment?: OrgScope['environment']): Promise<{ deleted: number }> {
+    return this.call<{ deleted: number }>('spend', 'POST', 'org-merchant-memory/delete', { body: { orgId, ...(environment ? { environment } : {}) } })
   }
 
   /** Which of these user ids still exist in identity (batched by the caller, at most 500). */

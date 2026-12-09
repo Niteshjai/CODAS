@@ -7,6 +7,7 @@ import { SESSION_COOKIE, ABSOLUTE_MS, type ConsoleSession } from './sessions.js'
 export type Permission =
   | 'org:manage' | 'members:manage' | 'keys:manage' | 'webhooks:manage' | 'consents:manage' | 'consents:read'
   | 'customers:read' | 'assessments:manage' | 'assessments:read' | 'billing:read' | 'audit:read'
+  | 'statements:view' | 'statements:upload' | 'statements:review'
 
 export interface ConsoleRouteConfig {
   /** No session needed (sign-in and invitation endpoints) */
@@ -17,6 +18,8 @@ export interface ConsoleRouteConfig {
   env?: boolean
   /** Fresh authenticator code required: always, or only in production */
   stepUp?: 'always' | 'production'
+  /** Accepts a multipart/form-data body (the statement upload) */
+  multipart?: boolean
 }
 
 declare module 'fastify' {

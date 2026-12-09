@@ -21,7 +21,8 @@
     "loadtest": "tsx src/loadtest/run.ts",
     "dx:generate": "tsx src/dx/generate.ts",
     "dx:check": "tsx src/dx/generate.ts --check",
-    "statements:eval-integrity": "tsx src/cli/statementsEvalIntegrity.ts"
+    "statements:eval-integrity": "tsx src/cli/statementsEvalIntegrity.ts",
+    "statements:perf": "tsx src/cli/statementsPerf.ts"
   },
   "keywords": [],
   "author": "",
@@ -59,6 +60,7 @@
     "ajv": "^8.20.0",
     "ajv-formats": "^3.0.1",
     "autocannon": "^9.0.0",
+    "fast-check": "^4.11.0",
     "oxlint": "^1.96.0",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2"

@@ -35,5 +35,7 @@ export class Rng {
     const v = base * (1 + (this.next() * 2 - 1) * pct)
     return Math.max(round, Math.round(v / round) * round)
   }
+  /** n pseudo-random bytes (test corpora). */
+  bytes(n: number): Buffer { const b = Buffer.alloc(n); for (let i = 0; i < n; i++) b[i] = Math.floor(this.next() * 256); return b }
   digits(n: number): string { return Array.from({ length: n }, (_, i) => (i === 0 ? this.int(1, 9) : this.int(0, 9))).join('') }
 }

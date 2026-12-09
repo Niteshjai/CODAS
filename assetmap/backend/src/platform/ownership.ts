@@ -22,7 +22,7 @@ const OWNER_TABLES: Record<Owner, string[]> = {
   ],
   spend: [
     'classified_transactions', 'category_budgets', 'merchant_category_map', 'merchant_category_votes',
-    'monthly_spend_summary', 'spend_insights', 'spend_needs_profiles', 'spend_alert_log',
+    'monthly_spend_summary', 'spend_insights', 'spend_needs_profiles', 'spend_alert_log', 'org_merchant_memory',
   ],
   legacy: [
     'estate_cases', 'wills', 'will_allocations', 'will_beneficiaries', 'nominee_profiles',

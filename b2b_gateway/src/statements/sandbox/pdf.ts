@@ -134,11 +134,13 @@ export async function extractPdf(bytes: Uint8Array, o: { password: string | null
       }
     }
     const renders: { pageNo: number; png: Uint8Array }[] = []
-    if (scanned && o.render) {
+    // Scanned pages are rendered for OCR (scale 2). Digital pages are rendered too (Phase 5, scale 1.5) so the
+    // console can show the source page beside the parsed rows; both are capped by renderMaxPages.
+    if (o.render) {
       const { createCanvas } = await import('@napi-rs/canvas')
       for (let n = 1; n <= Math.min(doc.numPages, o.renderMaxPages); n++) {
         const page = await doc.getPage(n)
-        const vp = page.getViewport({ scale: 2 })
+        const vp = page.getViewport({ scale: scanned ? 2 : 1.5 })
         const canvas = createCanvas(Math.ceil(vp.width), Math.ceil(vp.height))
         await page.render({ canvasContext: canvas.getContext('2d'), canvas, viewport: vp }).promise
         renders.push({ pageNo: n, png: new Uint8Array(canvas.toBuffer('image/png')) })

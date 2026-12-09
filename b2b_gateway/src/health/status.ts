@@ -17,6 +17,7 @@ export const COMPONENTS: Component[] = [
   },
   { id: 'console', name: 'Admin console', description: 'Sign-in and console pages', checks: ['database', 'redis', 'schema_version'] },
   { id: 'async_jobs', name: 'Assessments and estate reports', description: 'Asynchronous use-case pack processing', checks: ['database', 'job_queue'] },
+  { id: 'statements', name: 'Bank statement analysis', description: 'Statement upload processing and analysis (scanned statements need the OCR engine)', checks: ['database', 'statement_queue', 'statement_ocr'] },
   { id: 'webhooks', name: 'Webhook delivery', description: 'Event notifications to institution endpoints', checks: ['database', 'webhook_queue'] },
 ]
 

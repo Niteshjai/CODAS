@@ -106,7 +106,7 @@ export interface TableResult {
   noHeader: boolean
 }
 
-interface OpenRow { pageNo: number; ordinal: number; cols: Partial<Record<Role, string>>; narration: string[]; lastY: number; height: number }
+interface OpenRow { pageNo: number; ordinal: number; cols: Partial<Record<Role, string>>; narration: string[]; lastY: number; height: number; yTop: number; yBottom: number }
 
 function amountsOf(cols: Partial<Record<Role, string>>): { debit?: number; credit?: number } | RejectionCode {
   const hasSplit = cols.debit !== undefined || cols.credit !== undefined
@@ -190,6 +190,8 @@ export function parseTable(doc: StatementDoc, opts: { maxRows: number }): TableR
       debitPaise: amounts.debit ?? null, creditPaise: amounts.credit ?? null, balancePaise: balance,
       mode: statementMode(row.cols.mode ?? null, narration), reference: row.cols.ref ? cleanReference(row.cols.ref) : null,
       rowConfidence: Math.max(0, Math.round(confidence * 1000) / 1000), warnings,
+      // Vertical extent on the page in page units (PDF points from the top); CSV / XLSX rows have no page
+      yTop: doc.kind === 'pdf' ? Math.max(0, Math.round(row.yTop * 100) / 100) : null, yBottom: doc.kind === 'pdf' ? Math.max(0, Math.round(row.yBottom * 100) / 100) : null,
     })
   }
 
@@ -257,7 +259,7 @@ export function parseTable(doc: StatementDoc, opts: { maxRows: number }): TableR
         finish()
         ordinal++
         res.candidateRows++
-        open = { pageNo: page.pageNo, ordinal, cols, narration: cols.narration ? [cols.narration] : [], lastY: line.y, height: line.height || 1 }
+        open = { pageNo: page.pageNo, ordinal, cols, narration: cols.narration ? [cols.narration] : [], lastY: line.y, height: line.height || 1, yTop: line.y - (line.height || 1), yBottom: line.y + (line.height || 1) * 0.3 }
         continue
       }
 
@@ -266,6 +268,7 @@ export function parseTable(doc: StatementDoc, opts: { maxRows: number }): TableR
       if (open && onlyNarration && !FOOTER.test(text) && line.y - open.lastY <= open.height * 2.4) {
         open.narration.push(cols.narration!)
         open.lastY = line.y
+        open.yBottom = line.y + (line.height || 1) * 0.3
         res.continuationLines++
         continue
       }

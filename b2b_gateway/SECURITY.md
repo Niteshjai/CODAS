@@ -29,7 +29,31 @@ and acts only on its instructions (consents it records, retention it sets, erasu
 | Retention and erasure | Per-org retention policy (grace period, delete or anonymise, result and log retention); verified erasure with a certificate anchored in the audit chain. | ADR 0009, `src/privacy/` |
 | Outbound calls | Vendor calls go through a write-ahead ledger the database checks (no real vendors from sandbox, no mocks in production); webhook delivery blocks internal addresses at connect time; circuit breakers and timeouts. | ADR 0005, 0008 |
 | AI | The LLM only words results already computed; output with decision language or identifiers is discarded; token usage metered per org; off by default in production. | ADR 0007 |
+| Bank statements | Uploaded statements are the one bounded exception to "no narrations" (ADR 0014): files and extracts are envelope-encrypted (a data key per statement, wrapped by the field key); narrations, references and merchants are field-encrypted; tenant RLS on every table; consent checked on every request; automatic deletion after the organisation's retention period with a deletion record; a virus-scan hook that fails closed in production; PDF passwords held in memory only. Parsing runs in a sandboxed worker thread with memory and time limits. See the paragraph below on what that sandbox is not. | ADR 0014, `src/statements/` |
 | Secrets | Only from the environment / secrets manager. Pre-commit and CI secret scan (`scripts/secret-scan.mjs`), CI dependency audit. | `.githooks/`, `.github/workflows/` |
+
+## Statement parser isolation: what it is and is not
+
+Uploaded statements are untrusted files. Reading them (PDF extraction, OCR, CSV and XLSX parsing) runs in a
+`worker_threads` worker created per job, with a V8 heap limit, a wall-clock limit that terminates it, an
+environment holding only the temp-directory variables (no database URL, key or token), captured output,
+and network, DNS, UDP and subprocess functions replaced by ones that throw. Hostile and malformed files
+(JavaScript and launch actions, embedded files, XFA, decompression bombs, invalid cross-reference tables,
+zip bombs, huge CSV) are generated at test time and must end in a clean error code or manual review
+(`src/statements/fuzz.test.ts`).
+
+**This is process-level isolation, not an operating-system sandbox.** The worker shares the process and
+the file system with the gateway, and a memory-safety flaw in a native module (the canvas renderer, the OCR
+engine's WebAssembly runtime, the PDF library) could escape it. Node's permission model (`--permission`) was
+evaluated for a child-process sandbox on Node v26.13.0 and was **not adopted**: the repository runs
+TypeScript through `tsx`, whose loader writes a probe file and so needs file-write access, the canvas
+renderer is a native addon that needs `--allow-addons` (which the flag's own warning says can invalidate
+the model), and the OCR engine needs `--allow-worker`. The details are in ADR 0014 section 16.
+
+Recommended as a deployment step, **not implemented or tested by this repository**: run the worker role as
+an unprivileged user in a container with a seccomp profile and a read-only root file system, or under
+gVisor, or move parsing to a separate low-privilege service, with no network access except Postgres and
+Redis.
 
 ## Operating rules
 
@@ -40,7 +64,7 @@ and acts only on its instructions (consents it records, retention it sets, erasu
 
 ## Known gaps (summary)
 
-No dedicated KMS integration yet; no WAF / DDoS layer configured by this repository; no SIEM shipping of
+No dedicated KMS integration yet; no operating-system sandbox for the statement parser; the virus scanner and the OCR engine are unverified against real deployments and real files (docs/statement-verification-status.md); no WAF / DDoS layer configured by this repository; no SIEM shipping of
 logs; no formal access reviews for AssetMap staff; no penetration test performed yet; residency of some
 components unverified ([docs/compliance/data-residency.md](docs/compliance/data-residency.md)). The full
 list with owners is in the controls mapping.

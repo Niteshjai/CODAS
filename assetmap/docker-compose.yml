@@ -77,6 +77,8 @@ services:
       - ./backend/src/db/migrations/063_b2b_statement_analysis.sql:/docker-entrypoint-initdb.d/63-063_b2b_statement_analysis.sql
       - ./backend/src/db/migrations/064_b2b_statement_integrity.sql:/docker-entrypoint-initdb.d/64-064_b2b_statement_integrity.sql
       - ./backend/src/db/migrations/065_b2b_statement_api.sql:/docker-entrypoint-initdb.d/65-065_b2b_statement_api.sql
+      - ./backend/src/db/migrations/066_b2b_statement_review.sql:/docker-entrypoint-initdb.d/66-066_b2b_statement_review.sql
+      - ./backend/src/db/migrations/067_spend_org_merchant_memory.sql:/docker-entrypoint-initdb.d/67-067_spend_org_merchant_memory.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

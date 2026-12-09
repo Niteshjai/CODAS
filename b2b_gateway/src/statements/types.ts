@@ -58,6 +58,9 @@ export interface ParsedRow {
   reference: string | null
   rowConfidence: number
   warnings: string[]
+  /** Vertical extent on the page in page units (PDF points from the top); null for CSV / XLSX and for older statements */
+  yTop?: number | null
+  yBottom?: number | null
 }
 
 export interface Rejection { code: RejectionCode; pageNo: number; rowNo: number }
