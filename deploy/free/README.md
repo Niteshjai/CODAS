@@ -4,7 +4,7 @@
 browser ── www.codas.co.in ─> Vercel        frontend (assetmap/frontend, vercel.json;
                                              codas.co.in redirects to www)
         ── api.codas.co.in ─> Render        backend  (render.yaml: codas-api, Docker, free)
-                                 ├─ Render Key Value  codas-redis (free, internal only)
+                                 ├─ Upstash           Redis (free, rediss://, shared with local dev)
                                  └─ Neon              Postgres (free)
 GitHub push to main ─> "Migrate demo database" workflow ─> Render deploys once it passes
                    └─> Vercel builds and deploys the frontend
@@ -20,7 +20,9 @@ Everyone sees and can change the same account: never enter real data. Free-tier 
 
 - The Render backend sleeps after 15 minutes without traffic; the next request takes about a minute.
   Background jobs (alerts, sweeps) pause while it sleeps.
-- Render's free Key Value store loses its data on restart (sessions: users log in again).
+- Redis is one free Upstash database (`REDIS_URL`) that local development uses too, so the demo
+  and local runs share sessions and BullMQ queues (a local backend with background jobs on can run
+  the demo's jobs). BullMQ polls Redis constantly, which counts against Upstash's free command quota.
 - Neon free: 0.5 GB of storage.
 - The agent worker is not deployed, so asset scans stay "queued".
 - Vercel's free plan is for non-commercial use.
@@ -40,8 +42,10 @@ Everyone sees and can change the same account: never enter real data. Free-tier 
    On an empty database it creates the schema and applies every migration. (Done for the Neon
    database above: schema plus migrations 000–061.)
 3. **Render** (backend): sign up at https://render.com with GitHub → **New** → **Blueprint** →
-   pick this repository (branch `main`). Render reads `render.yaml` and asks for the six secret
-   values: copy each from `backend.secrets.env`. Create it; the first build takes about 5 minutes.
+   pick this repository (branch `main`). Render reads `render.yaml` and asks for the seven secret
+   values: copy each from `backend.secrets.env` (`REDIS_URL` is the Upstash URL with `rediss://`).
+   A Blueprint created before `REDIS_URL` was added does not ask again: add it under codas-api →
+   **Environment**, then delete the old `codas-redis` Key Value, which nothing uses any more. Create it; the first build takes about 5 minutes.
    Check `https://codas-api.onrender.com/api/health` shows `success: true`.
 4. **Vercel** (frontend): sign up at https://vercel.com with GitHub → **Add New** → **Project** →
    import this repository → **Root Directory** `assetmap/frontend` → add the environment variable
