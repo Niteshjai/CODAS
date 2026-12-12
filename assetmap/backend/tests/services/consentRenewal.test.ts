@@ -80,6 +80,9 @@ export function registerConsentRenewalTests() {
     });
 
     it('links replaces_consent_id on the renewal consent and leaves the old one active', async () => {
+      // createConsentRequest calls Setu outside MOCK_MODE: runAllTests points it at a refusing
+      // local port, so this takes the mock fallback instead of reaching Setu's sandbox
+      expect(new URL(process.env.SETU_AA_BASE_URL ?? 'https://fiu-sandbox.setu.co').hostname).toBe('127.0.0.1');
       const stale = await insertConsent({ createdDaysAgo: 5, rangeEndOffset: -5 });
       const created = await createConsentRequest(userId, ['DEPOSIT'], 'Renewal test consent purpose', day(-365), '', '', stale);
       const row = await pool.query('SELECT replaces_consent_id, status FROM consents WHERE consent_id = $1', [created.consentId]);
