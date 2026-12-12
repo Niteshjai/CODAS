@@ -369,6 +369,11 @@ export async function createConsentRequest(
  * Verifies the HMAC-SHA256 (hex) of the raw webhook body against SETU_WEBHOOK_SECRET.
  * Returns false when no secret is configured; the route then falls back to
  * fetchSetuConsentStatus rather than trusting the body.
+ *
+ * TODO(verify with vendor docs): Setu's AA notification docs do not document any signing (no
+ * header, algorithm or key). The x-setu-signature header and this HMAC scheme are our own
+ * assumption; ask Setu. Until then a real Setu notification is unsigned, and the route confirms
+ * every consent status with Setu's Get Consent API instead of trusting the body.
  */
 export function verifySetuWebhookSignature(rawBody: string | undefined, signature: string | undefined): boolean {
   const secret = process.env.SETU_WEBHOOK_SECRET;
@@ -397,15 +402,27 @@ export async function fetchSetuConsentStatus(consentId: string): Promise<string 
 const CONSENT_AUDIT_ACTIONS: Record<string, 'CONSENT_APPROVED' | 'CONSENT_REVOKED' | 'CONSENT_EXPIRED'> = {
   ACTIVE: 'CONSENT_APPROVED',
   REVOKED: 'CONSENT_REVOKED',
-  REJECTED: 'CONSENT_REVOKED',
   EXPIRED: 'CONSENT_EXPIRED',
+};
+
+// Setu consent statuses (PENDING, ACTIVE, REJECTED, REVOKED, PAUSED, EXPIRED) mapped onto ours.
+// consent_status has no REJECTED or PAUSED: a rejected consent can never be used, so it is
+// REVOKED; a paused one may be resumed (Setu then reports ACTIVE again), so it waits as PENDING,
+// which keeps its accounts out of the dashboard without starting revocation clean-up.
+const SETU_CONSENT_STATUS_MAP: Record<string, 'ACTIVE' | 'REVOKED' | 'EXPIRED' | 'PENDING'> = {
+  ACTIVE: 'ACTIVE', APPROVED: 'ACTIVE', REVOKED: 'REVOKED', REJECTED: 'REVOKED',
+  EXPIRED: 'EXPIRED', PENDING: 'PENDING', PAUSED: 'PENDING',
 };
 
 export async function handleConsentCallback(
   consentId: string,
   status: string
 ): Promise<void> {
-  const mappedStatus = status.toUpperCase() === 'APPROVED' ? 'ACTIVE' : status.toUpperCase();
+  const mappedStatus = SETU_CONSENT_STATUS_MAP[status.toUpperCase()];
+  if (!mappedStatus) {
+    logger.warn('Consent callback with an unknown status ignored', { consentId, status });
+    return;
+  }
 
   const result = await pool.query(
     `UPDATE consents SET status = $1::consent_status, revoked_at = CASE WHEN $1::consent_status = 'REVOKED'::consent_status THEN NOW() ELSE NULL END

@@ -82,7 +82,14 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
   });
 
   // ─────────────────────────────────────────────
-  // POST /api/consent/callback — Setu Webhook
+  // POST /api/consent/callback — Setu AA notifications (and the local mock approval)
+  // Spec: https://docs.setu.co/data/account-aggregator/api-integration/notifications
+  //  - CONSENT_STATUS_UPDATE: { type, consentId, success, data: { status, detail }, error }.
+  //    Failures (success false, data null) carry error.code, e.g. UserCancelled (the consent
+  //    stays PENDING), UserRejected. Setu sends no notification for PENDING.
+  //  - SESSION_STATUS_UPDATE: { type, consentId, dataSessionId, data: { status, fips } } for a
+  //    data session. Acknowledged only: fetchFinancialData polls its own session.
+  //  - The local mock flow (ConsentFlow page) posts { consentId, status }.
   // ─────────────────────────────────────────────
   fastify.post('/callback', {
     schema: { body: ConsentCallbackSchema }
@@ -92,9 +99,15 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
       const consentId = body.consentId;
       const webhookSignature = request.headers['x-setu-signature'] as string | undefined;
 
-      // Setu sends 'consentStatus', but accept 'status' too for compatibility.
+      // A data-session update must never be read as a consent approval: the consent lookup below
+      // would return ACTIVE and start another fetch, whose new session sends another update.
+      if (body.type === 'SESSION_STATUS_UPDATE') {
+        logger.info('AA data session notification', { consentId, dataSessionId: body.dataSessionId, status: body.data?.status });
+        return reply.send(successResponse({ message: 'Notification received' }));
+      }
+
       // No default: a callback without a status must not activate a consent.
-      let status = body.consentStatus || body.status;
+      let status: string | undefined = consentStatusFromNotification(body);
 
       const signed = verifySetuWebhookSignature((request as any).rawBody, webhookSignature);
       // Unsigned body is only trusted for the local mock flow (dev, no secret configured).
@@ -109,6 +122,12 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
         status = confirmed;
       }
       if (!status) {
+        // A failure notification without a status change (e.g. UserCancelled keeps the consent
+        // PENDING, and its link can be used again): acknowledge, change nothing.
+        if (body.success === false) {
+          logger.info('Consent notification without a status change', { consentId, code: body.error?.code, message: body.error?.message });
+          return reply.send(successResponse({ message: 'Notification received' }));
+        }
         return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Missing consent status'));
       }
 
@@ -188,3 +207,14 @@ const consentRoutes: FastifyPluginAsync = async (fastify, opts) => {
 };
 
 export default consentRoutes;
+
+/**
+ * The consent status a notification reports: Setu's data.status, else the error code of a failed
+ * consent (UserRejected means REJECTED), else the top-level status of the local mock approval.
+ * Undefined when the notification changes nothing (e.g. UserCancelled) or has no status.
+ */
+export function consentStatusFromNotification(body: Record<string, any>): string | undefined {
+  if (typeof body.data?.status === 'string') return body.data.status;
+  if (body.success === false) return body.error?.code === 'UserRejected' ? 'REJECTED' : undefined;
+  return body.consentStatus || body.status || undefined;
+}
