@@ -41,6 +41,7 @@ import { registerDocumentVaultTests } from './services/documentVault.test';
 import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerDevConsentTests } from './services/devConsent.test';
 import { registerMultiConsentAssetsTests } from './services/multiConsentAssets.test';
+import { registerAssetDetailTests } from './services/assetDetail.test';
 import { registerSetuNotificationTests } from './services/setuNotifications.test';
 import { registerSetuFiTypesTests } from './services/setuFiTypes.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
@@ -125,6 +126,7 @@ async function main() {
   registerConsentRenewalTests();
   registerDevConsentTests();
   registerMultiConsentAssetsTests();
+  registerAssetDetailTests();
   registerSetuNotificationTests();
   registerSetuFiTypesTests();
   registerInsuranceCoverTests();
