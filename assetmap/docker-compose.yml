@@ -119,7 +119,6 @@ services:
       NODE_ENV: development
       DATABASE_URL: postgresql://assetmap:assetmap_dev_password@postgres:5432/assetmap
       REDIS_URL: redis://redis:6379
-      # In development src/db/connection.ts ignores REDIS_URL and dials REDIS_HOST/REDIS_PORT
       REDIS_HOST: redis
       REDIS_PORT: '6379'
       FRONTEND_URL: http://localhost:5173
