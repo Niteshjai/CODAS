@@ -66,6 +66,47 @@ export function registerAlertServiceTests() {
       expect(updated.sms_enabled).toBe(false);
     });
 
+    it('builds the push client with firebase-admin\'s modular API, without a network call', () => {
+      const saved = { id: process.env.FIREBASE_PROJECT_ID, email: process.env.FIREBASE_CLIENT_EMAIL, key: process.env.FIREBASE_PRIVATE_KEY };
+      try {
+        delete process.env.FIREBASE_PROJECT_ID;
+        expect(alertService.getPushMessaging()).toBe(null);
+        // A throwaway key, written the way .env holds it: one line with literal \n
+        const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+        process.env.FIREBASE_PROJECT_ID = 'push-test-project';
+        process.env.FIREBASE_CLIENT_EMAIL = 'push-test@push-test-project.iam.gserviceaccount.com';
+        process.env.FIREBASE_PRIVATE_KEY = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString().replace(/\n/g, '\\n');
+        const messaging = alertService.getPushMessaging();
+        expect(typeof messaging?.send).toBe('function');
+        expect(alertService.getPushMessaging() === messaging).toBe(true);   // one app, reused
+      } finally {
+        for (const [k, v] of [['FIREBASE_PROJECT_ID', saved.id], ['FIREBASE_CLIENT_EMAIL', saved.email], ['FIREBASE_PRIVATE_KEY', saved.key]] as const) {
+          if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        }
+      }
+    });
+
+    it('sends a push to the user\'s device token and respects the push setting', async () => {
+      const sent: any[] = [];
+      const original = alertService.getPushMessaging;
+      alertService.getPushMessaging = () => ({ send: async (m: any) => { sent.push(m); return 'msg-id'; } }) as any;
+      try {
+        expect(await alertService.sendPushNotification(pool, testUserId, 'T', 'B')).toBe(false);   // no device token
+        await pool.query('UPDATE users SET fcm_token = $1 WHERE id = $2', ['test-device-token', testUserId]);
+        await alertService.updatePreferences(pool, testUserId, { push_enabled: true } as any);
+        expect(await alertService.sendPushNotification(pool, testUserId, 'Balance dropped', 'Check your account')).toBe(true);
+        expect(sent.length).toBe(1);
+        expect(sent[0].token).toBe('test-device-token');
+        expect(sent[0].notification.title).toBe('Balance dropped');
+
+        await alertService.updatePreferences(pool, testUserId, { push_enabled: false } as any);
+        expect(await alertService.sendPushNotification(pool, testUserId, 'T', 'B')).toBe(false);
+        expect(sent.length).toBe(1);
+      } finally {
+        alertService.getPushMessaging = original;
+      }
+    });
+
     it('sends email or console fallback without crashing', async () => {
       // In dev mode / test, sendEmail handles delivery
       const sent = await alertService.sendEmail({

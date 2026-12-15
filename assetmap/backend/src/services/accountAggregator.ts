@@ -145,6 +145,27 @@ export async function createAAHandle(
 // ─────────────────────────────────────────────
 
 /** Dev mode (any NODE_ENV but production): consents are mocked locally and cover every FI type. */
+/**
+ * Our FI types -> the fiTypes Setu's consent request accepts. Types Setu doesn't carry (LAND_RECORDS)
+ * are dropped. Insurance goes out as LIFE_INSURANCE + GENERAL_INSURANCE: Setu refused the whole
+ * consent ("Invalid FIType") for INSURANCE_POLICIES on our product, and accepted these two.
+ * TODO(verify with vendor docs): Setu's FI data types page lists only INSURANCE_POLICIES; the two
+ * names come from its request validation. Their FI data is read back as INSURANCE_POLICIES by
+ * mapFIType below.
+ */
+const SETU_FI_TYPES: Record<string, string[]> = {
+  DEPOSIT: ['DEPOSIT'],
+  EQUITY: ['EQUITIES'],
+  MUTUAL_FUND: ['MUTUAL_FUNDS'],
+  INSURANCE_POLICIES: ['LIFE_INSURANCE', 'GENERAL_INSURANCE'],
+  NPS: ['NPS'],
+  GSTN: ['GSTR1_3B'],
+};
+
+export function toSetuFiTypes(fiTypes: readonly string[]): string[] {
+  return [...new Set(fiTypes.flatMap((t) => SETU_FI_TYPES[t] ?? []))];
+}
+
 export function isDevConsentMode(): boolean {
   return process.env.NODE_ENV !== 'production';
 }
@@ -279,20 +300,8 @@ export async function createConsentRequest(
     const contact = await getUserContact(userId, { as: 'accounts' });
     const mobile = (contact?.mobileEnc ? decryptPII(contact.mobileEnc) : undefined) || '9999999999'; // fallback for sandbox
 
-    // Map our internal FI types to Setu's expected exact strings
-    const fiTypeMap: Record<string, string> = {
-      'DEPOSIT': 'DEPOSIT',
-      'EQUITY': 'EQUITIES',
-      'MUTUAL_FUND': 'MUTUAL_FUNDS',
-      'INSURANCE_POLICIES': 'INSURANCE_POLICIES',
-      'NPS': 'NPS',
-      'GSTN': 'GSTR1_3B'
-    };
-
     // Filter out non-AA types (like LAND_RECORDS) and map to Setu types
-    const setuFiTypes = fiTypes
-      .map(t => fiTypeMap[t as string])
-      .filter(Boolean);
+    const setuFiTypes = toSetuFiTypes(fiTypes);
 
     if (setuFiTypes.length === 0) {
       throw new Error('No valid Account Aggregator FI types provided for consent');

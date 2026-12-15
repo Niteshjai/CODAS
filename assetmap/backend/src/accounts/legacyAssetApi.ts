@@ -143,20 +143,25 @@ export interface LandParcelRef {
   surveyNumberEnc: string | null
   khasraNumberEnc: string | null
   village: string | null
+  taluka: string | null
   district: string | null
   state: string | null
   digilockerDocAvailable: boolean
+  /** Encrypted: the DigiLocker document last matched or pulled for the parcel */
+  digilockerDocUriEnc: string | null
 }
 
 /** The user's land parcels, survey and khasra numbers encrypted as stored (legacy callers only). */
 export async function listLandParcelRefs(pool: Pool, userId: string): Promise<LandParcelRef[]> {
   const r = await pool.query(
-    `SELECT id, survey_number_enc, khasra_number_enc, village, district, state, digilocker_doc_available
+    `SELECT id, survey_number_enc, khasra_number_enc, village, taluka, district, state,
+            digilocker_doc_available, digilocker_doc_uri_enc
        FROM land_records WHERE user_id = $1 ORDER BY created_at, id`, [userId])
   return r.rows.map((x: any) => ({
     id: x.id, surveyNumberEnc: x.survey_number_enc ?? null, khasraNumberEnc: x.khasra_number_enc ?? null,
-    village: x.village ?? null, district: x.district ?? null, state: x.state ?? null,
+    village: x.village ?? null, taluka: x.taluka ?? null, district: x.district ?? null, state: x.state ?? null,
     digilockerDocAvailable: x.digilocker_doc_available === true,
+    digilockerDocUriEnc: x.digilocker_doc_uri_enc ?? null,
   }))
 }
 

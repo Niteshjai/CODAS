@@ -17,6 +17,7 @@ import { successFeeCalculator } from '../recovery/billing/successFeeCalculator'
 import { formFiller } from '../recovery/documents/formFiller'
 import * as digilocker from '../services/digilocker'
 import { connectDigilocker } from '../legacy/digilockerConnect'
+import { getLandDocumentOptions, pullLandDocument, LandDocumentError } from '../legacy/digilockerPull'
 import { z } from 'zod'
 import { ROLES, PERMISSIONS } from '../config/roles'
 import { requireFeature } from '../platform/entitlements'
@@ -368,6 +369,68 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
     } catch (error: any) {
       request.log.error({ err: error?.message }, 'DigiLocker connection failed')
       return reply.status(502).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'Could not read your DigiLocker documents. Please try again.'))
+    }
+  })
+
+  // ─── DigiLocker land documents for one parcel (legacy/digilockerPull.ts) ───
+  // GET: the land documents its state's issuers offer, with the details each needs (prefilled from
+  // the parcel). POST: pulls the chosen document from DigiLocker and returns the PDF.
+  // 409 DIGILOCKER_RECONNECT means the DigiLocker consent is missing or expired.
+  const ParcelParams = z.object({ parcelId: z.string().uuid() })
+  const LandDocumentBody = z.object({
+    docType: z.string().regex(/^[A-Za-z0-9_]{2,20}$/),
+    orgId: z.string().regex(/^[A-Za-z0-9_]{1,20}$/),
+    parameters: z.array(z.object({ name: z.string().min(1).max(50), value: z.string().max(100) })).max(6),
+  })
+  const landDocumentError = (reply: any, e: any) => {
+    if (!(e instanceof LandDocumentError)) return null
+    switch (e.kind) {
+      case 'parcel_not_found': return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, e.message))
+      case 'reconnect': return reply.status(409).send(errorResponse('DIGILOCKER_RECONNECT', e.message))
+      case 'not_found': return reply.status(404).send(errorResponse('DIGILOCKER_DOCUMENT_NOT_FOUND', e.message))
+      case 'unknown_document':
+      case 'invalid_parameters':
+      case 'bad_request': return reply.status(422).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, e.message))
+      default: return reply.status(502).send(errorResponse(ERROR_CODES.SERVICE_UNAVAILABLE, e.message))
+    }
+  }
+  const digilockerPreHandler = [verifyAccessToken, requireStepUp({ as: 'legacy' }), requireFeature('digilocker_vault', { as: 'legacy' })]
+
+  fastify.get('/digilocker/land-records/:parcelId/documents', { preHandler: digilockerPreHandler }, async (request, reply) => {
+    const p = ParcelParams.safeParse(request.params)
+    if (!p.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Invalid property id'))
+    try {
+      return successResponse(await getLandDocumentOptions(request.user!.id, p.data.parcelId))
+    } catch (error: any) {
+      const handled = landDocumentError(reply, error)
+      if (handled) return handled
+      if (error instanceof digilocker.DigilockerError) return reply.status(502).send(errorResponse(ERROR_CODES.SERVICE_UNAVAILABLE, error.message))
+      request.log.error({ err: error?.message }, 'DigiLocker land document options failed')
+      return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
+    }
+  })
+
+  fastify.post('/digilocker/land-records/:parcelId/document', { preHandler: digilockerPreHandler }, async (request, reply) => {
+    const p = ParcelParams.safeParse(request.params)
+    const b = LandDocumentBody.safeParse(request.body)
+    if (!p.success || !b.success) return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, 'Choose a document and fill in its details'))
+    try {
+      const doc = await pullLandDocument(request.user!.id, p.data.parcelId, b.data, {
+        ipAddress: request.ip, userAgent: request.headers['user-agent'],
+      })
+      return reply
+        .header('Content-Type', 'application/pdf')
+        .header('Content-Disposition', `attachment; filename="${doc.fileName}"`)
+        .header('Cache-Control', 'no-store')
+        .header('X-Digilocker-Sample', doc.sample ? 'true' : 'false')
+        .header('Access-Control-Expose-Headers', 'Content-Disposition, X-Digilocker-Sample')
+        .send(doc.content)
+    } catch (error: any) {
+      const handled = landDocumentError(reply, error)
+      if (handled) return handled
+      if (error instanceof digilocker.DigilockerError) return reply.status(502).send(errorResponse(ERROR_CODES.SERVICE_UNAVAILABLE, error.message))
+      request.log.error({ err: error?.message }, 'DigiLocker land document download failed')
+      return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
     }
   })
 

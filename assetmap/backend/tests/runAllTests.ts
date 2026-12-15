@@ -42,6 +42,7 @@ import { registerConsentRenewalTests } from './services/consentRenewal.test';
 import { registerDevConsentTests } from './services/devConsent.test';
 import { registerMultiConsentAssetsTests } from './services/multiConsentAssets.test';
 import { registerSetuNotificationTests } from './services/setuNotifications.test';
+import { registerSetuFiTypesTests } from './services/setuFiTypes.test';
 import { registerInsuranceCoverTests } from './services/insuranceCover.test';
 import { registerSpendAlertTests } from './services/spendAlerts.test';
 import { registerSpendAccountsSplitTests } from './services/spendAccountsSplit.test';
@@ -65,10 +66,14 @@ import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
+import { registerDigilockerPullTests } from './legacy/digilockerPull.test';
 async function main() {
   // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
   // devConsent.test.ts turns it on where it is under test.
   process.env.DEV_MOCK_DATA = 'false';
+  // Never reach Setu from a test, whatever keys .env holds: outside MOCK_MODE, createConsentRequest
+  // calls Setu and only falls back to a mock consent when that fails. Port 9 refuses at once.
+  process.env.SETU_AA_BASE_URL = 'http://127.0.0.1:9';
   const startTime = Date.now();
 
   // Use real Redis when it's reachable (as the app does), so Lua-script paths (token rotation,
@@ -121,6 +126,7 @@ async function main() {
   registerDevConsentTests();
   registerMultiConsentAssetsTests();
   registerSetuNotificationTests();
+  registerSetuFiTypesTests();
   registerInsuranceCoverTests();
   registerSpendAlertTests();
   registerSpendAccountsSplitTests();
@@ -142,6 +148,7 @@ async function main() {
   registerLegacyAssetsApiTests();
   registerUnclaimedAssetsTests();
   registerDigilockerConnectTests();
+  registerDigilockerPullTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();
   registerOrgMerchantMemoryTests();
