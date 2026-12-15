@@ -145,6 +145,27 @@ export async function createAAHandle(
 // ─────────────────────────────────────────────
 
 /** Dev mode (any NODE_ENV but production): consents are mocked locally and cover every FI type. */
+/**
+ * Our FI types -> the fiTypes Setu's consent request accepts. Types Setu doesn't carry (LAND_RECORDS)
+ * are dropped. Insurance goes out as LIFE_INSURANCE + GENERAL_INSURANCE: Setu refused the whole
+ * consent ("Invalid FIType") for INSURANCE_POLICIES on our product, and accepted these two.
+ * TODO(verify with vendor docs): Setu's FI data types page lists only INSURANCE_POLICIES; the two
+ * names come from its request validation. Their FI data is read back as INSURANCE_POLICIES by
+ * mapFIType below.
+ */
+const SETU_FI_TYPES: Record<string, string[]> = {
+  DEPOSIT: ['DEPOSIT'],
+  EQUITY: ['EQUITIES'],
+  MUTUAL_FUND: ['MUTUAL_FUNDS'],
+  INSURANCE_POLICIES: ['LIFE_INSURANCE', 'GENERAL_INSURANCE'],
+  NPS: ['NPS'],
+  GSTN: ['GSTR1_3B'],
+};
+
+export function toSetuFiTypes(fiTypes: readonly string[]): string[] {
+  return [...new Set(fiTypes.flatMap((t) => SETU_FI_TYPES[t] ?? []))];
+}
+
 export function isDevConsentMode(): boolean {
   return process.env.NODE_ENV !== 'production';
 }
@@ -279,20 +300,8 @@ export async function createConsentRequest(
     const contact = await getUserContact(userId, { as: 'accounts' });
     const mobile = (contact?.mobileEnc ? decryptPII(contact.mobileEnc) : undefined) || '9999999999'; // fallback for sandbox
 
-    // Map our internal FI types to Setu's expected exact strings
-    const fiTypeMap: Record<string, string> = {
-      'DEPOSIT': 'DEPOSIT',
-      'EQUITY': 'EQUITIES',
-      'MUTUAL_FUND': 'MUTUAL_FUNDS',
-      'INSURANCE_POLICIES': 'INSURANCE_POLICIES',
-      'NPS': 'NPS',
-      'GSTN': 'GSTR1_3B'
-    };
-
     // Filter out non-AA types (like LAND_RECORDS) and map to Setu types
-    const setuFiTypes = fiTypes
-      .map(t => fiTypeMap[t as string])
-      .filter(Boolean);
+    const setuFiTypes = toSetuFiTypes(fiTypes);
 
     if (setuFiTypes.length === 0) {
       throw new Error('No valid Account Aggregator FI types provided for consent');
@@ -369,6 +378,11 @@ export async function createConsentRequest(
  * Verifies the HMAC-SHA256 (hex) of the raw webhook body against SETU_WEBHOOK_SECRET.
  * Returns false when no secret is configured; the route then falls back to
  * fetchSetuConsentStatus rather than trusting the body.
+ *
+ * TODO(verify with vendor docs): Setu's AA notification docs do not document any signing (no
+ * header, algorithm or key). The x-setu-signature header and this HMAC scheme are our own
+ * assumption; ask Setu. Until then a real Setu notification is unsigned, and the route confirms
+ * every consent status with Setu's Get Consent API instead of trusting the body.
  */
 export function verifySetuWebhookSignature(rawBody: string | undefined, signature: string | undefined): boolean {
   const secret = process.env.SETU_WEBHOOK_SECRET;
@@ -397,15 +411,27 @@ export async function fetchSetuConsentStatus(consentId: string): Promise<string 
 const CONSENT_AUDIT_ACTIONS: Record<string, 'CONSENT_APPROVED' | 'CONSENT_REVOKED' | 'CONSENT_EXPIRED'> = {
   ACTIVE: 'CONSENT_APPROVED',
   REVOKED: 'CONSENT_REVOKED',
-  REJECTED: 'CONSENT_REVOKED',
   EXPIRED: 'CONSENT_EXPIRED',
+};
+
+// Setu consent statuses (PENDING, ACTIVE, REJECTED, REVOKED, PAUSED, EXPIRED) mapped onto ours.
+// consent_status has no REJECTED or PAUSED: a rejected consent can never be used, so it is
+// REVOKED; a paused one may be resumed (Setu then reports ACTIVE again), so it waits as PENDING,
+// which keeps its accounts out of the dashboard without starting revocation clean-up.
+const SETU_CONSENT_STATUS_MAP: Record<string, 'ACTIVE' | 'REVOKED' | 'EXPIRED' | 'PENDING'> = {
+  ACTIVE: 'ACTIVE', APPROVED: 'ACTIVE', REVOKED: 'REVOKED', REJECTED: 'REVOKED',
+  EXPIRED: 'EXPIRED', PENDING: 'PENDING', PAUSED: 'PENDING',
 };
 
 export async function handleConsentCallback(
   consentId: string,
   status: string
 ): Promise<void> {
-  const mappedStatus = status.toUpperCase() === 'APPROVED' ? 'ACTIVE' : status.toUpperCase();
+  const mappedStatus = SETU_CONSENT_STATUS_MAP[status.toUpperCase()];
+  if (!mappedStatus) {
+    logger.warn('Consent callback with an unknown status ignored', { consentId, status });
+    return;
+  }
 
   const result = await pool.query(
     `UPDATE consents SET status = $1::consent_status, revoked_at = CASE WHEN $1::consent_status = 'REVOKED'::consent_status THEN NOW() ELSE NULL END

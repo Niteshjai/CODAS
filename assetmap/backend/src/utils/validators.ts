@@ -83,12 +83,18 @@ export const ConsentCallbackSchema = {
   required: ['consentId'],
   properties: {
     consentId: { type: 'string', minLength: 1 },
-    // Setu sends 'consentStatus', but we also accept 'status' for compatibility
-    status: { type: 'string', enum: ['ACTIVE', 'REVOKED', 'EXPIRED', 'PENDING', 'APPROVED', 'REJECTED'] },
-    consentStatus: { type: 'string', enum: ['ACTIVE', 'REVOKED', 'EXPIRED', 'PENDING', 'APPROVED', 'REJECTED'] },
+    // Setu notifications (docs.setu.co .../api-integration/notifications) carry the status in
+    // data.status; the local mock approval posts a top-level status
+    status: { type: 'string', enum: ['ACTIVE', 'REVOKED', 'EXPIRED', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED'] },
+    consentStatus: { type: 'string', enum: ['ACTIVE', 'REVOKED', 'EXPIRED', 'PENDING', 'APPROVED', 'REJECTED', 'PAUSED'] },
     consentHandle: { type: 'string' },
     type: { type: 'string' },
-    timestamp: { type: 'string' }
+    timestamp: { type: 'string' },
+    success: { type: 'boolean' },
+    dataSessionId: { type: 'string' },
+    notificationId: { type: 'string' },
+    data: { type: ['object', 'null'] },
+    error: { type: ['object', 'null'] }
   },
   additionalProperties: true
 };
