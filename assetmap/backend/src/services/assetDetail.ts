@@ -188,7 +188,7 @@ export async function getAssetDetail(userId: string, assetId: string): Promise<A
 
   // Transactions: stored rows first, else the ones carried in the FI payload
   const txRes = await pool.query(
-    `SELECT id, date, narration, type, amount, balance_after, reference, category, txn_id
+    `SELECT id, date, narration, type, amount, balance_after, reference, category, txn_id, mode
        FROM transactions WHERE account_id = $1 AND user_id = $2
       ORDER BY date DESC LIMIT 200`,
     [assetId, userId]
@@ -201,7 +201,8 @@ export async function getAssetDetail(userId: string, assetId: string): Promise<A
         type: String(t.type).toUpperCase() === 'CREDIT' ? 'CREDIT' : 'DEBIT',
         amount: Math.abs(parseFloat(t.amount)),
         balanceAfter: t.balance_after !== null ? parseFloat(t.balance_after) : null,
-        mode: null,
+        // The bank's own mode (UPI, NEFT, ATM...): narrations often leave it out
+        mode: t.mode || null,
         reference: t.reference || t.txn_id || null,
         category: t.category || null,
       }))
