@@ -20,10 +20,10 @@ import { Eyebrow, muted } from './site';
  * visitor picks a step (never with reduced motion).
  */
 
-const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: Fingerprint, title: 'Verify with Aadhaar', text: 'Confirm it’s you with a one-time password sent to your Aadhaar-linked mobile.' },
-  { icon: KeyRound, title: 'Give consent', text: 'Choose which accounts to share, and for how long. You can stop any time.' },
-  { icon: LayoutDashboard, title: 'See everything', text: 'Your assets appear in one dashboard, with anything that needs attention flagged.' },
+const STEPS: { icon: LucideIcon; title: string; short: string; text: string }[] = [
+  { icon: Fingerprint, title: 'Verify with Aadhaar', short: 'Verify', text: 'Confirm it’s you with a one-time password sent to your Aadhaar-linked mobile.' },
+  { icon: KeyRound, title: 'Give consent', short: 'Consent', text: 'Choose which accounts to share, and for how long. You can stop any time.' },
+  { icon: LayoutDashboard, title: 'See everything', short: 'See it all', text: 'Your assets appear in one dashboard, with anything that needs attention flagged.' },
 ];
 
 const STEP_MS = 5500;
@@ -203,13 +203,15 @@ export function HowItWorks() {
 
   return (
     <section ref={section} id="how-it-works" aria-labelledby="how-title" className="scroll-mt-16 py-24 sm:py-32">
-      <div className="mx-auto grid w-full max-w-[74rem] items-center gap-14 px-5 sm:px-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-20">
+      <div className="mx-auto grid w-full max-w-[74rem] items-center gap-10 px-5 sm:px-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-20">
         <div className="landing-reveal">
           <Eyebrow>How it works</Eyebrow>
           <h2 id="how-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Three steps, about five minutes</h2>
-          <p className={`mt-4 max-w-[34rem] text-[17px] leading-relaxed ${muted}`}>No forms to fill and no bank passwords. Pick a step to see it.</p>
+          <p className={`mt-4 max-w-[34rem] text-[17px] leading-relaxed ${muted}`}>No forms to fill and no bank passwords. Tap a step to see it.</p>
 
-          <div role="tablist" aria-label="Steps" aria-orientation="vertical" className="mt-10 space-y-3" onKeyDown={onKey}>
+          {/* Below lg the phone sits under the steps, so they are a compact row right above it:
+              tapping one changes a screen that is in view. From lg they are cards beside the phone. */}
+          <div role="tablist" aria-label="Steps" className="mt-8 grid grid-cols-3 gap-2 lg:mt-10 lg:block lg:space-y-3" onKeyDown={onKey}>
             {STEPS.map((s, i) => {
               const on = i === step;
               return (
@@ -223,21 +225,22 @@ export function HowItWorks() {
                   aria-controls="how-panel"
                   tabIndex={on ? 0 : -1}
                   onClick={() => pick(i)}
-                  className={`relative flex w-full items-start gap-4 overflow-hidden rounded-2xl border p-5 text-left transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669] ${
+                  className={`relative flex w-full flex-col items-center gap-2 overflow-hidden rounded-2xl border p-3 text-center transition lg:flex-row lg:items-start lg:gap-4 lg:p-5 lg:text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669] ${
                     on
                       ? 'border-[#059669]/30 bg-white shadow-[0_16px_40px_-24px_rgba(6,78,59,0.5)] dark:border-[#34d399]/30 dark:bg-[#121a16]'
-                      : 'border-transparent hover:bg-white/70 dark:hover:bg-white/5'
+                      : 'border-black/5 hover:bg-white/70 lg:border-transparent dark:border-white/10 dark:hover:bg-white/5 dark:lg:border-transparent'
                   }`}
                 >
-                  <span className={`grid size-11 shrink-0 place-items-center rounded-xl transition ${
+                  <span className={`grid size-10 shrink-0 place-items-center rounded-xl transition lg:size-11 ${
                     on ? 'bg-[#059669] text-white' : 'bg-black/5 text-[#3d4b44] dark:bg-white/10 dark:text-[#c3cec8]'
                   }`}>
                     <s.icon className="size-5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
-                    <span className={`block text-[12px] font-semibold uppercase tracking-[0.14em] ${on ? 'text-[#059669] dark:text-[#34d399]' : muted}`}>Step {i + 1}</span>
-                    <span className="mt-0.5 block text-[18px] font-semibold">{s.title}</span>
-                    <span className={`grid transition-all duration-300 ${on ? 'mt-1.5 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
+                    <span className={`block text-[11px] font-semibold uppercase tracking-[0.14em] lg:text-[12px] ${on ? 'text-[#059669] dark:text-[#34d399]' : muted}`}>Step {i + 1}</span>
+                    <span className="mt-0.5 block text-[14px] font-semibold lg:hidden">{s.short}</span>
+                    <span className="mt-0.5 hidden text-[18px] font-semibold lg:block">{s.title}</span>
+                    <span className={`hidden transition-all duration-300 lg:grid ${on ? 'mt-1.5 grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'}`}>
                       <span className={`overflow-hidden text-[15px] leading-relaxed ${muted}`}>{s.text}</span>
                     </span>
                   </span>
@@ -248,6 +251,9 @@ export function HowItWorks() {
               );
             })}
           </div>
+          <p className={`mt-5 text-[15.5px] leading-relaxed lg:hidden ${muted}`}>
+            <span className="font-semibold text-[#0f1a14] dark:text-white">{STEPS[step].title}.</span> {STEPS[step].text}
+          </p>
         </div>
 
         <div id="how-panel" role="tabpanel" aria-labelledby={`how-tab-${step}`} className="landing-reveal">

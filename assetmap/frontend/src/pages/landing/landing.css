@@ -79,13 +79,7 @@
   to { transform: scaleX(1); }
 }
 
-/* Tab panels fade in when they change */
+/* Smooth in-page jumps (nav, "Back to top"), on the landing page only */
 @media (prefers-reduced-motion: no-preference) {
-  .landing-fade { animation: landing-fade 0.35s ease-out; }
-  /* Smooth in-page jumps (nav, "Back to top"), on the landing page only */
   html:has(#hero-title) { scroll-behavior: smooth; }
-}
-@keyframes landing-fade {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: none; }
 }
