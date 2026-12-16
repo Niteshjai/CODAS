@@ -83,8 +83,7 @@ const SECURITY: Item[] = [
   { icon: Lock, title: 'Important actions recorded', text: 'Important changes to your account are recorded, and the record can’t be altered.' },
 ];
 
-/** Sample dashboard card: the hero visual here, and the side panel of the login page. */
-export function DashboardPreview() {
+function DashboardPreview() {
   const parts = [
     { label: 'Bank & deposits', pct: 34, color: '#059669' },
     { label: 'Mutual funds', pct: 24, color: '#34d399' },
