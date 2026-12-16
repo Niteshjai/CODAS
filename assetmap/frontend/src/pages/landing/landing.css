@@ -1,0 +1,45 @@
+/* Landing page only. Plain CSS: patterns and scroll reveals that utility classes express badly. */
+
+/* Faint grid, the backdrop of the Codas logo, fading out from the top */
+.landing-grid {
+  background-image:
+    linear-gradient(to right, rgb(15 26 20 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 26 20 / 0.06) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 35%, transparent 80%);
+}
+.dark .landing-grid,
+.landing-grid-light {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+}
+
+/* Sections fade up as they scroll into view. CSS only (works in the prerendered page without
+   JavaScript), only where scroll-driven animations exist, never with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .landing-reveal {
+      animation: landing-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+  .landing-float {
+    animation: landing-float 6s ease-in-out infinite;
+  }
+}
+
+@keyframes landing-reveal {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes landing-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+/* Mobile menu (a <details> element, so it also opens without JavaScript) */
+.landing-menu > summary { list-style: none; }
+.landing-menu > summary::-webkit-details-marker { display: none; }
