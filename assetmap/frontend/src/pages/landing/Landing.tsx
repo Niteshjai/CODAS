@@ -98,9 +98,9 @@ function DashboardPreview() {
     { label: 'Insurance', pct: 9, color: '#a7f3d0' },
   ];
   const rows = [
-    { icon: PiggyBank, name: 'Savings account ••4821', value: '₹6,40,200', flag: false },
+    { icon: PiggyBank, name: 'Savings ••4821', value: '₹6,40,200', flag: false },
     { icon: HeartHandshake, name: 'Term insurance', value: 'No nominee', flag: true },
-    { icon: MapPinned, name: 'Farm land, 2.1 acres', value: '₹18,50,000', flag: false },
+    { icon: MapPinned, name: 'Farm land', value: '₹18,50,000', flag: false },
   ];
   return (
     <div className="relative w-full max-w-[31rem]">
