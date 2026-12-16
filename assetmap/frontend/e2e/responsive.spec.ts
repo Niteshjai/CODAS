@@ -63,7 +63,8 @@ const dashTab = (tab: string): RouteDef => ({
 })
 
 const ROUTES: RouteDef[] = [
-  { name: 'login', path: '/', unauth: true },
+  { name: 'landing', path: '/', unauth: true },
+  { name: 'login', path: '/login', unauth: true },
   { name: 'consent', path: '/consent' },
   { name: 'consent-callback', path: '/consent/callback' },
   ...['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].map(dashTab),

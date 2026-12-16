@@ -189,7 +189,7 @@ export default function Dashboard() {
   async function handleLogout() {
     try { await logout(); } catch { }
     useAssetStore.getState().logout();
-    navigate('/');
+    navigate('/login');
   }
 
   const [isGeneratingPdf, setIsGeneratingPdf] = useState(false);

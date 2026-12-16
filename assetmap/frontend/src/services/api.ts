@@ -326,8 +326,8 @@ async function customFetch(endpoint: string, options: ApiRequestConfig = {}, isR
             sessionStorage.removeItem('authUser');
             localStorage.removeItem('access_token');
             localStorage.removeItem('refresh_token');
-            if (window.location.pathname !== '/') {
-              window.location.href = '/';
+            if (window.location.pathname !== '/login') {
+              window.location.href = '/login';
             }
           }
           throw refreshError;

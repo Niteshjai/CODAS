@@ -52,7 +52,7 @@ test('Add Asset loads its categories and form from the API host', async ({ page 
 test('the login page ends the server session through the API host', async ({ page }) => {
   const seen = watch(page)
   const logout = page.waitForRequest((r) => new URL(r.url()).pathname === '/api/auth/logout', { timeout: 15_000 })
-  await page.goto(BASE + '/')
+  await page.goto(BASE + '/login')
   const req = await logout
   test.skip(seen.toApi.length === 0, 'VITE_API_URL is not set: every call is relative, so this check cannot tell them apart')
 
