@@ -7,6 +7,8 @@ interface FeatureGateProps {
   featureKey: string;
   children: React.ReactNode;
   fallback?: React.ReactNode;
+  /** Shown while the plan is loading (defaults to a small placeholder block). */
+  loadingFallback?: React.ReactNode;
   hideCompletely?: boolean;
 }
 
@@ -14,6 +16,7 @@ export const FeatureGate: React.FC<FeatureGateProps> = ({
   featureKey, 
   children, 
   fallback,
+  loadingFallback,
   hideCompletely = false
 }) => {
   const { hasFeature, fetchPlanStatus, isLoading } = usePlanStore();
@@ -24,6 +27,7 @@ export const FeatureGate: React.FC<FeatureGateProps> = ({
   }, [fetchPlanStatus]);
 
   if (isLoading) {
+    if (loadingFallback) return <>{loadingFallback}</>;
     return <div className="animate-pulse bg-gray-100 rounded-md h-full w-full min-h-[40px]"></div>;
   }
 

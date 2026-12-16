@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { generateReport, saveBlob, reportErrorMessage } from '../services/assets';
 import { FeatureGate } from '../components/ui/FeatureGate';
+import { PageSkeleton } from '../components/loading/AppShellSkeleton';
 import { usePlanStore } from '../store/planStore';
 
 export default function Report() {
@@ -41,7 +42,7 @@ export default function Report() {
   }
 
   return (
-    <FeatureGate featureKey="pdf_report">
+    <FeatureGate featureKey="pdf_report" loadingFallback={<PageSkeleton label="Loading report" />}>
       <div className="min-h-screen pb-12">
         <nav className="sticky top-0 z-40 glass-card rounded-none border-x-0 border-t-0 px-6 py-3">
           <button onClick={() => navigate('/dashboard')} className="flex items-center gap-2 text-surface-100/70 hover:text-surface-100 transition">
