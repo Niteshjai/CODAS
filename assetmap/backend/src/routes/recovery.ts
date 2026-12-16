@@ -8,7 +8,7 @@ import path from 'path'
 import { verifyAccessToken } from '../middleware/auth'
 import { pool } from '../db/connection'
 import { successResponse, errorResponse, ERROR_CODES } from '../utils/constants'
-import { recoveryEngine } from '../recovery/recoveryEngine'
+import { recoveryEngine, RecoveryValidationError } from '../recovery/recoveryEngine'
 import { documentVault, VaultError, MAX_DOCUMENT_BYTES } from '../services/documentVault'
 import { StorageNotConfiguredError } from '../services/documentStore'
 import { RECOVERY_CONFIGS, RecoveryType, LEGAL_DISCLAIMER } from '../recovery/types/recoveryTypes'
@@ -37,6 +37,12 @@ const ALLOWED_DOC_TYPES: Record<string, string> = {
 
 export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
   const auth2FA = [verifyAccessToken, requireStepUp({ as: 'legacy' })]
+  // Case ids are UUIDs: anything else is a 400 here, not a Postgres cast error (500)
+  const caseParams = {
+    type: 'object',
+    required: ['id'],
+    properties: { id: { type: 'string', format: 'uuid' } },
+  } as const
 
   // Middleware to ensure role is correct, if needed
   const requireRole = (allowedRoles: readonly string[]) => {
@@ -63,6 +69,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── GET /cases/:id — Full case detail ───
   fastify.get('/cases/:id', {
+    schema: { params: caseParams },
     preHandler: auth2FA
   }, async (request, reply) => {
     try {
@@ -71,22 +78,25 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
       const caseDetail = await recoveryEngine.getCaseDetails(pool, userId, id)
       return successResponse(caseDetail)
     } catch (error: any) {
+      if (error.message === 'Case not found') {
+        return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Recovery case not found'))
+      }
       request.log.error(error)
-      const status = error.message === 'Case not found' ? 404 : 500
-      return reply.status(status).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
+      return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
     }
   })
 
   // ─── GET /cases/:id/form — Get filled form data ───
   fastify.get('/cases/:id/form', {
+    schema: { params: caseParams },
     preHandler: auth2FA
   }, async (request, reply) => {
     try {
       const userId = request.user!.id
       const { id } = request.params as { id: string }
       
+      // getCaseDetails throws 'Case not found' for a missing or someone else's case
       const caseDetail = await recoveryEngine.getCaseDetails(pool, userId, id)
-      if (!caseDetail) return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Case not found'))
 
       const formData = formFiller.generateFormData(caseDetail.recovery_type as RecoveryType, {
         fullName: 'Account Holder', // Usually fetched from user profile in a real app
@@ -97,6 +107,9 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
       return successResponse(formData)
     } catch (error: any) {
+      if (error.message === 'Case not found') {
+        return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Recovery case not found'))
+      }
       request.log.error(error)
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
     }
@@ -150,6 +163,9 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
       return successResponse(result)
     } catch (error: any) {
+      if (error instanceof RecoveryValidationError) {
+        return reply.status(400).send(errorResponse(ERROR_CODES.VALIDATION_ERROR, error.errors.join('. ')))
+      }
       request.log.error(error)
       return reply.status(500).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
     }
@@ -157,6 +173,7 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
 
   // ─── POST /cases/:id/accept-fee — Sign fee agreement ───
   fastify.post('/cases/:id/accept-fee', {
+    schema: { params: caseParams },
     preHandler: auth2FA
   }, async (request, reply) => {
     try {
@@ -168,14 +185,17 @@ export const recoveryRoutes: FastifyPluginAsync = async (fastify, opts) => {
       await recoveryEngine.acceptFeeAgreement(pool, userId, id, request.ip, userAgent)
       return successResponse({ success: true, message: 'Fee agreement accepted. Please upload required documents.' })
     } catch (error: any) {
+      if (error.message?.includes('not found')) {
+        return reply.status(404).send(errorResponse(ERROR_CODES.NOT_FOUND, 'Recovery case not found'))
+      }
       request.log.error(error)
-      const status = error.message.includes('not found') ? 404 : 400
-      return reply.status(status).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
+      return reply.status(400).send(errorResponse(ERROR_CODES.INTERNAL_ERROR, 'An unexpected error occurred'))
     }
   })
 
   // ─── POST /cases/:id/documents — Upload a document (multipart: file + docType) ───
   fastify.post('/cases/:id/documents', {
+    schema: { params: caseParams },
     preHandler: auth2FA
   }, async (request, reply) => {
     try {

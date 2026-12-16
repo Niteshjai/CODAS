@@ -3,6 +3,7 @@
 // Manages the full lifecycle of asset recovery cases
 // ═══════════════════════════════════════════════════════════════
 
+import { randomUUID } from 'crypto'
 import { Pool } from 'pg'
 import { RECOVERY_CONFIGS, calculateFee, RecoveryType, RecoveryStatus, LEGAL_DISCLAIMER } from './types/recoveryTypes'
 import { documentCollector }  from './documents/documentCollector'
@@ -49,7 +50,14 @@ interface MockCase {
 }
 
 const mockCases: MockCase[] = []
-let mockIdCounter = 1
+
+/** The submission is missing a field its recovery type needs; the message is safe to show the user. */
+export class RecoveryValidationError extends Error {
+  constructor(readonly errors: string[]) {
+    super(`Validation failed: ${errors.join(', ')}`)
+    this.name = 'RecoveryValidationError'
+  }
+}
 
 // ─────────────────────────────────────────────
 
@@ -97,7 +105,7 @@ export const recoveryEngine = {
         policyNumber: params.policyNumber,
       } as any)
       if (!validation.valid) {
-        throw new Error(`Validation failed: ${validation.errors.join(', ')}`)
+        throw new RecoveryValidationError(validation.errors)
       }
     }
 
@@ -118,7 +126,8 @@ export const recoveryEngine = {
 
     // Mock mode
     if (process.env.MOCK_MODE === 'true') {
-      const caseId = `rc-${mockIdCounter++}-${Date.now()}`
+      // A real UUID: the audit log and the case routes (params schema) both require one
+      const caseId = randomUUID()
       const now = new Date().toISOString()
       const estDate = new Date()
       estDate.setDate(estDate.getDate() + ((config as any).estimatedDays || (config as any).avgDaysToComplete || 30))

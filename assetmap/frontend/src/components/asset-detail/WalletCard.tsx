@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertTriangle, Clock, FileBarChart, Lock, RefreshCw, ShieldCheck, ShieldPlus, ShieldQuestion } from 'lucide-react';
+import { InstitutionLogo } from '../InstitutionLogo';
 import { FOCUS, brandSurface, daysBetween, fmtDate, inr, last4, monogram, relativeTime, splitMoney, type AssetDetailData } from './format';
 
 // ─── Wallet card: the account drawn the way people know it, in the bank's colour ───
@@ -43,9 +44,15 @@ export function WalletCard({ data, subLine, valueLabel, value, valueNote, refres
       </div>
 
       <div className="flex items-start gap-3">
-        <span className="h-9 min-w-9 px-1.5 shrink-0 rounded-lg bg-white/15 ring-1 ring-white/20 grid place-items-center text-xs font-bold tracking-wide" aria-hidden>
-          {mono.text}
-        </span>
+        <InstitutionLogo
+          name={asset.institutionName}
+          className="size-9 shrink-0 rounded-lg bg-white p-1 object-contain ring-1 ring-white/20"
+          fallback={
+            <span className="h-9 min-w-9 px-1.5 shrink-0 rounded-lg bg-white/15 ring-1 ring-white/20 grid place-items-center text-xs font-bold tracking-wide" aria-hidden>
+              {mono.text}
+            </span>
+          }
+        />
         <div className="min-w-0 flex-1">
           <h1 id="acct-name" className="text-[15px] font-semibold leading-tight truncate">{asset.institutionName || 'Account'}</h1>
           <p className="text-[13px] text-white/80 truncate">{subLine}</p>

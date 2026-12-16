@@ -33,6 +33,7 @@ import advisor1 from '../assets/advisor-1.jpg';
 import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { ManualAssetCard } from '../components/manual/ManualAssetCard';
 import { AddAssetFlow } from '../components/manual/AddAssetFlow';
+import { InstitutionLogo } from '../components/InstitutionLogo';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { ErrorCard } from '../components/errors/ErrorCard';
 import NotificationCenter from '../components/notifications/NotificationCenter';
@@ -1084,34 +1085,6 @@ function getCardStyle(institutionName: string) {
   return 'from-zinc-800 via-zinc-900 to-black';
 }
 
-const SVG_LOGOS = new Set(['hdfc', 'sbi', 'axis', 'kotak', 'zerodha', 'goldman']);
-
-function getBankLogo(name: string) {
-  const n = (name || '').toLowerCase();
-  let id = '';
-  let domain = '';
-  if (n.includes('hdfc')) { id = 'hdfc'; domain = 'hdfcbank.com'; }
-  else if (n.includes('sbi') || n.includes('state bank')) { id = 'sbi'; domain = 'onlinesbi.sbi'; }
-  else if (n.includes('icici')) { id = 'icici'; domain = 'icicibank.com'; }
-  else if (n.includes('axis')) { id = 'axis'; domain = 'axisbank.com'; }
-  else if (n.includes('kotak')) { id = 'kotak'; domain = 'kotak.com'; }
-  else if (n.includes('yes')) { id = 'yes'; domain = 'yesbank.in'; }
-  else if (n.includes('indusind')) { id = 'indusind'; domain = 'indusind.com'; }
-  else if (n.includes('pnb') || n.includes('punjab')) { id = 'pnb'; domain = 'pnbindia.in'; }
-  else if (n.includes('zerodha')) { id = 'zerodha'; domain = 'zerodha.com'; }
-  else if (n.includes('groww')) { id = 'groww'; domain = 'groww.in'; }
-  else if (n.includes('lic')) { id = 'lic'; domain = 'licindia.in'; }
-  else if (n.includes('parag parikh') || n.includes('ppfas')) { id = 'ppfas'; domain = 'amc.ppfas.com'; }
-  else if (n.includes('pfrda') || n.includes('nps')) { id = 'nps'; domain = 'npscra.nsdl.co.in'; }
-  else if (n.includes('epfo')) { id = 'epfo'; domain = 'epfindia.gov.in'; }
-  else if (n.includes('goldman')) { id = 'goldman'; domain = 'goldmansachs.com'; }
-  else if (n.includes('hsbc')) { id = 'hsbc'; domain = 'hsbc.com'; }
-
-  if (!id) return null;
-  const ext = SVG_LOGOS.has(id) ? 'svg' : 'png';
-  return { local: `/logos/${id}.${ext}`, fallback: `https://unavatar.io/${domain}` };
-}
-
 function AssetCard({ asset, fmt }: { asset: any; fmt: (n: number) => string }) {
   const navigate = useNavigate();
   // Stable "monthly change" value derived from asset id (no flicker on re-render)
@@ -1138,20 +1111,7 @@ function AssetCard({ asset, fmt }: { asset: any; fmt: (n: number) => string }) {
             <div className="flex flex-col">
               <span className="text-[9px] tracking-[0.25em] text-white/50 font-medium uppercase mb-1.5">DEBIT</span>
               <div className="flex items-center gap-2.5">
-                {getBankLogo(asset.institutionName) && (
-                  <img
-                    src={getBankLogo(asset.institutionName)!.local}
-                    alt=""
-                    className="size-6 rounded-md bg-card p-1 object-contain shadow-sm shrink-0"
-                    onError={(e) => {
-                      const target = e.currentTarget;
-                      if (!target.dataset.fallback) {
-                        target.dataset.fallback = 'true';
-                        target.src = getBankLogo(asset.institutionName)!.fallback;
-                      }
-                    }}
-                  />
-                )}
+                <InstitutionLogo name={asset.institutionName} className="size-7 rounded-md bg-white p-0.5 object-contain shadow-sm shrink-0" />
                 <h3 className="font-semibold text-[17px] leading-tight tracking-wide drop-shadow-sm line-clamp-2">{asset.institutionName}</h3>
               </div>
             </div>
@@ -1229,20 +1189,7 @@ function AssetCard({ asset, fmt }: { asset: any; fmt: (n: number) => string }) {
     <article onClick={() => navigate(asset.fiType === 'EQUITY' ? `/broker/${asset.id}` : `/asset/${asset.id}`)} className="bg-white dark:bg-[#1A1D27] rounded-2xl p-4 shadow-sm hover:shadow-md transition cursor-pointer border border-transparent dark:border-[#2E3148]">
       <div className="flex items-start justify-between mb-4">
         <div className={`size-12 rounded-xl ${colors.iconBg} grid place-items-center overflow-hidden shrink-0`}>
-          {getBankLogo(asset.institutionName) ? (
-            <img
-              src={getBankLogo(asset.institutionName)!.local}
-              alt=""
-              className="w-full h-full object-contain bg-card p-2"
-              onError={(e) => {
-                const target = e.currentTarget;
-                if (!target.dataset.fallback) {
-                  target.dataset.fallback = 'true';
-                  target.src = getBankLogo(asset.institutionName)!.fallback;
-                }
-              }}
-            />
-          ) : icon}
+          <InstitutionLogo name={asset.institutionName} className="size-full object-contain bg-white p-2" fallback={icon} />
         </div>
         <span className="text-[10px] font-medium bg-zinc-100 dark:bg-white/10 text-zinc-600 dark:text-zinc-400 rounded-full px-2 py-0.5">{colors.tag}</span>
       </div>
