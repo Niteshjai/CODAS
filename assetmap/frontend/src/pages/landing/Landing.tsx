@@ -26,6 +26,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { FAQS } from './faqs';
+import { AssetStrip, Comparison, MobileCta, Pricing } from './sections';
 import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
 
 /*
@@ -225,6 +226,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
+        <AssetStrip />
+
         {/* Problem */}
         <section aria-labelledby="problem-title" className="relative overflow-hidden bg-[#0b1f17] text-white">
           <div aria-hidden="true" className="landing-grid landing-grid-light pointer-events-none absolute inset-0 opacity-60" />
@@ -257,6 +260,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             </ul>
           </div>
         </section>
+
+        <Comparison />
 
         {/* How it works */}
         <section id="how-it-works" aria-labelledby="how-title" className="scroll-mt-16 py-24 sm:py-32">
@@ -386,8 +391,10 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
+        <Pricing signedIn={signedIn} />
+
         {/* FAQ */}
-        <section id="faq" aria-labelledby="faq-title" className="scroll-mt-16 border-t border-black/5 bg-white py-24 sm:py-32 dark:border-white/10 dark:bg-[#0e1512]">
+        <section id="faq" aria-labelledby="faq-title" className="scroll-mt-16 py-24 sm:py-32">
           <div className={`${container} grid gap-12 lg:grid-cols-[1fr_1.7fr] lg:gap-16`}>
             <div className="lg:sticky lg:top-28 lg:self-start">
               <Eyebrow>FAQ</Eyebrow>
@@ -396,7 +403,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             </div>
             <div className="space-y-3">
               {FAQS.map((f) => (
-                <details key={f.q} className="group rounded-2xl border border-black/5 bg-[#f6f8f7] px-6 transition open:bg-white open:shadow-[0_12px_32px_-18px_rgba(6,78,59,0.35)] dark:border-white/10 dark:bg-[#121a16] dark:open:bg-[#16201b]">
+                <details key={f.q} className="group rounded-2xl border border-black/5 bg-white px-6 transition open:bg-white open:shadow-[0_12px_32px_-18px_rgba(6,78,59,0.35)] dark:border-white/10 dark:bg-[#121a16] dark:open:bg-[#16201b]">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[16.5px] font-semibold [&::-webkit-details-marker]:hidden">
                     {f.q}
                     <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-black/5 text-[18px] leading-none transition group-open:rotate-45 group-open:bg-[#059669] group-open:text-white dark:bg-white/10">+</span>
@@ -424,6 +431,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
       </main>
 
       <SiteFooter signedIn={signedIn} onHome />
+      <MobileCta signedIn={signedIn} />
     </div>
   );
 }

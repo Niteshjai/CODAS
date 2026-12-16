@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Menu, X } from 'lucide-react';
 
@@ -23,6 +23,7 @@ const SECTIONS = [
   { id: 'features', label: 'Features' },
   { id: 'how-it-works', label: 'How it works' },
   { id: 'security', label: 'Security' },
+  { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
 ];
 
@@ -55,8 +56,17 @@ export function SkipLink() {
 export function SiteHeader({ signedIn, onHome = false }: { signedIn: boolean; onHome?: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null);
   const close = () => menu.current?.removeAttribute('open');
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 8);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
   return (
-    <header className="sticky top-0 z-40 border-b border-black/5 bg-[#f6f8f7]/80 backdrop-blur-lg dark:border-white/10 dark:bg-[#0a0f0d]/80">
+    <header className={`sticky top-0 z-40 border-b bg-[#f6f8f7]/80 backdrop-blur-lg transition-shadow dark:bg-[#0a0f0d]/80 ${
+      scrolled ? 'border-black/10 shadow-[0_8px_24px_-16px_rgba(6,40,30,0.35)] dark:border-white/10' : 'border-transparent'
+    }`}>
       <nav aria-label="Main" className={`${container} flex h-16 items-center justify-between gap-4`}>
         <a href={onHome ? '#top' : '/'} aria-label="Codas home"><Logo /></a>
         <ul className="hidden items-center gap-1 text-[15px] font-medium text-[#3d4b44] md:flex dark:text-[#c3cec8]">
