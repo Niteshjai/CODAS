@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import {
   BadgeCheck,
   BellRing,
-  Building2,
   CheckCircle2,
   FileLock2,
   Fingerprint,
@@ -26,7 +25,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { FAQS } from './faqs';
-import { AssetStrip, Comparison, MobileCta, Pricing } from './sections';
+import { HowItWorks } from './demo';
+import { AssetStrip, Comparison, MobileCta, Pricing, SelfCheck } from './sections';
+import { LEGAL } from '../legal/legal';
 import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
 
 /*
@@ -73,12 +74,6 @@ const PILLARS: { tag: string; title: string; text: string; items: Item[] }[] = [
   },
 ];
 
-const STEPS: Item[] = [
-  { icon: Fingerprint, title: 'Verify with Aadhaar', text: 'Confirm it’s you with a one-time password sent to your Aadhaar-linked mobile.' },
-  { icon: KeyRound, title: 'Give consent', text: 'Pick which accounts to share through the RBI Account Aggregator framework, and for how long.' },
-  { icon: LayoutDashboard, title: 'See everything', text: 'Your assets appear in one dashboard, with anything that needs attention flagged.' },
-];
-
 const SECURITY: Item[] = [
   { icon: Fingerprint, title: 'Aadhaar never stored', text: 'We keep only a one-way hash to recognise you. The number can’t be read back.' },
   { icon: FileLock2, title: 'Encrypted personal data', text: 'Personal details are encrypted with AES-256 before they are saved.' },
@@ -86,12 +81,6 @@ const SECURITY: Item[] = [
   { icon: ShieldCheck, title: 'Built for India’s privacy law', text: 'Designed around the Digital Personal Data Protection Act, 2023.' },
   { icon: Smartphone, title: 'Two-factor sign-in', text: 'Protect your account with an authenticator app, email codes or backup codes.' },
   { icon: Lock, title: 'Every action logged', text: 'Sensitive actions go to an audit log that cannot be edited.' },
-];
-
-const FORGOTTEN: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: PiggyBank, title: 'A salary account from a first job', text: 'Inactive for years, still holding a balance.' },
-  { icon: HeartHandshake, title: 'A policy a parent bought', text: 'The family doesn’t know it exists.' },
-  { icon: Building2, title: 'Shares nobody remembers', text: 'Dividends unpaid, then moved to IEPF.' },
 ];
 
 function DashboardPreview() {
@@ -212,7 +201,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 <Link to={startHref} className={primaryBtn}>{startLabel}{arrow}</Link>
                 <a href="#how-it-works" className={ghostBtn}>See how it works</a>
               </div>
-              <ul className="mt-10 flex flex-wrap gap-x-5 gap-y-3 text-[14px] font-medium text-[#3d4b44] dark:text-[#c3cec8]">
+              {!signedIn && <p className={`mt-4 text-[14px] ${muted}`}>Free plan, no card needed. Takes about five minutes.</p>}
+              <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-3 text-[14px] font-medium text-[#3d4b44] dark:text-[#c3cec8]">
                 {['Aadhaar verified', 'RBI Account Aggregator', 'AES-256 encrypted'].map((t) => (
                   <li key={t} className="flex items-center gap-2">
                     <CheckCircle2 className={`size-[18px] ${accent}`} aria-hidden="true" />{t}
@@ -242,49 +232,13 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 insurers and the Investor Education and Protection Fund. Codas makes sure that doesn’t happen to yours.
               </p>
             </div>
-            <ul className="space-y-3">
-              {FORGOTTEN.map((f, i) => (
-                <li
-                  key={f.title}
-                  className={`flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.04] p-4 backdrop-blur sm:p-5 ${['', 'sm:ml-6', 'sm:ml-12'][i]}`}
-                >
-                  <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#34d399]/15 text-[#6ee7b7]">
-                    <f.icon className="size-5" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block text-[16px] font-semibold">{f.title}</span>
-                    <span className="block text-[14px] text-[#9fb5aa]">{f.text}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <SelfCheck signedIn={signedIn} />
           </div>
         </section>
 
         <Comparison />
 
-        {/* How it works */}
-        <section id="how-it-works" aria-labelledby="how-title" className="scroll-mt-16 py-24 sm:py-32">
-          <div className={`${container} landing-reveal`}>
-            <div className="mx-auto max-w-[44rem] text-center">
-              <Eyebrow>How it works</Eyebrow>
-              <h2 id="how-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Three steps, about five minutes</h2>
-            </div>
-            <ol className="relative mt-16 grid gap-10 md:grid-cols-3 md:gap-8">
-              <span aria-hidden="true" className="absolute left-[16.6%] right-[16.6%] top-8 hidden h-px bg-gradient-to-r from-[#059669]/0 via-[#059669]/40 to-[#059669]/0 md:block" />
-              {STEPS.map((s, i) => (
-                <li key={s.title} className="relative flex flex-col items-center text-center">
-                  <span className="relative grid size-16 place-items-center rounded-2xl bg-white text-[#047857] shadow-[0_10px_30px_-10px_rgba(6,78,59,0.35)] ring-1 ring-black/5 dark:bg-[#121a16] dark:text-[#6ee7b7] dark:ring-white/10">
-                    <s.icon className="size-7" aria-hidden="true" />
-                    <span className="absolute -right-2 -top-2 grid size-6 place-items-center rounded-full bg-[#059669] text-[12px] font-bold text-white">{i + 1}</span>
-                  </span>
-                  <h3 className="mt-6 text-[19px] font-semibold">{s.title}</h3>
-                  <p className={`mt-2 max-w-[19rem] text-[15px] leading-relaxed ${muted}`}>{s.text}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+        <HowItWorks />
 
         {/* Features */}
         <section id="features" aria-labelledby="features-title" className="scroll-mt-16 border-y border-black/5 bg-white py-24 sm:py-32 dark:border-white/10 dark:bg-[#0e1512]">
@@ -400,10 +354,14 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <Eyebrow>FAQ</Eyebrow>
               <h2 id="faq-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Questions people ask</h2>
               <p className={`mt-4 text-[17px] leading-relaxed ${muted}`}>The short answers about safety, consent and cost.</p>
+              <p className={`mt-6 text-[15px] ${muted}`}>
+                Still have a question?{' '}
+                <a href={`mailto:${LEGAL.email}`} className={`font-semibold underline decoration-[#059669]/40 underline-offset-4 hover:decoration-[#059669] ${accent}`}>{LEGAL.email}</a>
+              </p>
             </div>
             <div className="space-y-3">
               {FAQS.map((f) => (
-                <details key={f.q} className="group rounded-2xl border border-black/5 bg-white px-6 transition open:bg-white open:shadow-[0_12px_32px_-18px_rgba(6,78,59,0.35)] dark:border-white/10 dark:bg-[#121a16] dark:open:bg-[#16201b]">
+                <details key={f.q} name="landing-faq" className="group rounded-2xl border border-black/5 bg-white px-6 transition open:bg-white open:shadow-[0_12px_32px_-18px_rgba(6,78,59,0.35)] dark:border-white/10 dark:bg-[#121a16] dark:open:bg-[#16201b]">
                   <summary className="flex cursor-pointer list-none items-center justify-between gap-4 py-5 text-[16.5px] font-semibold [&::-webkit-details-marker]:hidden">
                     {f.q}
                     <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-full bg-black/5 text-[18px] leading-none transition group-open:rotate-45 group-open:bg-[#059669] group-open:text-white dark:bg-white/10">+</span>

@@ -119,6 +119,7 @@ const PLANS = [
     tagline: 'For serious financial health',
     monthly: '₹199',
     yearly: '₹1,799',
+    yearlyPerMonth: '₹150',
     popular: true,
     features: ['Everything in Free', 'Unlimited land parcels', 'Unlimited unclaimed money searches', 'Net worth, last 24 months', 'SMS and push alerts', 'Insurance gap finder', 'Unlimited PDF reports'],
   },
@@ -128,6 +129,7 @@ const PLANS = [
     tagline: 'For complete financial control',
     monthly: '₹499',
     yearly: '₹4,499',
+    yearlyPerMonth: '₹375',
     features: ['Everything in Plus', 'Will builder with e-signing', 'Family vault for 4 members', 'Loan eligibility', 'DigiLocker document vault', 'AI assistant', 'Spend analyser'],
   },
 ] as const;
@@ -172,7 +174,12 @@ export function Pricing({ signedIn }: { signedIn: boolean }) {
                   <span className="font-headline-md text-[44px] font-bold tracking-tight tabular-nums">{price}</span>
                   <span className={`text-[15px] ${popular ? 'text-[#c9d8d0]' : muted}`}>{per}</span>
                 </p>
-                <ul className="mt-7 space-y-3 text-[15px]">
+                <p className={`mt-1 h-5 text-[13.5px] ${popular ? 'text-[#9fb5aa]' : muted}`}>
+                  {'yearlyPerMonth' in p &&
+                    (yearly ? `That’s ${p.yearlyPerMonth} a month, billed yearly` : `or ${p.yearly} a year, saving 25%`)}
+                  {p.id === 'free' && 'No card needed'}
+                </p>
+                <ul className="mt-6 space-y-3 text-[15px]">
                   {p.features.map((f) => (
                     <li key={f} className="flex gap-3">
                       <Check className={`mt-0.5 size-[18px] shrink-0 ${popular ? 'text-[#6ee7b7]' : accent}`} strokeWidth={2.5} aria-hidden="true" />
@@ -201,6 +208,68 @@ export function Pricing({ signedIn }: { signedIn: boolean }) {
         </p>
       </div>
     </section>
+  );
+}
+
+// Situations that leave money forgotten. Each maps to something Codas checks: dormant accounts,
+// IEPF and unclaimed searches, the asset dashboard, nominee check, land records, family vault.
+const CHECKS = [
+  'I left a salary account behind when I changed jobs',
+  'I bought shares or mutual funds years ago',
+  'I have deposits at more than one bank',
+  'I’m not sure every policy has a nominee',
+  'My family owns land I haven’t seen the records for',
+  'My family wouldn’t know where to find everything',
+];
+
+/** "Could this be you?": a self-check on the dark problem section. */
+export function SelfCheck({ signedIn }: { signedIn: boolean }) {
+  const [ticked, setTicked] = useState<boolean[]>(() => CHECKS.map(() => false));
+  const n = ticked.filter(Boolean).length;
+  return (
+    <div className="rounded-[1.75rem] border border-white/10 bg-white/[0.04] p-6 backdrop-blur sm:p-7">
+      <fieldset>
+        <legend className="text-[18px] font-semibold">Could this be you?</legend>
+        <p className="mt-1 text-[14px] text-[#9fb5aa]">Tick anything that sounds familiar.</p>
+        <ul className="mt-5 space-y-2">
+          {CHECKS.map((c, i) => (
+            <li key={c}>
+              <label className={`flex cursor-pointer items-center gap-3 rounded-xl border px-4 py-3 text-[15px] transition has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-[#34d399] ${
+                ticked[i] ? 'border-[#34d399]/50 bg-[#34d399]/10 text-white' : 'border-white/10 text-[#d6e2dc] hover:border-white/25'
+              }`}>
+                <input
+                  type="checkbox"
+                  className="sr-only"
+                  checked={ticked[i]}
+                  onChange={() => setTicked((t) => t.map((v, j) => (j === i ? !v : v)))}
+                />
+                <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-md border transition ${
+                  ticked[i] ? 'border-[#34d399] bg-[#34d399] text-[#04140d]' : 'border-white/30'
+                }`}>
+                  {ticked[i] && <Check className="size-3.5" strokeWidth={3} />}
+                </span>
+                {c}
+              </label>
+            </li>
+          ))}
+        </ul>
+      </fieldset>
+      <div aria-live="polite" className="mt-5 flex min-h-[3rem] flex-col gap-3 border-t border-white/10 pt-5 sm:flex-row sm:items-center sm:justify-between">
+        {n === 0 ? (
+          <p className="text-[14px] text-[#9fb5aa]">Each of these is a common way money gets forgotten.</p>
+        ) : (
+          <>
+            <p className="text-[15px] font-semibold">
+              {n === CHECKS.length ? 'All of them.' : `${n} of ${CHECKS.length}.`}{' '}
+              <span className="font-normal text-[#c9d8d0]">Codas helps with {n === 1 ? 'that one' : 'every one of these'}.</span>
+            </p>
+            <Link to={signedIn ? '/dashboard' : '/login'} className="group inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-[#6ee7b7] hover:text-white">
+              {signedIn ? 'Open dashboard' : 'Start a free check'}{arrow}
+            </Link>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 

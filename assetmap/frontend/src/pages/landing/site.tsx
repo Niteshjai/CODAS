@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, Menu, X } from 'lucide-react';
+import { LEGAL } from '../legal/legal';
 
 /*
  * Header, footer and shared styles of the public pages (landing, privacy, terms). Like those
@@ -19,9 +20,10 @@ export const arrow = <ArrowRight className="size-4 transition-transform group-ho
 /** Page background and text colours shared by every public page. */
 export const pageShell = 'min-h-screen bg-[#f6f8f7] font-body-md text-[#0f1a14] antialiased dark:bg-[#0a0f0d] dark:text-[#eef3f0]';
 
+// In page order, so the highlighted link moves down the list as the page scrolls
 const SECTIONS = [
-  { id: 'features', label: 'Features' },
   { id: 'how-it-works', label: 'How it works' },
+  { id: 'features', label: 'Features' },
   { id: 'security', label: 'Security' },
   { id: 'pricing', label: 'Pricing' },
   { id: 'faq', label: 'FAQ' },
@@ -55,14 +57,62 @@ export function SkipLink() {
 
 export function SiteHeader({ signedIn, onHome = false }: { signedIn: boolean; onHome?: boolean }) {
   const menu = useRef<HTMLDetailsElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const close = () => menu.current?.removeAttribute('open');
   const [scrolled, setScrolled] = useState(false);
+  const [active, setActive] = useState('');
+
+  // One rAF-throttled scroll handler: header shadow, reading progress and (on the landing page)
+  // the section under the upper part of the screen, which the nav highlights.
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 8);
-    onScroll();
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const y = window.scrollY;
+      setScrolled(y > 8);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (bar.current) bar.current.style.transform = `scaleX(${max > 0 ? Math.min(1, y / max) : 0})`;
+      if (onHome) {
+        const line = window.innerHeight * 0.35;
+        const hit = SECTIONS.find((s) => {
+          const r = document.getElementById(s.id)?.getBoundingClientRect();
+          return r && r.top <= line && r.bottom > line;
+        });
+        setActive(hit?.id ?? '');
+      }
+    };
+    const onScroll = () => { if (!frame) frame = requestAnimationFrame(update); };
+    update();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [onHome]);
+
+  // The mobile menu closes on a tap outside it or on Escape
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const m = menu.current;
+      if (m?.open && !m.contains(e.target as Node)) close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const m = menu.current;
+      if (e.key !== 'Escape' || !m?.open) return;
+      close();
+      m.querySelector('summary')?.focus();
+    };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
+
+  const current = (id: string) => (active === id ? 'true' : undefined);
   return (
     <header className={`sticky top-0 z-40 border-b bg-[#f6f8f7]/80 backdrop-blur-lg transition-shadow dark:bg-[#0a0f0d]/80 ${
       scrolled ? 'border-black/10 shadow-[0_8px_24px_-16px_rgba(6,40,30,0.35)] dark:border-white/10' : 'border-transparent'
@@ -72,7 +122,13 @@ export function SiteHeader({ signedIn, onHome = false }: { signedIn: boolean; on
         <ul className="hidden items-center gap-1 text-[15px] font-medium text-[#3d4b44] md:flex dark:text-[#c3cec8]">
           {SECTIONS.map((s) => (
             <li key={s.id}>
-              <a href={sectionHref(s.id, onHome)} className="rounded-full px-3.5 py-2 transition hover:bg-black/5 hover:text-[#0f1a14] dark:hover:bg-white/10 dark:hover:text-white">{s.label}</a>
+              <a
+                href={sectionHref(s.id, onHome)}
+                aria-current={current(s.id)}
+                className="rounded-full px-3.5 py-2 transition hover:bg-black/5 hover:text-[#0f1a14] aria-[current=true]:bg-[#059669]/10 aria-[current=true]:text-[#047857] dark:hover:bg-white/10 dark:hover:text-white dark:aria-[current=true]:bg-[#34d399]/15 dark:aria-[current=true]:text-[#6ee7b7]"
+              >
+                {s.label}
+              </a>
             </li>
           ))}
         </ul>
@@ -88,13 +144,21 @@ export function SiteHeader({ signedIn, onHome = false }: { signedIn: boolean; on
             <ul className="absolute right-0 top-12 w-[13rem] rounded-2xl border border-black/5 bg-white p-2 shadow-xl dark:border-white/10 dark:bg-[#121a16]">
               {SECTIONS.map((s) => (
                 <li key={s.id}>
-                  <a href={sectionHref(s.id, onHome)} onClick={close} className="block rounded-xl px-4 py-3 text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/10">{s.label}</a>
+                  <a
+                    href={sectionHref(s.id, onHome)}
+                    onClick={close}
+                    aria-current={current(s.id)}
+                    className="block rounded-xl px-4 py-3 text-[15px] font-medium hover:bg-black/5 aria-[current=true]:text-[#047857] dark:hover:bg-white/10 dark:aria-[current=true]:text-[#6ee7b7]"
+                  >
+                    {s.label}
+                  </a>
                 </li>
               ))}
             </ul>
           </details>
         </div>
       </nav>
+      <div ref={bar} aria-hidden="true" className="absolute inset-x-0 -bottom-px h-0.5 origin-left scale-x-0 bg-gradient-to-r from-[#059669] to-[#0e7490] dark:from-[#34d399] dark:to-[#22d3ee]" />
     </header>
   );
 }
@@ -109,6 +173,7 @@ export function SiteFooter({ signedIn, onHome = false }: { signedIn: boolean; on
           <p className="mt-4 max-w-[22rem] text-[14px] leading-relaxed">
             Every asset in your name, in one place. Aadhaar-verified, with RBI Account Aggregator consent.
           </p>
+          <a href={`mailto:${LEGAL.email}`} className="mt-4 inline-block text-[14px] font-medium text-[#6ee7b7] hover:text-white">{LEGAL.email}</a>
         </div>
         <nav aria-label="Product">
           <p className={heading}>Product</p>

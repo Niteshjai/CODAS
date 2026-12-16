@@ -68,3 +68,13 @@
 @keyframes landing-marquee {
   to { transform: translateX(-50%); }
 }
+
+/* "How it works": the selected step fills a line while it plays (only rendered with motion) */
+.landing-step-progress {
+  transform-origin: left;
+  animation: landing-step-progress linear forwards;
+}
+@keyframes landing-step-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
