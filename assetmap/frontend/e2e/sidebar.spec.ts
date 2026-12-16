@@ -81,3 +81,22 @@ test('phone: the drawer opens with labels and closes after choosing a section', 
   await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   await expect(item(page, 'Loan Eligibility')).toHaveAttribute('aria-current', 'page')
 })
+
+test('laptop screen: every section and the bottom buttons fit without scrolling, open or collapsed', async ({ page }) => {
+  // A 1366x768 laptop leaves about 650px for the page once the browser's own bars are drawn
+  await page.setViewportSize({ width: 1366, height: 650 })
+  await page.goto(`${BASE}/dashboard`)
+  await expect(item(page, 'Overview')).toBeVisible({ timeout: 15_000 })
+  const toggle = page.getByRole('button', { name: 'Toggle Sidebar' })
+
+  for (const open of [false, true]) {
+    if (open) await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', String(open))
+    await page.waitForTimeout(400) // width transition
+    const overflow = await nav(page).evaluate((el) => el.scrollHeight - el.clientHeight)
+    expect(overflow, `sections overflow the ${open ? 'open' : 'collapsed'} sidebar`).toBeLessThanOrEqual(1)
+    for (const label of SECTIONS) await expect(item(page, label)).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: /^(Upgrade|Manage plan)$/ })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Log out' })).toBeInViewport({ ratio: 1 })
+  }
+})

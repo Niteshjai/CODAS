@@ -244,7 +244,6 @@ export default function Dashboard() {
     { key: 'documents', label: 'Documents', icon: <FolderLock className={navIcon} strokeWidth={1.75} /> },
   ];
   const isPremium = user?.subscriptionTier === 'premium';
-  const lockedLabels = tabs.filter(t => !t.isHeader && t.featureKey && !hasFeature(t.featureKey)).map(t => t.label);
   const showRailTip = (el: HTMLElement, content: React.ReactNode) => {
     const aside = asideRef.current;
     if (!aside) return;
@@ -337,7 +336,7 @@ export default function Dashboard() {
             onClick={() => setIsSidebarOpen(false)}
           />
         )}
-        <aside ref={asideRef} className={`fixed top-0 md:top-4 left-0 h-full md:h-[calc(100vh-32px)] flex flex-col pt-4 pb-3 transition-all duration-300 shrink-0 md:rounded-[28px] z-[70] ${isSidebarOpen ? 'translate-x-0 ml-0 md:ml-4 w-[260px] md:w-[216px] overflow-hidden bg-white/95 dark:bg-[#1A1D27]/95 md:bg-gradient-to-b md:from-white/90 md:to-zinc-100/90 md:dark:from-[#1E2130]/95 md:dark:to-[#191C26]/95 backdrop-blur-xl shadow-2xl md:shadow-[8px_0_30px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] md:dark:shadow-[8px_0_30px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.04)] border-r md:border border-zinc-200 md:border-white/70 dark:md:border-white/[0.06] dark:border-[#2E3148]' : '-translate-x-full md:translate-x-0 ml-0 md:ml-2 w-[260px] md:w-16 overflow-hidden md:overflow-visible bg-white/95 dark:bg-[#1A1D27]/95 md:bg-transparent border-r md:border-transparent border-zinc-200 dark:border-[#2E3148] md:shadow-none'}`}>
+        <aside ref={asideRef} className={`fixed top-0 left-0 h-full flex flex-col pt-3 pb-2 transition-all duration-300 shrink-0 md:rounded-[28px] z-[70] ${isSidebarOpen ? 'md:top-4 md:h-[calc(100vh-32px)] translate-x-0 ml-0 md:ml-4 w-[260px] md:w-[216px] overflow-hidden bg-white/95 dark:bg-[#1A1D27]/95 md:bg-gradient-to-b md:from-white/90 md:to-zinc-100/90 md:dark:from-[#1E2130]/95 md:dark:to-[#191C26]/95 backdrop-blur-xl shadow-2xl md:shadow-[8px_0_30px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] md:dark:shadow-[8px_0_30px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.04)] border-r md:border border-zinc-200 md:border-white/70 dark:md:border-white/[0.06] dark:border-[#2E3148]' : 'md:top-2 md:h-[calc(100vh-16px)] -translate-x-full md:translate-x-0 ml-0 md:ml-2 w-[260px] md:w-16 overflow-hidden md:overflow-visible bg-white/95 dark:bg-[#1A1D27]/95 md:bg-transparent border-r md:border-transparent border-zinc-200 dark:border-[#2E3148] md:shadow-none'}`}>
           {/* Thin divider beside the collapsed rail (the open state is its own card) */}
           {!isSidebarOpen && <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[1px] h-[75%] bg-gradient-to-b from-transparent via-zinc-400/60 dark:via-zinc-600/40 to-transparent pointer-events-none"></div>}
 
@@ -383,21 +382,21 @@ export default function Dashboard() {
             </button>
           </div>
 
-          <div className={`h-px shrink-0 mt-3 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
+          <div className={`h-px shrink-0 mt-2.5 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
 
           <nav
             aria-label="Dashboard sections"
             onScroll={() => setRailTip(null)}
-            className={`flex-1 min-h-0 flex flex-col gap-0.5 mt-2 py-1 w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isSidebarOpen ? 'px-2.5' : 'items-center'}`}
+            className={`flex-1 min-h-0 flex flex-col [@media(min-height:860px)]:gap-0.5 mt-1.5 py-0.5 w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isSidebarOpen ? 'px-2.5' : 'items-center'}`}
           >
             {tabs.map(t => {
               if (t.isHeader) {
                 return isSidebarOpen ? (
-                  <div key={t.key} className="px-3 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
+                  <div key={t.key} className="px-3 pt-2 pb-0.5 [@media(min-height:860px)]:pt-3 [@media(min-height:860px)]:pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
                     {t.label}
                   </div>
                 ) : (
-                  <div key={t.key} aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-zinc-900/10 dark:bg-white/10" />
+                  <div key={t.key} aria-hidden="true" className="my-1 [@media(min-height:860px)]:my-1.5 h-px w-6 shrink-0 bg-zinc-900/10 dark:bg-white/10" />
                 );
               }
 
@@ -435,7 +434,7 @@ export default function Dashboard() {
                     aria-current={isActive ? 'page' : undefined}
                     data-locked={isLocked ? 'true' : undefined}
                     className={
-                      `relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-9 px-3 gap-3' : 'size-10 justify-center'} ` +
+                      `relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-8 [@media(min-height:860px)]:h-9 px-3 gap-3' : 'size-8 [@media(min-height:860px)]:size-10 justify-center'} ` +
                       (isActive
                         ? 'bg-zinc-900 text-white shadow-sm dark:bg-white/[0.12]'
                         : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-900/[0.05] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.06]')
@@ -469,48 +468,42 @@ export default function Dashboard() {
           {/* Bottom: plan, log out, theme */}
           <div className={`shrink-0 mt-2 ${isSidebarOpen ? 'px-2.5' : 'flex flex-col items-center gap-1'}`}>
             {isSidebarOpen ? (
-              <div className="rounded-2xl p-3 bg-zinc-900/[0.04] dark:bg-white/[0.04] ring-1 ring-zinc-900/[0.06] dark:ring-white/[0.06]">
-                <div className="flex items-start gap-2.5">
-                  <span className={`grid place-items-center size-7 rounded-lg shrink-0 ${isPremium ? 'bg-zinc-900 text-lime-300 dark:bg-white/10' : 'bg-lime-300 text-zinc-900'}`}>
-                    <Crown className="size-3.5" strokeWidth={2.25} />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[12.5px] font-semibold leading-tight text-zinc-900 dark:text-white">{isPremium ? 'Premium plan' : 'Free plan'}</p>
-                    <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
-                      {lockedLabels.length === 0
-                        ? 'All features unlocked'
-                        : `Unlock ${lockedLabels.slice(0, 2).join(' & ')}${lockedLabels.length > 2 ? ' and more' : ''}`}
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => navigate('/pricing')}
-                  className={`mt-2.5 w-full h-8 rounded-lg text-[12.5px] font-semibold transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isPremium ? 'bg-white text-zinc-900 ring-1 ring-zinc-900/10 hover:bg-zinc-50 dark:bg-white/10 dark:text-white dark:ring-white/10 dark:hover:bg-white/15' : 'bg-lime-300 text-zinc-900 hover:bg-lime-400 shadow-[0_0_12px_rgba(190,242,100,0.35)]'}`}
-                >
-                  {isPremium ? 'Manage plan' : 'Upgrade'}
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => navigate('/pricing')}
+                aria-label={isPremium ? 'Manage plan' : 'Upgrade'}
+                className="group w-full flex items-center gap-2.5 h-10 pl-1.5 pr-1.5 rounded-xl text-left bg-zinc-900/[0.04] dark:bg-white/[0.04] ring-1 ring-zinc-900/[0.06] dark:ring-white/[0.06] hover:bg-zinc-900/[0.07] dark:hover:bg-white/[0.07] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
+              >
+                <span aria-hidden="true" className={`grid place-items-center size-7 rounded-lg shrink-0 ${isPremium ? 'bg-zinc-900 text-lime-300 dark:bg-white/10' : 'bg-lime-300 text-zinc-900'}`}>
+                  <Crown className="size-3.5" strokeWidth={2.25} />
+                </span>
+                <span aria-hidden="true" className="min-w-0 flex-1 truncate text-[12.5px] font-semibold text-zinc-900 dark:text-white">{isPremium ? 'Premium plan' : 'Free plan'}</span>
+                {isPremium ? (
+                  <span aria-hidden="true" className="shrink-0 text-[11.5px] font-semibold text-zinc-500 group-hover:text-zinc-900 dark:text-zinc-400 dark:group-hover:text-white">Manage</span>
+                ) : (
+                  <span aria-hidden="true" className="shrink-0 rounded-md bg-lime-300 px-2 py-1 text-[11px] font-bold text-zinc-900 group-hover:bg-lime-400">Upgrade</span>
+                )}
+              </button>
             ) : (
               <div {...railTipProps(isPremium ? 'Manage plan' : 'Upgrade to Premium')}>
                 <button
                   type="button"
                   onClick={() => navigate('/pricing')}
                   aria-label={isPremium ? 'Manage plan' : 'Upgrade'}
-                  className={`grid place-items-center size-10 rounded-xl transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isPremium ? 'bg-white/70 text-zinc-800 shadow-sm hover:bg-white dark:bg-white/[0.06] dark:text-lime-300 dark:hover:bg-white/[0.12]' : 'bg-lime-300 text-zinc-900 hover:bg-lime-400 shadow-[0_0_12px_rgba(190,242,100,0.35)]'}`}
+                  className={`grid place-items-center size-9 [@media(min-height:860px)]:size-10 rounded-xl transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isPremium ? 'bg-white/70 text-zinc-800 shadow-sm hover:bg-white dark:bg-white/[0.06] dark:text-lime-300 dark:hover:bg-white/[0.12]' : 'bg-lime-300 text-zinc-900 hover:bg-lime-400 shadow-[0_0_12px_rgba(190,242,100,0.35)]'}`}
                 >
                   <Crown className="size-[18px]" strokeWidth={2} />
                 </button>
               </div>
             )}
 
-            <div className={`flex items-center gap-1 ${isSidebarOpen ? 'mt-2' : 'flex-col'}`}>
+            <div className={`flex items-center gap-1 ${isSidebarOpen ? 'mt-1.5' : 'flex-col'}`}>
               <div className={isSidebarOpen ? 'flex-1 min-w-0' : ''} {...railTipProps('Log out')}>
                 <button
                   type="button"
                   onClick={handleLogout}
                   aria-label="Log out"
-                  className={`flex items-center rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/[0.08] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-9 px-3 gap-3 text-[13px] font-medium' : 'size-10 justify-center'}`}
+                  className={`flex items-center rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/[0.08] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-9 px-3 gap-3 text-[13px] font-medium' : 'size-9 [@media(min-height:860px)]:size-10 justify-center'}`}
                 >
                   <LogOut className="size-[18px] shrink-0" strokeWidth={1.75} />
                   {isSidebarOpen && <span>Log out</span>}
