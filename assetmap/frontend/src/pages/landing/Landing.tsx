@@ -203,11 +203,11 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 <Link to={startHref} className={primaryBtn}>{startLabel}{arrow}</Link>
                 <a href="#how-it-works" className={ghostBtn}>See how it works</a>
               </div>
-              {!signedIn && <p className={`mt-4 text-[14px] ${muted}`}>Free plan, no card needed. Takes about five minutes.</p>}
-              <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-3 text-[14px] font-medium text-[#3d4b44] dark:text-[#c3cec8]">
-                {['Aadhaar verified', 'Shared only with your consent', 'Encrypted and private'].map((t) => (
-                  <li key={t} className="flex items-center gap-2">
-                    <CheckCircle2 className={`size-[18px] ${accent}`} aria-hidden="true" />{t}
+              {/* One row everywhere: three columns with the icon above the label on phones */}
+              <ul className={`mt-9 grid gap-2 text-[13px] font-medium text-[#3d4b44] sm:flex sm:gap-x-6 sm:text-[14px] dark:text-[#c3cec8] ${signedIn ? 'grid-cols-2' : 'grid-cols-3'}`}>
+                {[...(signedIn ? [] : ['No card needed']), 'Aadhaar verified', 'Encrypted'].map((t) => (
+                  <li key={t} className="flex flex-col items-center gap-1.5 text-center sm:flex-row sm:gap-2 sm:whitespace-nowrap sm:text-left">
+                    <CheckCircle2 className={`size-[18px] shrink-0 ${accent}`} aria-hidden="true" />{t}
                   </li>
                 ))}
               </ul>
