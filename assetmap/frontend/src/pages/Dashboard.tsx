@@ -23,7 +23,8 @@ import {
   Search, SlidersHorizontal, Plus, Archive,
   LayoutGrid, Wallet, Shield, PieChart, LineChart, Layers,
   ChevronDown, Settings, LogOut, UserRound, HelpCircle,
-  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, Landmark
+  TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, Landmark,
+  MapPinned, HandCoins, PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 
 import { usePlanStore } from '../store/planStore';
@@ -58,6 +59,7 @@ const FILTER_META: Record<FilterKey, { label: string; icon: React.ReactNode }> =
   GSTN: { label: 'GSTN', icon: <Layers className="size-3" strokeWidth={2} /> },
   ALTERNATIVE: { label: 'Alternative Funds', icon: <Layers className="size-3" strokeWidth={2} /> },
 };
+
 
 const FI_ICONS: Record<string, React.ReactNode> = {
   DEPOSIT: <Wallet className="size-4" strokeWidth={1.75} />,
@@ -112,6 +114,9 @@ export default function Dashboard() {
   };
   const [showAddManualAsset, setShowAddManualAsset] = useState(false);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  // One floating label for the collapsed rail, positioned against the aside so the rail itself can scroll
+  const asideRef = useRef<HTMLElement>(null);
+  const [railTip, setRailTip] = useState<{ content: React.ReactNode; top: number } | null>(null);
   const [isPrivacyMode, setIsPrivacyMode] = useState(false);
   const hasFetched = useRef(false);
   const { hasFeature, fetchPlanStatus } = usePlanStore();
@@ -219,23 +224,41 @@ export default function Dashboard() {
     }
   };
 
-  const tabs = [
-    { key: 'overview' as const, label: 'Overview', icon: <LayoutGrid className="size-4" strokeWidth={1.75} />, featureKey: 'asset_dashboard' },
-    { key: 'header-wealth' as const, label: 'Wealth', isHeader: true },
-    { key: 'discovery' as const, label: 'Asset Discovery', icon: <Search className="size-4" strokeWidth={1.75} /> },
-    { key: 'land' as const, label: `Property (${landRecords.length})`, icon: <Building2 className="size-4" strokeWidth={1.75} />, featureKey: 'land_records' },
-    { key: 'unclaimed' as const, label: 'Unclaimed', icon: <Archive className="size-4" strokeWidth={1.75} />, featureKey: 'unclaimed_search' },
-    { key: 'header-insights' as const, label: 'Insights & Planning', isHeader: true },
-    { key: 'analytics' as const, label: 'Analytics', icon: <TrendingUp className="size-4" strokeWidth={1.75} />, featureKey: 'spend_analyser' },
-    { key: 'loan' as const, label: 'Loan Eligibility', icon: <Landmark className="size-4" strokeWidth={1.75} /> },
-    { key: 'insurance' as const, label: 'Insurance Gap', icon: <Shield className="size-4" strokeWidth={1.75} /> },
-    { key: 'header-legacy' as const, label: 'Family & Legacy', isHeader: true },
+  const navIcon = 'size-[18px]';
+  const tabs: { key: string; label: string; isHeader?: boolean; icon?: React.ReactNode; featureKey?: string; count?: number }[] = [
+    { key: 'overview', label: 'Overview', icon: <LayoutGrid className={navIcon} strokeWidth={1.75} />, featureKey: 'asset_dashboard' },
+    { key: 'header-wealth', label: 'Wealth', isHeader: true },
+    { key: 'discovery', label: 'Asset Discovery', icon: <Search className={navIcon} strokeWidth={1.75} /> },
+    { key: 'land', label: 'Property', count: landRecords.length, icon: <MapPinned className={navIcon} strokeWidth={1.75} />, featureKey: 'land_records' },
+    { key: 'unclaimed', label: 'Unclaimed', icon: <Archive className={navIcon} strokeWidth={1.75} />, featureKey: 'unclaimed_search' },
+    { key: 'header-insights', label: 'Insights & Planning', isHeader: true },
+    { key: 'analytics', label: 'Analytics', icon: <TrendingUp className={navIcon} strokeWidth={1.75} />, featureKey: 'spend_analyser' },
+    { key: 'loan', label: 'Loan Eligibility', icon: <HandCoins className={navIcon} strokeWidth={1.75} /> },
+    { key: 'insurance', label: 'Insurance Gap', icon: <Shield className={navIcon} strokeWidth={1.75} /> },
+    { key: 'header-legacy', label: 'Family & Legacy', isHeader: true },
     // Not plan-gated: invited members join without Pro; creating a vault is gated inside the page
-    { key: 'family' as const, label: 'Family Vault', icon: <Users className="size-4" strokeWidth={1.75} /> },
-    { key: 'ancestral' as const, label: 'Ancestral Property', icon: <Building2 className="size-4" strokeWidth={1.75} />, featureKey: 'ancestral_search' },
-    { key: 'will' as const, label: 'Digital Will', icon: <FileText className="size-4" strokeWidth={1.75} />, featureKey: 'will_builder' },
-    { key: 'documents' as const, label: 'Documents', icon: <FolderLock className="size-4" strokeWidth={1.75} /> },
+    { key: 'family', label: 'Family Vault', icon: <Users className={navIcon} strokeWidth={1.75} /> },
+    { key: 'ancestral', label: 'Ancestral Property', icon: <Landmark className={navIcon} strokeWidth={1.75} />, featureKey: 'ancestral_search' },
+    { key: 'will', label: 'Digital Will', icon: <FileText className={navIcon} strokeWidth={1.75} />, featureKey: 'will_builder' },
+    { key: 'documents', label: 'Documents', icon: <FolderLock className={navIcon} strokeWidth={1.75} /> },
   ];
+  const isPremium = user?.subscriptionTier === 'premium';
+  const lockedLabels = tabs.filter(t => !t.isHeader && t.featureKey && !hasFeature(t.featureKey)).map(t => t.label);
+  const showRailTip = (el: HTMLElement, content: React.ReactNode) => {
+    const aside = asideRef.current;
+    if (!aside) return;
+    const r = el.getBoundingClientRect();
+    setRailTip({ content, top: r.top - aside.getBoundingClientRect().top + r.height / 2 });
+  };
+  const railTipProps = (content: React.ReactNode) => isSidebarOpen ? {} : {
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showRailTip(e.currentTarget, content),
+    onMouseLeave: () => setRailTip(null),
+    onFocus: (e: React.FocusEvent<HTMLElement>) => showRailTip(e.currentTarget, content),
+    onBlur: () => setRailTip(null),
+  };
+  const closeSidebarOnMobile = () => {
+    if (window.matchMedia('(max-width: 767px)').matches) setIsSidebarOpen(false);
+  };
 
   const firstName = (user?.name || 'User').split(' ')[0];
   const netWorthDelta = typeof netWorthData?.change1m === 'number'
@@ -313,156 +336,188 @@ export default function Dashboard() {
             onClick={() => setIsSidebarOpen(false)}
           />
         )}
-        <aside className={`fixed top-0 md:top-4 left-0 h-full md:h-[calc(100vh-32px)] flex flex-col items-center pt-12 md:pt-16 pb-3 transition-all duration-300 shrink-0 md:rounded-[28px] z-[70] ${isSidebarOpen ? 'translate-x-0 ml-0 md:ml-4 w-[260px] md:w-[216px] overflow-hidden bg-white/95 dark:bg-[#1A1D27]/95 md:bg-gradient-to-br md:from-zinc-200/90 md:via-zinc-100/90 md:to-zinc-300/90 md:dark:from-[#1A1D27]/95 md:dark:via-[#21253A]/95 md:dark:to-[#1A1D27]/95 backdrop-blur-xl shadow-2xl md:shadow-[8px_0_30px_rgba(0,0,0,0.06),inset_0_1px_0_rgba(255,255,255,1)] md:dark:shadow-[8px_0_30px_rgba(0,0,0,0.3)] border-r md:border border-zinc-200 md:border-zinc-300 dark:md:border-zinc-700 dark:border-[#2E3148]' : '-translate-x-full md:translate-x-0 ml-0 md:ml-2 w-[260px] md:w-16 overflow-hidden md:overflow-visible bg-white/95 dark:bg-[#1A1D27]/95 md:bg-transparent border-r md:border-transparent border-zinc-200 dark:border-[#2E3148] md:shadow-none'}`}>
-          {/* Stylish vertical line (only show when closed, as open state is a distinct card) */}
+        <aside ref={asideRef} className={`fixed top-0 md:top-4 left-0 h-full md:h-[calc(100vh-32px)] flex flex-col pt-4 pb-3 transition-all duration-300 shrink-0 md:rounded-[28px] z-[70] ${isSidebarOpen ? 'translate-x-0 ml-0 md:ml-4 w-[260px] md:w-[216px] overflow-hidden bg-white/95 dark:bg-[#1A1D27]/95 md:bg-gradient-to-b md:from-white/90 md:to-zinc-100/90 md:dark:from-[#1E2130]/95 md:dark:to-[#191C26]/95 backdrop-blur-xl shadow-2xl md:shadow-[8px_0_30px_rgba(0,0,0,0.08),inset_0_1px_0_rgba(255,255,255,0.9)] md:dark:shadow-[8px_0_30px_rgba(0,0,0,0.3),inset_0_1px_0_rgba(255,255,255,0.04)] border-r md:border border-zinc-200 md:border-white/70 dark:md:border-white/[0.06] dark:border-[#2E3148]' : '-translate-x-full md:translate-x-0 ml-0 md:ml-2 w-[260px] md:w-16 overflow-hidden md:overflow-visible bg-white/95 dark:bg-[#1A1D27]/95 md:bg-transparent border-r md:border-transparent border-zinc-200 dark:border-[#2E3148] md:shadow-none'}`}>
+          {/* Thin divider beside the collapsed rail (the open state is its own card) */}
           {!isSidebarOpen && <div className="absolute right-0 top-1/2 -translate-y-1/2 w-[1px] h-[75%] bg-gradient-to-b from-transparent via-zinc-400/60 dark:via-zinc-600/40 to-transparent pointer-events-none"></div>}
 
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 flex flex-col gap-1.5 transition-all duration-300">
+          {!isSidebarOpen && railTip && (
+            <div
+              aria-hidden="true"
+              style={{ top: railTip.top }}
+              className="hidden md:flex absolute left-[calc(100%+10px)] -translate-y-1/2 items-center gap-1.5 px-2.5 py-1.5 bg-zinc-900 dark:bg-zinc-800 text-white text-xs font-medium rounded-lg whitespace-nowrap pointer-events-none z-50 shadow-lg ring-1 ring-white/10"
+            >
+              {railTip.content}
+            </div>
+          )}
+
+          {/* Header: logo, wordmark, collapse control */}
+          <div className={`flex shrink-0 w-full ${isSidebarOpen ? 'items-center gap-2.5 pl-4 pr-3' : 'flex-col items-center gap-2'}`}>
             <button
               type="button"
               aria-label="Go to Overview"
               title="Overview"
               onClick={() => {
                 setActiveTab('overview');
-                if (window.matchMedia('(max-width: 767px)').matches) setIsSidebarOpen(false);
+                closeSidebarOnMobile();
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="size-10 rounded-2xl overflow-hidden bg-zinc-900 ring-1 ring-white/10 shadow-md grid place-items-center shrink-0 cursor-pointer transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
+              className="size-9 rounded-xl overflow-hidden bg-zinc-900 ring-1 ring-black/5 dark:ring-white/10 shadow-sm shrink-0 cursor-pointer transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
             >
               <img src="/logo.png" alt="" className="size-full object-cover" />
             </button>
-          </div>
-          <div className={`flex items-center w-full shrink-0 ${isSidebarOpen ? 'px-4 justify-start' : 'justify-center'}`}>
+            {isSidebarOpen && (
+              <span className="font-display font-bold tracking-[0.2em] text-[15px] text-zinc-900 dark:text-white whitespace-nowrap">CODAS</span>
+            )}
             <button
-              onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-              className="p-2 rounded-md bg-white dark:bg-[#21253A] shadow-sm hover:bg-zinc-100 dark:hover:bg-[#2E3148] transition-colors text-zinc-900 dark:text-zinc-200 active:scale-95"
+              type="button"
+              onClick={() => { setRailTip(null); setIsSidebarOpen(!isSidebarOpen); }}
               aria-label="Toggle Sidebar"
-              title={isSidebarOpen ? "Collapse sidebar" : "Expand sidebar"}
+              aria-expanded={isSidebarOpen}
+              title={isSidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+              className={`grid place-items-center size-8 rounded-lg transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'ml-auto text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-900/[0.06] dark:hover:bg-white/[0.08]' : 'text-zinc-700 dark:text-zinc-300 bg-white/70 dark:bg-white/[0.06] shadow-sm hover:bg-white dark:hover:bg-white/[0.12]'}`}
             >
-              <Menu className="size-5" strokeWidth={1.75} />
+              {isSidebarOpen
+                ? <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />
+                : <PanelLeftOpen className="size-[18px]" strokeWidth={1.75} />}
             </button>
           </div>
 
-          <div className={`h-px shrink-0 bg-zinc-300/60 dark:bg-zinc-600/40 transition-all duration-500 ease-out mt-1.5 ${isSidebarOpen ? 'w-40' : 'w-8'}`} />
+          <div className={`h-px shrink-0 mt-3 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
 
-          <nav className={`flex-1 min-h-0 flex flex-col mt-1 w-full px-2 ${isSidebarOpen ? 'overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden' : 'overflow-visible'}`}>
+          <nav
+            aria-label="Dashboard sections"
+            onScroll={() => setRailTip(null)}
+            className={`flex-1 min-h-0 flex flex-col gap-0.5 mt-2 py-1 w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isSidebarOpen ? 'px-2.5' : 'items-center'}`}
+          >
             {tabs.map(t => {
               if (t.isHeader) {
-                return (
-                  <div key={t.key} className={`flex items-center px-3 transition-all duration-300 whitespace-nowrap ${isSidebarOpen ? 'opacity-100 mt-2.5 mb-1' : 'opacity-0 h-0 overflow-hidden mt-0 mb-0'}`}>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-500/90 dark:text-zinc-400">
-                      {t.label}
-                    </span>
+                return isSidebarOpen ? (
+                  <div key={t.key} className="px-3 pt-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
+                    {t.label}
                   </div>
+                ) : (
+                  <div key={t.key} aria-hidden="true" className="my-1.5 h-px w-6 shrink-0 bg-zinc-900/10 dark:bg-white/10" />
                 );
               }
 
               const isLocked = t.featureKey ? !hasFeature(t.featureKey) : false;
+              const isActive = activeTab === t.key;
+              const count = !isLocked && t.count ? t.count : 0;
 
               return (
                 <div
                   key={t.key}
-                  className="w-full flex flex-col mt-0.5 relative"
+                  className={`relative flex shrink-0 ${isSidebarOpen ? 'w-full' : ''}`}
+                  {...railTipProps(<>
+                    <span>{t.label}</span>
+                    {isLocked && <span className="text-[10px] text-amber-400 font-bold tracking-wider">PRO</span>}
+                    {count > 0 && <span className="text-zinc-400 tabular-nums">{count}</span>}
+                  </>)}
                 >
-                  <div className="relative w-full flex items-center group">
-                    <button
-                      onClick={() => {
-                        if (isLocked) {
-                          toast.error('Premium Feature', {
-                            description: 'This feature is only available for premium subscribers.',
-                            action: {
-                              label: 'Upgrade',
-                              onClick: () => navigate('/pricing')
-                            }
-                          });
-                        } else {
-                          setActiveTab(t.key as any);
-                          if (window.innerWidth < 768) setIsSidebarOpen(false);
-                        }
-                      }}
-                      aria-label={t.label}
-                      className={
-                        `flex items-center transition-all duration-300 ease-in-out active:scale-95 rounded-xl relative ${isSidebarOpen ? 'w-full px-3.5 py-1.5' : 'w-10 h-10 justify-center mx-auto'} ` +
-                        (activeTab === t.key
-                          ? "bg-zinc-900 dark:bg-white/15 text-white font-semibold shadow-sm"
-                          : "text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:hover:bg-white/5 hover:text-zinc-900 dark:hover:text-zinc-200 font-medium")
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isLocked) {
+                        toast.error('Premium Feature', {
+                          description: 'This feature is only available for premium subscribers.',
+                          action: {
+                            label: 'Upgrade',
+                            onClick: () => navigate('/pricing')
+                          }
+                        });
+                      } else {
+                        setActiveTab(t.key as any);
+                        closeSidebarOnMobile();
                       }
-                    >
-                      <div className={`shrink-0 ${isLocked ? 'opacity-50' : ''}`}>{t.icon}</div>
-                      <span
-                        className={`text-[13px] whitespace-nowrap overflow-hidden text-ellipsis transition-all duration-300 ease-in-out ${isLocked ? 'opacity-50' : ''} ${isSidebarOpen ? 'max-w-[155px] opacity-100 ml-3 text-left' : 'max-w-0 opacity-0 ml-0'
-                          }`}
-                      >
-                        {t.label.replace(/ \(\d+\)/, '')}
-                      </span>
-                      {isLocked && isSidebarOpen && (
-                        <div className="ml-auto flex items-center justify-center size-5 rounded-full bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 shrink-0">
-                          <Lock className="size-3" strokeWidth={2.5} />
-                        </div>
-                      )}
-                      {isLocked && !isSidebarOpen && (
-                        <div className="absolute top-1 right-1 flex items-center justify-center size-3.5 rounded-full bg-amber-100 dark:bg-amber-950/40 border border-white text-amber-600 dark:text-amber-400">
-                          <Lock className="size-2" strokeWidth={3} />
-                        </div>
-                      )}
-                    </button>
-                    {!isSidebarOpen && (
-                      <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+14px)] px-3 py-1.5 bg-zinc-900/95 dark:bg-[#1A1D27]/95 text-white text-xs font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 scale-95 group-hover:scale-100 transition-all duration-150 whitespace-nowrap z-50 shadow-2xl border border-white/10 backdrop-blur-md flex items-center gap-1.5">
-                        <span>{t.label.replace(/ \(\d+\)/, '')}</span>
-                        {isLocked && <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider ml-1">(PRO)</span>}
-                      </div>
+                    }}
+                    aria-label={isLocked ? `${t.label} (Pro feature)` : t.label}
+                    aria-current={isActive ? 'page' : undefined}
+                    data-locked={isLocked ? 'true' : undefined}
+                    className={
+                      `relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-9 px-3 gap-3' : 'size-10 justify-center'} ` +
+                      (isActive
+                        ? 'bg-zinc-900 text-white shadow-sm dark:bg-white/[0.12]'
+                        : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-900/[0.05] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.06]')
+                    }
+                  >
+                    <span className={`shrink-0 ${isActive ? 'text-lime-300' : ''}`}>{t.icon}</span>
+                    {isSidebarOpen && (
+                      <span className={`text-[13px] truncate text-left ${isActive ? 'font-semibold' : 'font-medium'}`}>{t.label}</span>
                     )}
-                  </div>
-
+                    {isSidebarOpen && isLocked && (
+                      <span aria-hidden="true" className="ml-auto inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[9.5px] font-bold tracking-wide bg-amber-100 text-amber-700 dark:bg-amber-400/15 dark:text-amber-300 shrink-0">
+                        <Lock className="size-2.5" strokeWidth={2.5} />PRO
+                      </span>
+                    )}
+                    {isSidebarOpen && count > 0 && (
+                      <span className={`ml-auto min-w-5 h-5 px-1.5 grid place-items-center rounded-full text-[11px] font-semibold tabular-nums shrink-0 ${isActive ? 'bg-white/15 text-white' : 'bg-zinc-900/[0.06] text-zinc-600 dark:bg-white/10 dark:text-zinc-300'}`}>
+                        {count}
+                      </span>
+                    )}
+                    {!isSidebarOpen && isLocked && (
+                      <span aria-hidden="true" className="absolute top-0.5 right-0.5 grid place-items-center size-3.5 rounded-full bg-amber-400 text-white ring-2 ring-zinc-200 dark:ring-[#151825]">
+                        <Lock className="size-2" strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
                 </div>
               );
             })}
           </nav>
 
-          {/* Bottom Actions */}
-          <div className={`mt-auto shrink-0 mb-1 flex flex-col gap-1 p-1.5 bg-white/50 dark:bg-white/5 shadow-sm ring-1 ring-black/5 dark:ring-white/5 backdrop-blur-md rounded-2xl ${isSidebarOpen ? 'mx-2 w-[calc(100%-16px)]' : 'mx-1 w-[calc(100%-8px)]'}`}>
-            <div className="relative group">
-              <button
-                onClick={() => navigate('/pricing')}
-                className={`flex items-center justify-center bg-lime-300 hover:bg-lime-400 text-foreground rounded-xl text-[13px] font-bold shadow-[0_0_12px_rgba(190,242,100,0.3)] transition-all active:scale-95 ${isSidebarOpen ? 'w-full px-3 py-1.5 gap-2' : 'w-9 h-9 mx-auto p-0 gap-0'}`}
-              >
-                <Crown className="size-[18px] shrink-0" />
-                <span className={`whitespace-nowrap overflow-hidden transition-all duration-300 ease-in-out ${isSidebarOpen ? 'max-w-[120px] opacity-100 ml-1' : 'max-w-0 opacity-0 ml-0'}`}>
-                  {user?.subscriptionTier === 'premium' ? 'Manage Plan' : 'Upgrade'}
-                </span>
-              </button>
-              {!isSidebarOpen && (
-                <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+12px)] px-2.5 py-1.5 bg-zinc-900 dark:bg-zinc-800 text-white text-[13px] font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-50 shadow-md">
-                  {user?.subscriptionTier === 'premium' ? 'Manage Plan' : 'Upgrade to Premium'}
+          {/* Bottom: plan, log out, theme */}
+          <div className={`shrink-0 mt-2 ${isSidebarOpen ? 'px-2.5' : 'flex flex-col items-center gap-1'}`}>
+            {isSidebarOpen ? (
+              <div className="rounded-2xl p-3 bg-zinc-900/[0.04] dark:bg-white/[0.04] ring-1 ring-zinc-900/[0.06] dark:ring-white/[0.06]">
+                <div className="flex items-start gap-2.5">
+                  <span className={`grid place-items-center size-7 rounded-lg shrink-0 ${isPremium ? 'bg-zinc-900 text-lime-300 dark:bg-white/10' : 'bg-lime-300 text-zinc-900'}`}>
+                    <Crown className="size-3.5" strokeWidth={2.25} />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-[12.5px] font-semibold leading-tight text-zinc-900 dark:text-white">{isPremium ? 'Premium plan' : 'Free plan'}</p>
+                    <p className="mt-0.5 text-[11px] leading-snug text-zinc-500 dark:text-zinc-400">
+                      {lockedLabels.length === 0
+                        ? 'All features unlocked'
+                        : `Unlock ${lockedLabels.slice(0, 2).join(' & ')}${lockedLabels.length > 2 ? ' and more' : ''}`}
+                    </p>
+                  </div>
                 </div>
-              )}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => navigate('/pricing')}
+                  className={`mt-2.5 w-full h-8 rounded-lg text-[12.5px] font-semibold transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isPremium ? 'bg-white text-zinc-900 ring-1 ring-zinc-900/10 hover:bg-zinc-50 dark:bg-white/10 dark:text-white dark:ring-white/10 dark:hover:bg-white/15' : 'bg-lime-300 text-zinc-900 hover:bg-lime-400 shadow-[0_0_12px_rgba(190,242,100,0.35)]'}`}
+                >
+                  {isPremium ? 'Manage plan' : 'Upgrade'}
+                </button>
+              </div>
+            ) : (
+              <div {...railTipProps(isPremium ? 'Manage plan' : 'Upgrade to Premium')}>
+                <button
+                  type="button"
+                  onClick={() => navigate('/pricing')}
+                  aria-label={isPremium ? 'Manage plan' : 'Upgrade'}
+                  className={`grid place-items-center size-10 rounded-xl transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isPremium ? 'bg-white/70 text-zinc-800 shadow-sm hover:bg-white dark:bg-white/[0.06] dark:text-lime-300 dark:hover:bg-white/[0.12]' : 'bg-lime-300 text-zinc-900 hover:bg-lime-400 shadow-[0_0_12px_rgba(190,242,100,0.35)]'}`}
+                >
+                  <Crown className="size-[18px]" strokeWidth={2} />
+                </button>
+              </div>
+            )}
 
-            <div className="relative group">
-              <button
-                onClick={handleLogout}
-                className={`flex items-center justify-center text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 hover:bg-zinc-100/80 dark:hover:bg-white/10 rounded-xl text-[13px] font-medium transition-all active:scale-95 ${isSidebarOpen ? 'w-full px-3 py-1.5 gap-2' : 'w-9 h-9 mx-auto p-0 gap-0'}`}
-              >
-                <LogOut className="size-[18px] shrink-0" />
-                <span className={`whitespace-nowrap overflow-hidden transition-all duration-300 ease-in-out ${isSidebarOpen ? 'max-w-[120px] opacity-100 ml-1' : 'max-w-0 opacity-0 ml-0'}`}>
-                  Log out
-                </span>
-              </button>
-              {!isSidebarOpen && (
-                <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+12px)] px-2.5 py-1.5 bg-zinc-900 dark:bg-zinc-800 text-white text-[13px] font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-50 shadow-md">
-                  Log out
-                </div>
-              )}
-            </div>
-
-            {/* Theme Toggle */}
-            <div className="relative group">
-              <ThemeToggle size="sm" className={`${isSidebarOpen ? 'w-full' : 'w-9 h-9 mx-auto'}`} />
-              {!isSidebarOpen && (
-                <div className="absolute top-1/2 -translate-y-1/2 left-[calc(100%+12px)] px-2.5 py-1.5 bg-zinc-900 dark:bg-zinc-800 text-white text-[13px] font-medium rounded-lg opacity-0 pointer-events-none group-hover:opacity-100 transition-opacity duration-200 whitespace-nowrap z-50 shadow-md">
-                  Toggle theme
-                </div>
-              )}
+            <div className={`flex items-center gap-1 ${isSidebarOpen ? 'mt-2' : 'flex-col'}`}>
+              <div className={isSidebarOpen ? 'flex-1 min-w-0' : ''} {...railTipProps('Log out')}>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  aria-label="Log out"
+                  className={`flex items-center rounded-xl text-zinc-600 dark:text-zinc-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/[0.08] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-9 px-3 gap-3 text-[13px] font-medium' : 'size-10 justify-center'}`}
+                >
+                  <LogOut className="size-[18px] shrink-0" strokeWidth={1.75} />
+                  {isSidebarOpen && <span>Log out</span>}
+                </button>
+              </div>
+              <div {...railTipProps('Toggle theme')}>
+                <ThemeToggle size="md" />
+              </div>
             </div>
           </div>
         </aside>
