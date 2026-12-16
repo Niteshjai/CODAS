@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import {
   BellRing,
+  HandHeart,
   CheckCircle2,
   FileLock2,
   Fingerprint,
@@ -25,8 +26,8 @@ import {
 } from 'lucide-react';
 import { FAQS } from './faqs';
 import { HowItWorks } from './demo';
-import { Audiences, BackToTop, BuiltOn, Glossary, NomineeCard } from './more';
-import { AssetStrip, Comparison, MobileCta, Pricing, SelfCheck } from './sections';
+import { BackToTop, NomineeCard } from './more';
+import { AssetStrip, MobileCta, Pricing, SelfCheck } from './sections';
 import { LEGAL } from '../legal/legal';
 import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
 
@@ -70,9 +71,14 @@ const PILLARS: { tag: string; title: string; text: string; items: Item[] }[] = [
       { icon: UserCheck, title: 'Nominee check', text: 'Spot accounts with no nominee and update them step by step.' },
       { icon: ScrollText, title: 'Will builder', text: 'Write a will that lists what you own, and sign it online.' },
       { icon: Users, title: 'Family vault', text: 'Share what matters with the family members you choose.' },
+      { icon: HandHeart, title: 'Help after a loss', text: 'Search land records under a relative’s name, and file as a legal heir to see what they held.' },
     ],
   },
 ];
+
+// Where the data comes from: Aadhaar, the Account Aggregator network, DigiLocker, state land
+// record systems and the government fund that holds unclaimed dividends.
+const SOURCES = ['Aadhaar', 'Account Aggregator', 'DigiLocker', 'State land records', 'Unclaimed dividend fund'];
 
 const SECURITY: Item[] = [
   { icon: Fingerprint, title: 'Aadhaar never stored', text: 'It’s used only to confirm it’s you. The number itself is never saved.' },
@@ -238,8 +244,6 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
-        <Comparison />
-
         <HowItWorks />
 
         {/* Features */}
@@ -290,10 +294,6 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
-        <Audiences />
-
-        <BuiltOn />
-
         {/* Security */}
         <section id="security" aria-labelledby="security-title" className="scroll-mt-16 py-24 sm:py-32">
           <div className={`${container} landing-reveal grid gap-14 lg:grid-cols-[1fr_1.6fr] lg:gap-16`}>
@@ -306,13 +306,21 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 Codas never asks for your bank passwords. Your financial data reaches us only with your consent,
                 through a system approved by the Reserve Bank of India.
               </p>
+              <p className={`mt-8 text-[13px] font-semibold uppercase tracking-[0.14em] ${muted}`}>Reads only from official sources</p>
+              <ul className="mt-3 flex flex-wrap gap-2 text-[13.5px] font-medium">
+                {SOURCES.map((t) => (
+                  <li key={t} className="rounded-full border border-black/10 bg-white px-3.5 py-1.5 dark:border-white/10 dark:bg-white/5">{t}</li>
+                ))}
+              </ul>
             </div>
             <ul className="grid gap-4 sm:grid-cols-2">
               {SECURITY.map((s) => (
-                <li key={s.title} className="rounded-2xl border border-black/5 bg-white p-6 transition hover:-translate-y-0.5 hover:shadow-[0_16px_40px_-20px_rgba(6,78,59,0.35)] dark:border-white/10 dark:bg-[#121a16]">
-                  <s.icon className={`size-6 ${accent}`} aria-hidden="true" />
-                  <h3 className="mt-4 text-[16px] font-semibold">{s.title}</h3>
-                  <p className={`mt-1.5 text-[14.5px] leading-relaxed ${muted}`}>{s.text}</p>
+                <li key={s.title} className="flex gap-4 rounded-2xl border border-black/5 bg-white p-5 transition hover:-translate-y-0.5 hover:shadow-[0_16px_40px_-20px_rgba(6,78,59,0.35)] sm:block sm:p-6 dark:border-white/10 dark:bg-[#121a16]">
+                  <s.icon className={`mt-0.5 size-6 shrink-0 ${accent}`} aria-hidden="true" />
+                  <div>
+                    <h3 className="text-[16px] font-semibold sm:mt-4">{s.title}</h3>
+                    <p className={`mt-1 text-[14.5px] leading-relaxed sm:mt-1.5 ${muted}`}>{s.text}</p>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -368,8 +376,6 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
             </div>
           </div>
         </section>
-
-        <Glossary />
 
         {/* Final CTA */}
         <section aria-labelledby="cta-title" className="relative overflow-hidden bg-[#0b1f17] text-white">

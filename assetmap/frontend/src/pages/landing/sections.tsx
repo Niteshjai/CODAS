@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   Building2,
   Check,
-  CircleX,
   Coins,
   FileText,
   Landmark,
@@ -51,51 +50,6 @@ export function AssetStrip() {
           {/* Second copy makes the loop seamless; hidden from screen readers */}
           {ASSET_TYPES.map((t, i) => chip(t, i + ASSET_TYPES.length, true))}
         </ul>
-      </div>
-    </section>
-  );
-}
-
-const COMPARE: [string, string][] = [
-  ['Accounts spread across many banks and apps', 'Every account in one dashboard'],
-  ['Insurance papers in a drawer somewhere', 'Policies listed, each with its nominee'],
-  ['Nominees missing or out of date', 'Missing nominees flagged, with guided updates'],
-  ['Land records sitting in another office', 'Land records found and saved'],
-  ['Money quietly moving to unclaimed funds', 'Unclaimed money found, with help to recover it'],
-  ['Family unsure where to look', 'Family invited, and a will ready to sign'],
-];
-
-export function Comparison() {
-  return (
-    <section aria-labelledby="compare-title" className="pt-24 sm:pt-32">
-      <div className={`${container} landing-reveal`}>
-        <div className="mx-auto max-w-[44rem] text-center">
-          <Eyebrow>Why Codas</Eyebrow>
-          <h2 id="compare-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">From scattered to sorted</h2>
-        </div>
-        <div className="mt-14 grid gap-5 md:grid-cols-2">
-          <div className="rounded-[1.75rem] border border-black/5 bg-white p-7 sm:p-8 dark:border-white/10 dark:bg-[#121a16]">
-            <h3 className={`text-[15px] font-semibold uppercase tracking-[0.12em] ${muted}`}>Without Codas</h3>
-            <ul className="mt-6 space-y-4">
-              {COMPARE.map(([before]) => (
-                <li key={before} className={`flex gap-3 text-[16px] leading-snug ${muted}`}>
-                  <CircleX className="mt-0.5 size-5 shrink-0 text-[#b45309] dark:text-[#fbbf24]" aria-hidden="true" />{before}
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="relative overflow-hidden rounded-[1.75rem] bg-[#0b1f17] p-7 text-white sm:p-8">
-            <div aria-hidden="true" className="absolute -right-20 -top-20 size-64 rounded-full bg-[#10b981]/25 blur-3xl" />
-            <h3 className="relative text-[15px] font-semibold uppercase tracking-[0.12em] text-[#6ee7b7]">With Codas</h3>
-            <ul className="relative mt-6 space-y-4">
-              {COMPARE.map(([, after]) => (
-                <li key={after} className="flex gap-3 text-[16px] font-medium leading-snug">
-                  <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[#10b981] text-[#04140d]"><Check className="size-3.5" strokeWidth={3} aria-hidden="true" /></span>{after}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
       </div>
     </section>
   );
