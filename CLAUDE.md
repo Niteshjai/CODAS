@@ -90,9 +90,9 @@ Frontend has no unit test runner. `npm run test:e2e` (Playwright, `e2e/`) runs t
 There is no migration runner. `src/db/schema.sql` plus each file in `src/db/migrations/` is mounted explicitly into Postgres's `docker-entrypoint-initdb.d` by `assetmap/docker-compose.yml`, so it only runs on a **fresh** volume. When adding a migration:
 1. Create a new numerically prefixed `.sql` file (don't edit applied ones).
 2. Add a matching volume line to `docker-compose.yml` in order.
-3. Apply it manually to existing databases (e.g. `psql`). Ad-hoc scripts like `backend/run_migration.js` contain hardcoded local credentials and are not a general tool.
+3. Apply it manually to existing databases (e.g. `psql`). For an existing database use `node migrate_azure.js` (`MIGRATE_DATABASE_URL=...`; it records applied files in `public._migrations_tracker`).
 
-The root of `assetmap/backend/` contains many one-off debug/seed scripts (`check.js`, `debug_land.js`, `fix_fi_types.js`, `test_*.ts`, etc.); they are not part of the app or test suite.
+The top level of `assetmap/backend/` holds only build/deploy files, `migrate_azure.js` (migration runner) and `seed_dev_env.ts` (`npm run seed:dev`); put new one-off scripts in `scripts/`.
 
 ## Frontend architecture
 
