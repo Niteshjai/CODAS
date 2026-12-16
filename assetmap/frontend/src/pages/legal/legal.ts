@@ -1,8 +1,7 @@
 // Facts the privacy policy and terms depend on. Change them here, never in the page text.
-// OPERATOR_NAME is a placeholder until the operator's full legal name is filled in.
 export const LEGAL = {
   /** Full legal name of the individual who operates Codas (also the Grievance Officer). */
-  operatorName: '[OPERATOR FULL NAME]',
+  operatorName: 'Nitesh Jaiswal',
   operatorCity: 'Jodhpur, Rajasthan',
   email: 'support@codas.co.in',
   courts: 'Jodhpur, Rajasthan',
