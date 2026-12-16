@@ -129,7 +129,7 @@ export default function Settings() {
       await api.post('/settings/sessions/revoke-all');
       clearLocalSession();
       toast.success('Signed out of all devices');
-      navigate('/', { replace: true });
+      navigate('/login', { replace: true });
     } catch (err) {
       toast.error(settingsErrorMessage(err, "We couldn't sign you out everywhere. Please try again."));
       setSigningOut(false);
