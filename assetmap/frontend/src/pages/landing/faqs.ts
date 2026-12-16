@@ -3,19 +3,19 @@
 export const FAQS: { q: string; a: string }[] = [
   {
     q: 'Is my data safe?',
-    a: 'Your personal details are encrypted with AES-256 before they are saved, sign-in can be protected with two-factor authentication, and every sensitive action is written to an audit log. Financial data reaches Codas only with your consent through the Account Aggregator network.',
+    a: 'Your personal details are encrypted before they are saved, you can add extra protection when you sign in, and every important action is recorded. Your financial data reaches Codas only with your consent, through a system approved by the Reserve Bank of India.',
   },
   {
     q: 'What is an Account Aggregator?',
-    a: 'Account Aggregators are entities licensed by the Reserve Bank of India to move your financial data between institutions, only with your explicit consent. You choose which accounts to share and for how long, and you never give anyone your bank passwords.',
+    a: 'A company approved by the Reserve Bank of India that passes your financial details from your bank to an app like Codas, only with your consent. You choose which accounts to share and for how long, and you never share your bank passwords.',
   },
   {
     q: 'Does Codas store my Aadhaar number?',
-    a: 'No. Aadhaar is used only to verify that it’s you. We keep a one-way hash to recognise you, so the number itself can’t be read back from our systems.',
+    a: 'No. Aadhaar is used only to confirm that it’s you, and the number itself is never saved.',
   },
   {
     q: 'Which banks and insurers are supported?',
-    a: 'Codas works with the banks, insurers and investment platforms that share data through the Account Aggregator network. More institutions join the network over time.',
+    a: 'Codas works with the banks, insurers and investment platforms that take part in India’s consent-based data sharing system. More join over time.',
   },
   {
     q: 'Is Codas free?',
@@ -23,7 +23,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: 'Can I stop sharing my data?',
-    a: 'Yes. You can revoke your Account Aggregator consent at any time, and Codas stops receiving new data from those accounts.',
+    a: 'Yes. You can withdraw your consent at any time, and Codas stops receiving new data from those accounts.',
   },
   {
     q: 'How do I delete my account and data?',

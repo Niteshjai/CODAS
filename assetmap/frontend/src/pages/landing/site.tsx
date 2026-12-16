@@ -171,7 +171,7 @@ export function SiteFooter({ signedIn, onHome = false }: { signedIn: boolean; on
         <div>
           <span className="text-white"><Logo /></span>
           <p className="mt-4 max-w-[22rem] text-[14px] leading-relaxed">
-            Every asset in your name, in one place. Aadhaar-verified, with RBI Account Aggregator consent.
+            Every asset in your name, in one place. Aadhaar-verified, and shared only with your consent.
           </p>
           <a href={`mailto:${LEGAL.email}`} className="mt-4 inline-block text-[14px] font-medium text-[#6ee7b7] hover:text-white">{LEGAL.email}</a>
         </div>

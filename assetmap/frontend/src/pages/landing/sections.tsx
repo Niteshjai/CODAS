@@ -27,11 +27,11 @@ const ASSET_TYPES: { icon: LucideIcon; label: string }[] = [
   { icon: PiggyBank, label: 'Fixed & recurring deposits' },
   { icon: LineChart, label: 'Mutual funds' },
   { icon: Building2, label: 'Shares' },
-  { icon: Landmark, label: 'NPS' },
+  { icon: Landmark, label: 'Pension (NPS)' },
   { icon: ShieldCheck, label: 'Life insurance' },
   { icon: Umbrella, label: 'General insurance' },
   { icon: MapPinned, label: 'Land records' },
-  { icon: Coins, label: 'Unclaimed dividends (IEPF)' },
+  { icon: Coins, label: 'Unclaimed dividends' },
   { icon: Sprout, label: 'Dormant accounts' },
   { icon: FileText, label: 'DigiLocker documents' },
 ];

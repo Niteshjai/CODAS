@@ -137,11 +137,11 @@ export function Audiences() {
 // ─── Built on India's public systems ─────────────────────────
 
 const RAILS: { icon: LucideIcon; name: string; by: string; text: string }[] = [
-  { icon: Fingerprint, name: 'Aadhaar OKYC', by: 'UIDAI', text: 'Confirms it’s you with a one-time password. Codas keeps only a one-way hash of the number.' },
-  { icon: Wallet, name: 'Account Aggregator', by: 'RBI-regulated', text: 'Brings in bank, deposit, fund, share, NPS and insurance data, only with your consent.' },
-  { icon: FileText, name: 'DigiLocker', by: 'Government of India', text: 'Pulls official documents into your vault, so they sit next to what they describe.' },
-  { icon: MapPinned, name: 'State land records', by: 'Revenue departments', text: 'Checks land and property records held in your name, state by state.' },
-  { icon: Landmark, name: 'IEPF', by: 'Ministry of Corporate Affairs', text: 'Looks for unpaid dividends and shares moved to the Investor Education and Protection Fund.' },
+  { icon: Fingerprint, name: 'Aadhaar', by: 'Identity', text: 'Confirms it’s you with a one-time password. Your Aadhaar number is never saved.' },
+  { icon: Wallet, name: 'Account Aggregator', by: 'Bank data', text: 'India’s Reserve Bank approved way to share your bank, investment and insurance details, only with your consent.' },
+  { icon: FileText, name: 'DigiLocker', by: 'Documents', text: 'Pulls official documents into your vault, so they sit next to what they describe.' },
+  { icon: MapPinned, name: 'State land records', by: 'Property', text: 'Checks land and property records held in your name, state by state.' },
+  { icon: Landmark, name: 'Unclaimed dividends', by: 'Lost money', text: 'Looks for dividends and shares that went unclaimed and were handed to a government fund.' },
 ];
 
 export function BuiltOn() {
@@ -151,9 +151,9 @@ export function BuiltOn() {
       <div aria-hidden="true" className="pointer-events-none absolute -left-40 top-1/3 size-[30rem] rounded-full bg-[#10b981]/15 blur-3xl" />
       <div className={`${container} landing-reveal relative`}>
         <div className="max-w-[40rem]">
-          <Eyebrow light>Built on trusted rails</Eyebrow>
+          <Eyebrow light>Built on trusted systems</Eyebrow>
           <h2 id="rails-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Connected to the systems India already runs on</h2>
-          <p className="mt-4 text-[17px] leading-relaxed text-[#c9d8d0]">No screen scraping and no bank passwords. Codas reads from official sources, with your consent.</p>
+          <p className="mt-4 text-[17px] leading-relaxed text-[#c9d8d0]">No bank passwords needed. Codas reads from official sources, only with your consent.</p>
         </div>
         <ul className="mt-12 grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           {RAILS.map((r, i) => (
@@ -186,7 +186,7 @@ const NOMINEES: { icon: LucideIcon; name: string; status: 'ok' | 'missing' | 'pr
   { icon: Wallet, name: 'Fixed deposit', status: 'ok' },
   { icon: TrendingUp, name: 'Mutual funds', status: 'progress' },
   { icon: ShieldCheck, name: 'Term insurance', status: 'missing' },
-  { icon: Landmark, name: 'NPS', status: 'ok' },
+  { icon: Landmark, name: 'Pension (NPS)', status: 'ok' },
 ];
 
 export function NomineeCard() {
@@ -228,12 +228,12 @@ export function NomineeCard() {
 
 // Plain definitions of the terms the page and the app use (RBI, Companies Act, IRDAI rules).
 const TERMS: { term: string; text: string }[] = [
-  { term: 'Account Aggregator', text: 'An RBI-licensed company that passes your financial data from banks and other institutions to an app, only with your consent. It can’t read the data it carries.' },
+  { term: 'Account Aggregator', text: 'A company approved by the Reserve Bank of India that passes your financial details from your bank to an app you choose, only with your consent. It can’t read your data.' },
   { term: 'Nominee', text: 'The person an account, policy or investment pays out to if the holder dies. Without one, the family usually needs more paperwork to claim.' },
   { term: 'Inoperative account', text: 'A savings or current account with no transactions you started for over two years. The money is still yours, but the bank restricts the account until you reactivate it.' },
-  { term: 'Unclaimed deposit', text: 'A deposit nobody has operated for ten years or more. Banks move it to the RBI’s Depositor Education and Awareness Fund, and you can still claim it back through the bank.' },
-  { term: 'IEPF', text: 'The Investor Education and Protection Fund. Dividends unpaid for seven years in a row, and the shares behind them, move here. You can claim them back with form IEPF-5.' },
-  { term: 'Unclaimed insurance', text: 'Policy money nobody has claimed. After ten years insurers move it to the Senior Citizens’ Welfare Fund, so it is worth checking sooner.' },
+  { term: 'Unclaimed deposit', text: 'Money in an account nobody has used for ten years. The bank moves it to a Reserve Bank fund, but it’s still yours to claim back through the bank.' },
+  { term: 'IEPF', text: 'A government fund that holds dividends left unclaimed for seven years, and the shares behind them. You can still claim them back.' },
+  { term: 'Unclaimed insurance', text: 'Policy money nobody has claimed. After ten years insurers move it to a government fund, so it’s worth checking sooner.' },
   { term: 'Khasra or survey number', text: 'The number that identifies a plot of land in revenue records. It is the key to finding the ownership history of land.' },
   { term: 'Mutation', text: 'Updating land revenue records to show a new owner, for example after a sale or an inheritance. Without it, records still show the old owner.' },
   { term: 'Legal heir certificate', text: 'A document from the local revenue office that names the legal heirs of someone who has died. Banks and insurers often ask for it.' },
