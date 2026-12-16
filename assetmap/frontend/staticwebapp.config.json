@@ -1,6 +1,10 @@
 {
+  "routes": [
+    { "route": "/privacy", "rewrite": "/privacy.html" },
+    { "route": "/terms", "rewrite": "/terms.html" }
+  ],
   "navigationFallback": {
-    "rewrite": "/index.html",
+    "rewrite": "/app.html",
     "exclude": ["/images/*.{png,jpg,gif,svg}", "/css/*"]
   },
   "globalHeaders": {

@@ -1,0 +1,80 @@
+/* Landing page only. Plain CSS: patterns and scroll reveals that utility classes express badly. */
+
+/* Faint grid, the backdrop of the Codas logo, fading out from the top */
+.landing-grid {
+  background-image:
+    linear-gradient(to right, rgb(15 26 20 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(15 26 20 / 0.06) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 35%, transparent 80%);
+}
+.dark .landing-grid,
+.landing-grid-light {
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.06) 1px, transparent 1px);
+}
+
+/* Sections fade up as they scroll into view. CSS only (works in the prerendered page without
+   JavaScript), only where scroll-driven animations exist, never with reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .landing-reveal {
+      animation: landing-reveal linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 40%;
+    }
+  }
+  .landing-float {
+    animation: landing-float 6s ease-in-out infinite;
+  }
+}
+
+@keyframes landing-reveal {
+  from { opacity: 0; transform: translateY(28px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes landing-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+/* Mobile menu (a <details> element, so it also opens without JavaScript) */
+.landing-menu > summary { list-style: none; }
+.landing-menu > summary::-webkit-details-marker { display: none; }
+
+/* "What Codas finds" strip: the list is rendered twice and slides by half its width, so it loops
+   seamlessly. Without motion it wraps into centred rows and the duplicate is hidden. */
+.landing-marquee {
+  overflow: hidden;
+  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+}
+.landing-marquee-track {
+  display: flex;
+  width: max-content;
+  gap: 0.75rem;
+  padding: 0 0.375rem;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .landing-marquee-track { animation: landing-marquee 45s linear infinite; }
+  .landing-marquee:hover .landing-marquee-track { animation-play-state: paused; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-marquee { mask-image: none; }
+  .landing-marquee-track { width: auto; flex-wrap: wrap; justify-content: center; padding: 0 1.25rem; }
+  .landing-marquee-track > [aria-hidden='true'] { display: none; }
+}
+@keyframes landing-marquee {
+  to { transform: translateX(-50%); }
+}
+
+/* "How it works": the selected step fills a line while it plays (only rendered with motion) */
+.landing-step-progress {
+  transform-origin: left;
+  animation: landing-step-progress linear forwards;
+}
+@keyframes landing-step-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}

@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
+    "indexnow": "node scripts/indexnow.mjs",
     "test:e2e": "playwright test",
     "test:responsive": "playwright test -c playwright.responsive.config.ts"
   },

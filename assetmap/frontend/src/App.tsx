@@ -10,6 +10,10 @@ import { ToastContainer } from './components/feedback/Toast';
 import { OfflineBanner } from './components/feedback/OfflineBanner';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import Login from './pages/login/Login';
+import Landing from './pages/landing/Landing';
+import PrivacyPolicy from './pages/legal/PrivacyPolicy';
+import Terms from './pages/legal/Terms';
+import './pages/landing/landing.css';
 import ConsentFlow from './pages/ConsentFlow';
 import Dashboard from './pages/Dashboard';
 import AssetDetail from './pages/AssetDetail';
@@ -86,12 +90,18 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!isAuthenticated) {
     rememberPostLoginPath(location.pathname + location.search);
-    return <Navigate to="/" replace />;
+    return <Navigate to="/login" replace />;
   }
   // We no longer blindly redirect based on hasConsent to avoid the refresh bug.
   // The Dashboard will fetch the actual consents and redirect if needed.
 
   return <>{children}</>;
+}
+
+/** Public pages (prerendered at build time): no session check, signed-in state from the store. */
+function PublicRoute({ page: Page }: { page: React.ComponentType<{ signedIn?: boolean }> }) {
+  const isAuthenticated = useAssetStore((s) => s.isAuthenticated);
+  return <Page signedIn={isAuthenticated} />;
 }
 
 function SessionBootstrap({ children }: { children: React.ReactNode }) {
@@ -172,7 +182,7 @@ function ConsumerApp() {
           <div className="min-h-screen">
             <ReloadOnReconnect>
             <Routes>
-              <Route path="/" element={<Login />} />
+              <Route path="/login" element={<Login />} />
               <Route path="/consent" element={<ProtectedRoute><ConsentFlow /></ProtectedRoute>} />
               <Route path="/consent/callback" element={<ProtectedRoute><ConsentFlow /></ProtectedRoute>} />
               <Route path="/digilocker/callback" element={<ProtectedRoute><DigilockerCallback /></ProtectedRoute>} />
@@ -210,6 +220,10 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
+          {/* Public pages: no session check, so they show even when the API is unreachable */}
+          <Route path="/" element={<PublicRoute page={Landing} />} />
+          <Route path="/privacy" element={<PublicRoute page={PrivacyPolicy} />} />
+          <Route path="/terms" element={<PublicRoute page={Terms} />} />
           <Route path="/console/*" element={<Suspense fallback={<PageLoader message="Loading console…" fullPage />}><ConsoleApp /></Suspense>} />
           <Route path="*" element={<ConsumerApp />} />
         </Routes>

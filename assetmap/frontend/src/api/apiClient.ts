@@ -163,7 +163,7 @@ async function handleResponse<T>(
           message: 'Signing you out. Please log in again.',
         })
       }
-      setTimeout(() => { window.location.href = '/' }, 1500)
+      setTimeout(() => { window.location.href = '/login' }, 1500)
       throw AppError.unauthorized()
     }
 
