@@ -4,7 +4,9 @@ import { initiatePhone, verifyPhone, devLogin, registerPan, registerAadhaar, ver
 import { useAssetStore } from '../../store/assetStore';
 import { postLoginPath } from '../../utils/postLoginRedirect';
 import TwoFactorChallenge from '../../components/auth/TwoFactorChallenge';
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Check, ChevronDown, Fingerprint, Lock, Mail, Search, User } from 'lucide-react';
+import { DashboardPreview } from '../landing/Landing';
+import { Logo, accent, arrow, muted, primaryBtn } from '../landing/site';
 
 // ═══════════════════════════════════════════════════════════════
 // Country Data
@@ -35,12 +37,110 @@ const OTP_LENGTH = 6;
 const OTP_TIMER_SECONDS = 60;
 const MAX_RESENDS = 3;
 
-const ErrorBanner = ({ message, className = "" }: { message: string, className?: string }) => (
-  <div className={`flex items-start gap-2 p-3 mt-2 rounded-xl bg-red-50/80 dark:bg-red-950/40 border border-red-100 dark:border-red-800/60 text-red-600 dark:text-red-400 text-sm font-medium animate-in slide-in-from-top-1 fade-in duration-300 ${className}`}>
-    <span className="material-symbols-outlined text-base mt-0.5">error</span>
+const REGISTRATION_STEPS = 5;
+
+// Shared styles: the same colours and shapes as the landing page (pages/landing/site.tsx)
+const field =
+  'h-12 w-full rounded-xl border border-black/10 bg-white px-4 text-[15px] font-medium text-[#0f1a14] outline-none transition placeholder:font-normal placeholder:text-[#8a9790] focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/15 dark:border-white/15 dark:bg-white/5 dark:text-white dark:placeholder:text-[#7f8e87]';
+const fieldLabel = 'mb-1.5 block text-[13.5px] font-medium';
+const submitBtn = `${primaryBtn} w-full disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none`;
+const quietBtn = `w-full rounded-full py-3 text-[14px] font-semibold transition hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/10 ${muted}`;
+
+const ErrorBanner = ({ message }: { message: string }) => (
+  <div role="alert" className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-3 text-[14px] font-medium text-red-700 dark:border-red-800/60 dark:bg-red-950/40 dark:text-red-300">
+    <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
     <span>{message}</span>
   </div>
 );
+
+/** Title of a step, with the "Step n of 5" progress line during registration. */
+function StepHeader({ step, title, children }: { step?: number; title: string; children: React.ReactNode }) {
+  return (
+    <div>
+      {step !== undefined && (
+        <div className="mb-6">
+          <p className={`text-[12.5px] font-semibold uppercase tracking-[0.14em] ${accent}`}>Step {step} of {REGISTRATION_STEPS}</p>
+          <div className="mt-2 flex gap-1.5" aria-hidden="true">
+            {Array.from({ length: REGISTRATION_STEPS }, (_, i) => (
+              <span key={i} className={`h-1 flex-1 rounded-full ${i < step ? 'bg-[#059669]' : 'bg-black/10 dark:bg-white/10'}`} />
+            ))}
+          </div>
+        </div>
+      )}
+      <h1 className="font-headline-md text-[26px] font-bold leading-tight tracking-tight">{title}</h1>
+      <p className={`mt-2 text-[15px] leading-relaxed ${muted}`}>{children}</p>
+    </div>
+  );
+}
+
+/** Six one-digit boxes. Typing moves forward, Backspace moves back, a pasted or autofilled code fills them all. */
+function OtpBoxes({ idPrefix, label, digits, setDigits, onComplete }: {
+  idPrefix: string;
+  label: string;
+  digits: string[];
+  setDigits: (digits: string[]) => void;
+  onComplete?: (code: string) => void;
+}) {
+  const focus = (i: number) => document.getElementById(`${idPrefix}-${i}`)?.focus();
+  const fill = (from: number, text: string) => {
+    const next = [...digits];
+    text.split('').slice(0, digits.length - from).forEach((d, k) => { next[from + k] = d; });
+    setDigits(next);
+    const empty = next.findIndex((d) => d === '');
+    focus(empty >= 0 ? empty : digits.length - 1);
+    if (empty < 0) onComplete?.(next.join(''));
+  };
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="flex justify-between gap-2"
+      onPaste={(e) => {
+        e.preventDefault();
+        const text = e.clipboardData.getData('text').replace(/\D/g, '');
+        if (text) fill(0, text);
+      }}
+    >
+      {digits.map((digit, i) => (
+        <input
+          key={i}
+          id={`${idPrefix}-${i}`}
+          type="text"
+          inputMode="numeric"
+          autoComplete={i === 0 ? 'one-time-code' : 'off'}
+          aria-label={`Digit ${i + 1} of ${digits.length}`}
+          value={digit}
+          onFocus={(e) => e.target.select()}
+          onChange={(e) => {
+            const typed = e.target.value.replace(/\D/g, '');
+            if (typed.length >= digits.length) return fill(0, typed);
+            const text = typed.slice(-1);
+            const next = [...digits];
+            next[i] = text;
+            setDigits(next);
+            if (text && i < digits.length - 1) focus(i + 1);
+            if (text && next.every((d) => d !== '')) onComplete?.(next.join(''));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Backspace' && !digit && i > 0) {
+              const next = [...digits];
+              next[i - 1] = '';
+              setDigits(next);
+              focus(i - 1);
+            }
+            if (e.key === 'ArrowLeft' && i > 0) focus(i - 1);
+            if (e.key === 'ArrowRight' && i < digits.length - 1) focus(i + 1);
+          }}
+          className={`h-13 w-full min-w-0 rounded-xl border text-center text-[20px] font-bold outline-none transition focus:border-[#059669] focus:ring-4 focus:ring-[#059669]/15 ${
+            digit
+              ? 'border-[#059669]/60 bg-[#ecfdf5] text-[#047857] dark:bg-[#064e3b]/40 dark:text-[#6ee7b7]'
+              : 'border-black/10 bg-white dark:border-white/15 dark:bg-white/5'
+          }`}
+        />
+      ))}
+    </div>
+  );
+}
 
 const LEGACY_SENSITIVE_LOGIN_KEYS = [
   'login_phone', 'login_regToken', 'login_aadhaar', 'login_email',
@@ -148,8 +248,7 @@ export default function Onboarding() {
   });
   const [resendCount, setResendCount] = useState(0);
 
-  // OTP input refs
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const focusFirstOtpBox = () => document.getElementById('login-otp-0')?.focus();
 
   // ── Derived ──
   
@@ -247,7 +346,7 @@ export default function Onboarding() {
       setTimerActive(true);
       sessionStorage.setItem('login_otp_timestamp', Date.now().toString());
       // Focus first OTP box after transition
-      setTimeout(() => otpRefs.current[0]?.focus(), 100);
+      setTimeout(focusFirstOtpBox, 100);
     } catch (err: any) {
       setError(err.response?.data?.error?.message || 'Failed to send OTP. Please try again.');
     } finally {
@@ -257,14 +356,15 @@ export default function Onboarding() {
 
   const [isVerifying, setIsVerifying] = useState(false);
 
-  async function handleVerifyOtp() {
-    if (!isOtpComplete) return;
+  // `code` comes from the boxes when the last digit goes in: state has not updated yet at that point
+  async function handleVerifyOtp(code?: string) {
+    const otp = code ?? otpDigits.join('');
+    if (otp.length !== OTP_LENGTH) return;
     setError('');
     setLoading(true);
     setIsVerifying(true);
 
     try {
-      const otp = otpDigits.join('');
       const result = await verifyPhone(transactionId, otp);
       setTimerActive(false);
 
@@ -288,7 +388,7 @@ export default function Onboarding() {
       setError(err.response?.data?.error?.message || 'OTP verification failed.');
       // Clear OTP on failure
       setOtpDigits(Array(OTP_LENGTH).fill(''));
-      setTimeout(() => otpRefs.current[0]?.focus(), 50);
+      setTimeout(focusFirstOtpBox, 50);
     } finally {
       setLoading(false);
       setIsVerifying(false);
@@ -453,164 +553,94 @@ export default function Onboarding() {
     }
   }
 
-  // ── OTP Input Handlers ──
-  function handleOtpChange(index: number, value: string) {
-    const digit = value.replace(/\D/g, '').slice(-1);
-    const newDigits = [...otpDigits];
-    newDigits[index] = digit;
-    setOtpDigits(newDigits);
-
-    // Auto-advance
-    if (digit && index < OTP_LENGTH - 1) {
-      otpRefs.current[index + 1]?.focus();
-    }
-
-    // Auto-submit when all filled
-    if (digit && index === OTP_LENGTH - 1 && newDigits.every((d) => d !== '')) {
-      setTimeout(() => handleVerifyOtp(), 150);
-    }
-  }
-
-  function handleOtpKeyDown(index: number, e: React.KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
-      const newDigits = [...otpDigits];
-      newDigits[index - 1] = '';
-      setOtpDigits(newDigits);
-      otpRefs.current[index - 1]?.focus();
-    }
-  }
-
-  function handleOtpPaste(e: React.ClipboardEvent) {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, OTP_LENGTH);
-    if (pasted.length > 0) {
-      const newDigits = Array(OTP_LENGTH).fill('');
-      pasted.split('').forEach((d, i) => (newDigits[i] = d));
-      setOtpDigits(newDigits);
-      const nextEmpty = newDigits.findIndex((d) => d === '');
-      otpRefs.current[nextEmpty >= 0 ? nextEmpty : OTP_LENGTH - 1]?.focus();
-      if (pasted.length === OTP_LENGTH) {
-        setTimeout(() => handleVerifyOtp(), 150);
-      }
-    }
-  }
-
   function formatTimer(seconds: number) {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
     return `${m}:${s.toString().padStart(2, '0')}`;
   }
 
+  function goBack() {
+    if (step === 'otp') {
+      setStep('phone'); setTimerActive(false); setOtpDigits(Array(OTP_LENGTH).fill(''));
+    } else if (step === 'pan') {
+      setStep('phone'); setPanNumber(''); setPanDobYear(''); setPanDobMonth(''); setPanDobDay('');
+    } else if (step === 'aadhaar') {
+      setStep('pan'); setAadhaarNumber('');
+    } else if (step === 'aadhaar_otp') {
+      setStep('aadhaar'); setAadhaarOtpDigits(Array(OTP_LENGTH).fill(''));
+    } else if (step === 'identity') {
+      setStep('aadhaar'); setIdentityData(null);
+    } else if (step === 'email') {
+      setStep('identity'); setEmailOtpActive(false); setEmailOtpDigits(Array(OTP_LENGTH).fill(''));
+    }
+    setError('');
+  }
+  const canGoBack = step === 'otp' || step === 'pan' || step === 'aadhaar' || step === 'aadhaar_otp' || step === 'identity' || step === 'email';
+  const selectClass = `${field} cursor-pointer appearance-none pr-9`;
+  const selectArrow = <ChevronDown className={`pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 ${muted}`} aria-hidden="true" />;
+
   // ═══════════════════════════════════════════════════════════════
   // RENDER
   // ═══════════════════════════════════════════════════════════════
   return (
-    <main className="min-h-[100dvh] flex flex-col md:flex-row bg-surface font-body-md text-on-surface antialiased overflow-x-hidden selection:bg-brand-secondary/20">
-      {/* Left Pane: Authentication */}
-      <section className="flex flex-col justify-center items-center px-margin py-lg z-10 bg-[linear-gradient(145deg,#e4e4e7_0%,#d4d4d8_30%,#a1a1aa_60%,#d4d4d8_80%,#71717a_100%)] dark:bg-[linear-gradient(to_bottom_right,#0F1117,#151825,#0F1117)] md:w-[40%] w-full relative">
-
-        {/* Top-Left Back Button */}
-        {(step === 'otp' || step === 'pan' || step === 'aadhaar' || step === 'aadhaar_otp' || step === 'identity' || step === 'email') && (
-          <button
-            onClick={() => {
-              if (step === 'otp') {
-                setStep('phone'); setTimerActive(false); setOtpDigits(Array(OTP_LENGTH).fill(''));
-              } else if (step === 'pan') {
-                setStep('phone'); setPanNumber(''); setPanDobYear(''); setPanDobMonth(''); setPanDobDay('');
-              } else if (step === 'aadhaar') {
-                setStep('pan'); setAadhaarNumber('');
-              } else if (step === 'aadhaar_otp') {
-                setStep('aadhaar'); setAadhaarOtpDigits(Array(OTP_LENGTH).fill(''));
-              } else if (step === 'identity') {
-                setStep('aadhaar'); setIdentityData(null);
-              } else if (step === 'email') {
-                setStep('identity'); setEmailOtpActive(false); setEmailOtpDigits(Array(OTP_LENGTH).fill(''));
-              } else if (step === '2fa') {
-                setStep('phone'); setTwoFactorPendingToken('');
-              }
-              setError('');
-            }}
-            className="absolute top-6 left-3 md:top-8 md:left-4 w-9 h-9 flex items-center justify-center rounded-full bg-black/5 text-on-surface-variant hover:bg-black/10 hover:text-on-surface transition-all"
-            aria-label="Go back"
-          >
-            <span className="material-symbols-outlined text-[22px]">arrow_back</span>
-          </button>
-        )}
-
-        <div className="w-full max-w-[380px] space-y-lg">
-          {/* Brand Header */}
-          <div className="flex items-center justify-center gap-3 mb-10">
-            <div className="size-10 rounded-full overflow-hidden bg-zinc-900 ring-1 ring-foreground/10 shadow-md grid place-items-center shrink-0">
-              <img src="/logo.png" alt="CODAS" className="size-full object-cover" />
-            </div>
-            <h1 className="text-3xl font-bold font-display text-foreground tracking-tight pb-1">CODAS</h1>
-          </div>
-
+    <main className="grid min-h-[100dvh] bg-[#f6f8f7] font-body-md text-[#0f1a14] antialiased lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] dark:bg-[#0a0f0d] dark:text-[#eef3f0]">
+      {/* Left: the form */}
+      <section className="flex min-h-[100dvh] flex-col">
+        <header className="flex items-center justify-between gap-4 px-5 py-5 sm:px-8">
+          <Link to="/" aria-label="Codas home"><Logo /></Link>
           {step === 'phone' && (
-            <>
-              {/* Intro */}
-              <div className="space-y-2 text-center group cursor-default">
-                <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-zinc-900 to-zinc-600 dark:from-zinc-100 dark:to-zinc-400 transition-all duration-300 group-hover:to-brand-secondary">Welcome Back</h2>
-                <p className="text-base tracking-tight text-on-surface-variant leading-relaxed text-balance">Securely manage your assets and track your growth.</p>
-              </div>
+            <Link to="/" className={`inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-[14px] font-medium transition hover:bg-black/5 dark:hover:bg-white/10 ${muted}`}>
+              <ArrowLeft className="size-4" aria-hidden="true" />Back to home
+            </Link>
+          )}
+        </header>
 
-              {/* Form */}
-              <form className="space-y-md" onSubmit={handleSendOtp} noValidate>
-                <div className="space-y-base relative" ref={dropdownRef}>
-                  <label className="font-label-md text-label-md text-on-surface-variant block" htmlFor="phone">Enter your phone number</label>
-                  <div className="flex gap-base">
+        <div className="flex flex-1 items-center justify-center px-5 py-6 sm:px-8">
+          <div className="w-full max-w-[26rem] rounded-[1.75rem] border border-black/5 bg-white p-6 shadow-[0_30px_80px_-40px_rgba(6,78,59,0.35)] sm:p-8 dark:border-white/10 dark:bg-[#121a16]">
+            {canGoBack && (
+              <button
+                type="button"
+                onClick={goBack}
+                className={`-ml-2 mb-5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[14px] font-medium transition hover:bg-black/5 dark:hover:bg-white/10 ${muted}`}
+              >
+                <ArrowLeft className="size-4" aria-hidden="true" />Back
+              </button>
+            )}
+
+            {step === 'phone' && (
+              <form className="space-y-6" onSubmit={handleSendOtp} noValidate>
+                <StepHeader title="Sign in to Codas">
+                  Enter your mobile number and we’ll send you a code. New here? This creates your account too.
+                </StepHeader>
+
+                <div
+                  className="relative"
+                  ref={dropdownRef}
+                  onKeyDown={(e) => { if (e.key === 'Escape') setDropdownOpen(false); }}
+                >
+                  <label className={fieldLabel} htmlFor="phone">Mobile number</label>
+                  <div className="flex gap-2">
                     <button
                       type="button"
+                      aria-haspopup="listbox"
+                      aria-expanded={dropdownOpen}
+                      aria-label={`Country code: ${selectedCountry.name} ${selectedCountry.code}`}
                       onClick={() => setDropdownOpen(!dropdownOpen)}
-                      className="flex items-center gap-2 px-md py-[14px] bg-white dark:bg-white/10 backdrop-blur-md border border-black/10 dark:border-white/10 rounded-lg font-body-md custom-focus transition-all hover:bg-white/80 dark:hover:bg-white/20 shrink-0 shadow-sm"
+                      className="flex h-12 shrink-0 items-center gap-2 rounded-xl border border-black/10 bg-white px-3 text-[15px] font-medium outline-none transition hover:bg-[#f6f8f7] focus-visible:border-[#059669] focus-visible:ring-4 focus-visible:ring-[#059669]/15 dark:border-white/15 dark:bg-white/5 dark:hover:bg-white/10"
                     >
-                      <img src={`https://flagcdn.com/w40/${selectedCountry.iso}.png`} alt={selectedCountry.name} className="w-6 h-[16px] shadow-sm rounded-[2px] object-cover border border-foreground/5" />
-                      <span className="font-body-md text-zinc-900 dark:text-zinc-100">{selectedCountry.code}</span>
-                      <span className="material-symbols-outlined text-xl text-zinc-500">expand_more</span>
+                      <img src={`https://flagcdn.com/w40/${selectedCountry.iso}.png`} alt="" className="h-4 w-6 rounded-[2px] object-cover ring-1 ring-black/5" />
+                      {selectedCountry.code}
+                      <ChevronDown className={`size-4 transition-transform ${dropdownOpen ? 'rotate-180' : ''} ${muted}`} aria-hidden="true" />
                     </button>
-
-                    {/* Country Dropdown Menu */}
-                    {dropdownOpen && (
-                      <div className="absolute top-full left-0 mt-2 w-[calc(100vw-2rem)] max-w-[340px] bg-card rounded-3xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] z-50 py-4 border border-border">
-                        <div className="px-4 pb-3">
-                          <div className="flex items-center gap-2 bg-[#f0f2f5] rounded-full px-4 py-3">
-                            <span className="material-symbols-outlined text-[#191c1e] text-[20px]">search</span>
-                            <input
-                              type="text"
-                              value={countrySearch}
-                              onChange={(e) => setCountrySearch(e.target.value)}
-                              className="bg-transparent text-[15px] text-[#191c1e] outline-none w-full placeholder:text-[#76777d]"
-                              autoFocus
-                              placeholder="Search country..."
-                            />
-                          </div>
-                        </div>
-                        <div className="overflow-y-auto max-h-[200px] px-2 py-1">
-                          {filteredCountries.map((c) => (
-                            <button
-                              key={c.code}
-                              type="button"
-                              onClick={() => { setSelectedCountry(c); setDropdownOpen(false); setCountrySearch(''); setPhoneNumber(''); setPhoneError(''); }}
-                              className={`w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-left hover:bg-[#f7f9fb] transition-colors ${selectedCountry.code === c.code ? 'bg-[#f7f9fb]' : ''}`}
-                            >
-                              <img src={`https://flagcdn.com/w40/${c.iso}.png`} alt={c.name} className="w-7 h-[20px] shadow-sm rounded-[2px] object-cover border border-foreground/5 flex-shrink-0" />
-                              <div className="flex flex-col flex-1 min-w-0 justify-center">
-                                <span className={`text-[16px] leading-[1.2] font-medium text-[#191c1e] truncate ${c.localName !== c.name ? 'mb-1' : ''}`}>{c.name}</span>
-                                {c.localName !== c.name && <span className="text-[13px] leading-[1] text-[#76777d] truncate">{c.localName}</span>}
-                              </div>
-                              <span className="text-[14px] text-[#76777d] font-medium mr-5 flex-shrink-0">{c.code}</span>
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     <input
-                      className={`flex-1 min-w-0 w-full px-md py-[14px] bg-white dark:bg-white/10 backdrop-blur-md border ${phoneError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500' : 'border-black/10 dark:border-white/10 focus:border-brand-secondary focus:ring-brand-secondary'} rounded-lg font-body-md text-zinc-900 dark:text-zinc-100 placeholder:text-muted-foreground custom-focus transition-all outline-none focus:ring-1 shadow-sm`}
+                      className={`${field} min-w-0 flex-1 ${phoneError ? 'border-red-500 focus:border-red-500 focus:ring-red-500/15 dark:border-red-500' : ''}`}
                       id="phone"
-                      placeholder="Mobile number"
+                      placeholder="98765 43210"
                       type="tel"
-                      autoComplete="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      aria-invalid={!!phoneError}
+                      aria-describedby={phoneError ? 'phone-error' : undefined}
                       value={phoneNumber}
                       onChange={(e) => {
                         setPhoneNumber(e.target.value.replace(/\D/g, '').slice(0, selectedCountry.maxLen));
@@ -625,86 +655,93 @@ export default function Onboarding() {
                       }}
                     />
                   </div>
+
+                  {dropdownOpen && (
+                    <div className="absolute left-0 top-full z-50 mt-2 w-full overflow-hidden rounded-2xl border border-black/10 bg-white shadow-[0_20px_50px_-20px_rgba(6,40,30,0.45)] dark:border-white/10 dark:bg-[#18221d]">
+                      <div className="relative border-b border-black/5 dark:border-white/10">
+                        <Search className={`pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 ${muted}`} aria-hidden="true" />
+                        <input
+                          type="text"
+                          value={countrySearch}
+                          onChange={(e) => setCountrySearch(e.target.value)}
+                          className="h-12 w-full bg-transparent pl-11 pr-4 text-[15px] outline-none placeholder:text-[#8a9790]"
+                          autoFocus
+                          aria-label="Search country"
+                          placeholder="Search country"
+                        />
+                      </div>
+                      <ul role="listbox" aria-label="Country code" className="max-h-[14rem] overflow-y-auto p-1.5">
+                        {filteredCountries.map((c) => (
+                          <li key={c.code} role="option" aria-selected={selectedCountry.code === c.code}>
+                            <button
+                              type="button"
+                              onClick={() => { setSelectedCountry(c); setDropdownOpen(false); setCountrySearch(''); setPhoneNumber(''); setPhoneError(''); }}
+                              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition hover:bg-black/5 dark:hover:bg-white/10 ${selectedCountry.code === c.code ? 'bg-[#ecfdf5] dark:bg-[#064e3b]/40' : ''}`}
+                            >
+                              <img src={`https://flagcdn.com/w40/${c.iso}.png`} alt="" className="h-4 w-6 shrink-0 rounded-[2px] object-cover ring-1 ring-black/5" />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[15px] font-medium">{c.name}</span>
+                                {c.localName !== c.name && <span className={`block truncate text-[12.5px] ${muted}`}>{c.localName}</span>}
+                              </span>
+                              <span className={`shrink-0 text-[14px] font-medium tabular-nums ${muted}`}>{c.code}</span>
+                            </button>
+                          </li>
+                        ))}
+                        {filteredCountries.length === 0 && <li className={`px-3 py-3 text-[14px] ${muted}`}>No country matches.</li>}
+                      </ul>
+                    </div>
+                  )}
+
                   {phoneError && (
-                    <p className="text-sm text-rose-500 mt-2 font-medium flex items-center gap-1.5 px-1">
-                      <AlertCircle className="size-4" />
-                      {phoneError}
+                    <p id="phone-error" className="mt-2 flex items-center gap-1.5 text-[13.5px] font-medium text-red-600 dark:text-red-400">
+                      <AlertCircle className="size-4 shrink-0" aria-hidden="true" />{phoneError}
                     </p>
                   )}
                 </div>
 
                 {error && <ErrorBanner message={error} />}
 
-                <button
-                  className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-90 disabled:cursor-not-allowed disabled:active:scale-100"
-                  type="submit"
-                  disabled={loading || phoneNumber.replace(/\D/g, '').length === 0}
-                >
-                  {loading ? 'Sending...' : 'Sign In'}
+                <button className={submitBtn} type="submit" disabled={loading || phoneNumber.replace(/\D/g, '').length === 0}>
+                  {loading ? 'Sending code…' : <>Continue{arrow}</>}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleDevMode}
-                  className="w-full py-3 mt-4 rounded-3xl bg-surface-container-high text-on-surface-variant font-medium text-sm hover:bg-surface-dim transition-colors"
-                >
-                  Quick Login (Dev Mode)
+                <p className={`flex items-center justify-center gap-2 text-[13px] ${muted}`}>
+                  <Lock className="size-3.5 shrink-0" aria-hidden="true" />We never ask for your bank passwords.
+                </p>
+
+                <button type="button" onClick={handleDevMode} disabled={loading} className={`mx-auto block text-[12.5px] underline-offset-4 hover:underline ${muted}`}>
+                  Quick login (dev mode)
                 </button>
               </form>
-            </>
-          )}
+            )}
 
-          {step === 'otp' && (
-            <div className="space-y-6">
-              {/* Intro */}
-              <div className="space-y-1.5 text-center group cursor-default">
-                <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-zinc-900 to-zinc-600 dark:from-zinc-100 dark:to-zinc-400 transition-all duration-300 group-hover:to-brand-secondary">Security Check</h2>
-                <p className="text-sm md:text-base tracking-tight text-on-surface-variant leading-relaxed text-balance">
-                  Enter the 6-digit code sent to{' '}
-                  <span className="font-semibold text-zinc-900 dark:text-zinc-100 inline-flex items-center gap-1.5">
+            {step === 'otp' && (
+              <div className="space-y-6">
+                <StepHeader title="Enter the code">
+                  We sent a 6-digit code to{' '}
+                  <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-semibold text-[#0f1a14] dark:text-white">
                     {authChannel === 'whatsapp' && (
-                      <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp" className="w-4 h-4" />
+                      <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp" className="size-4" />
                     )}
                     {selectedCountry.code} {phoneNumber}
                   </span>
-                </p>
-              </div>
+                </StepHeader>
 
-              <div className="space-y-4">
                 <div className="space-y-3">
-                  <div className="flex gap-2 justify-between" onPaste={handleOtpPaste}>
-                    {otpDigits.map((digit, i) => (
-                      <input
-                        key={i}
-                        ref={(el) => { otpRefs.current[i] = el; }}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => handleOtpChange(i, e.target.value)}
-                        onKeyDown={(e) => handleOtpKeyDown(i, e)}
-                        className={`w-11 h-12 md:w-12 md:h-13 text-center text-xl font-bold rounded-xl border backdrop-blur-md outline-none transition-all shadow-sm ${
-                          digit
-                            ? 'border-brand-secondary bg-brand-secondary/10 text-brand-secondary ring-1 ring-brand-secondary'
-                            : 'border-black/10 dark:border-white/10 bg-white dark:bg-white/10 text-zinc-900 dark:text-zinc-100'
-                        } focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20`}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex items-center justify-center min-h-5">
+                  <OtpBoxes idPrefix="login-otp" label="6-digit code" digits={otpDigits} setDigits={setOtpDigits} onComplete={(code) => handleVerifyOtp(code)} />
+                  <div className="flex min-h-5 items-center justify-center text-[13.5px]">
                     {timerActive && timeLeft > 0 ? (
-                      <span className="text-xs md:text-sm font-medium text-on-surface-variant">
-                        Code expires in <span className="font-bold text-brand-secondary">{formatTimer(timeLeft)}</span>
+                      <span className={muted}>
+                        Code expires in <span className={`font-semibold tabular-nums ${accent}`}>{formatTimer(timeLeft)}</span>
                       </span>
                     ) : (
                       <button
                         type="button"
                         onClick={handleResend}
                         disabled={loading || resendCount >= MAX_RESENDS}
-                        className="text-xs md:text-sm font-semibold text-brand-secondary hover:brightness-110 disabled:opacity-50 transition-colors"
+                        className={`font-semibold underline-offset-4 hover:underline disabled:opacity-50 ${accent}`}
                       >
-                        Resend Code {resendCount > 0 && `(${MAX_RESENDS - resendCount})`}
+                        Resend code {resendCount > 0 && `(${MAX_RESENDS - resendCount} left)`}
                       </button>
                     )}
                   </div>
@@ -712,516 +749,321 @@ export default function Onboarding() {
 
                 {error && <ErrorBanner message={error} />}
 
-                <button
-                  type="button"
-                  onClick={handleVerifyOtp}
-                  disabled={loading || !isOtpComplete}
-                  className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-3 rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-85 disabled:cursor-not-allowed disabled:active:scale-100"
-                >
-                  {isVerifying ? 'Verifying...' : 'Verify'}
-                </button>
+                <div className="space-y-2">
+                  <button type="button" onClick={() => handleVerifyOtp()} disabled={loading || !isOtpComplete} className={submitBtn}>
+                    {isVerifying ? 'Verifying…' : 'Verify'}
+                  </button>
+                  {authChannel === 'sms' && (
+                    <button type="button" onClick={(e) => handleSendOtp(e, 'whatsapp')} disabled={loading} className={`${quietBtn} flex items-center justify-center gap-2`}>
+                      <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="" className="size-4" />
+                      Send the code on WhatsApp instead
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
-                <button
-                  type="button"
-                  onClick={() => { setStep('phone'); setError(''); setTimerActive(false); setOtpDigits(Array(OTP_LENGTH).fill('')); }}
-                  className="w-full py-2.5 rounded-3xl text-on-surface-variant font-medium text-sm hover:bg-black/5 dark:hover:bg-white/5 hover:text-on-surface transition-colors"
-                >
-                  Change phone number
-                </button>
+            {step === '2fa' && (
+              <TwoFactorChallenge
+                pendingSessionToken={twoFactorPendingToken}
+                defaultMethod={twoFactorMethod}
+                onSuccess={(user) => {
+                  setRedirectPath(postLoginPath());
+                  setUser(user);
+                  setStep('success');
+                }}
+                onCancel={() => {
+                  setStep('phone');
+                  setTwoFactorPendingToken('');
+                  setOtpDigits(Array(OTP_LENGTH).fill(''));
+                  setTimerActive(false);
+                }}
+              />
+            )}
 
-                {/* Other Options */}
-                {authChannel === 'sms' && (
-                  <div className="pt-2 space-y-4">
-                    <div className="flex items-center gap-3" role="separator" aria-label="Other login options">
-                      <span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
-                      <span className="text-xs text-on-surface-variant">or continue with</span>
-                      <span className="h-px flex-1 bg-black/10 dark:bg-white/10" />
+            {step === 'pan' && (
+              <form onSubmit={handlePanSubmit} className="space-y-6">
+                <StepHeader step={1} title="Verify your PAN">
+                  Enter your details exactly as they appear on your PAN card.
+                </StepHeader>
+
+                <div className="space-y-4">
+                  <div>
+                    <label className={fieldLabel} htmlFor="pan-name">Name <span className={`font-normal ${muted}`}>(as on PAN)</span></label>
+                    <input
+                      id="pan-name"
+                      type="text"
+                      value={panName}
+                      onChange={(e) => { setPanName(e.target.value); setError(''); }}
+                      placeholder="Arjun Sharma"
+                      className={`${field} uppercase placeholder:normal-case`}
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <label className={fieldLabel} htmlFor="pan-input">PAN</label>
+                    <input
+                      id="pan-input"
+                      type="text"
+                      value={panNumber}
+                      onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
+                      placeholder="ABCDE1234F"
+                      maxLength={10}
+                      className={`${field} uppercase tracking-[0.15em] placeholder:tracking-normal`}
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+
+                  <fieldset>
+                    <legend className={fieldLabel}>Date of birth <span className={`font-normal ${muted}`}>(as on PAN)</span></legend>
+                    <div className="grid grid-cols-[1fr_1.15fr_1.25fr] gap-2">
+                      <div className="relative">
+                        <select aria-label="Day" value={panDobDay} onChange={(e) => setPanDobDay(e.target.value)} className={selectClass}>
+                          <option value="" disabled>Day</option>
+                          {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+                            <option key={d} value={String(d)}>{String(d).padStart(2, '0')}</option>
+                          ))}
+                        </select>
+                        {selectArrow}
+                      </div>
+                      <div className="relative">
+                        <select aria-label="Month" value={panDobMonth} onChange={(e) => setPanDobMonth(e.target.value)} className={selectClass}>
+                          <option value="" disabled>Month</option>
+                          {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m, i) => (
+                            <option key={m} value={String(i + 1)}>{m}</option>
+                          ))}
+                        </select>
+                        {selectArrow}
+                      </div>
+                      <div className="relative">
+                        <select aria-label="Year" value={panDobYear} onChange={(e) => setPanDobYear(e.target.value)} className={selectClass}>
+                          <option value="" disabled>Year</option>
+                          {Array.from({ length: 80 }, (_, i) => new Date().getFullYear() - i).map((y) => (
+                            <option key={y} value={String(y)}>{y}</option>
+                          ))}
+                        </select>
+                        {selectArrow}
+                      </div>
                     </div>
-                    <div className="flex gap-3 justify-center">
-                      <button
-                        type="button"
-                        onClick={(e) => handleSendOtp(e, 'whatsapp')}
-                        className="w-full py-2.5 rounded-3xl bg-white dark:bg-white/10 backdrop-blur-md border border-black/10 dark:border-white/10 shadow-sm text-sm font-medium text-zinc-900 dark:text-zinc-100 hover:bg-white/80 dark:hover:bg-white/20 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
-                      >
-                        <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WhatsApp" className="w-4 h-4" />
-                        WhatsApp
+                  </fieldset>
+                </div>
+
+                <label htmlFor="pan-consent" className={`flex cursor-pointer select-none items-start gap-3 rounded-xl bg-[#f6f8f7] p-3.5 text-[12.5px] leading-relaxed dark:bg-white/5 ${muted}`}>
+                  <input
+                    type="checkbox"
+                    id="pan-consent"
+                    checked={panConsent}
+                    onChange={(e) => setPanConsent(e.target.checked)}
+                    className="mt-0.5 size-4 shrink-0 cursor-pointer accent-[#059669]"
+                    required
+                  />
+                  I hereby give my consent to verify my PAN details with the Income Tax Department database for the purpose of identity verification and fetching my financial assets.
+                </label>
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={loading || !isPanStepValid} className={submitBtn}>
+                  {loading ? 'Saving…' : <>Continue{arrow}</>}
+                </button>
+              </form>
+            )}
+
+            {step === 'aadhaar' && (
+              <form onSubmit={handleAadhaarSubmit} className="space-y-6">
+                <StepHeader step={2} title="Verify with Aadhaar">
+                  Enter your 12-digit Aadhaar number. We’ll send a code to the mobile number linked to it.
+                </StepHeader>
+
+                <div>
+                  <label className={fieldLabel} htmlFor="aadhaar-number">Aadhaar number</label>
+                  <div className="relative">
+                    <input
+                      id="aadhaar-number"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      value={aadhaarNumber}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '').slice(0, 12);
+                        const formatted = val.replace(/(\d{4})/g, '$1 ').trim();
+                        setAadhaarNumber(formatted);
+                      }}
+                      placeholder="0000 0000 0000"
+                      className={`${field} pr-11 tracking-[0.2em] tabular-nums`}
+                      required
+                    />
+                    <Fingerprint className={`pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 ${muted}`} aria-hidden="true" />
+                  </div>
+                  <p className={`mt-2 flex items-center gap-1.5 text-[12.5px] ${muted}`}>
+                    <Lock className="size-3.5 shrink-0" aria-hidden="true" />Used only to confirm it’s you. The number itself is never saved.
+                  </p>
+                </div>
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={loading || aadhaarNumber.replace(/\s/g, '').length !== 12} className={submitBtn}>
+                  {loading ? 'Sending code…' : <>Send code{arrow}</>}
+                </button>
+              </form>
+            )}
+
+            {step === 'aadhaar_otp' && (
+              <form onSubmit={handleVerifyAadhaarOtp} className="space-y-6">
+                <StepHeader step={3} title="Enter the Aadhaar code">
+                  Enter the 6-digit code sent to the mobile number linked to your Aadhaar.
+                </StepHeader>
+
+                <OtpBoxes idPrefix="aadhaar-otp" label="6-digit Aadhaar code" digits={aadhaarOtpDigits} setDigits={setAadhaarOtpDigits} />
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="submit" disabled={loading || aadhaarOtpDigits.join('').length !== OTP_LENGTH} className={submitBtn}>
+                  {loading ? 'Verifying…' : 'Verify'}
+                </button>
+              </form>
+            )}
+
+            {step === 'identity' && identityData && (
+              <div className="space-y-6">
+                <StepHeader step={4} title="Is this you?">
+                  These details came from your Aadhaar. Check that they’re right.
+                </StepHeader>
+
+                <div className="rounded-2xl border border-black/5 bg-[#f6f8f7] p-5 dark:border-white/10 dark:bg-white/5">
+                  <div className="flex items-center gap-3.5 border-b border-black/5 pb-4 dark:border-white/10">
+                    <span className="grid size-11 shrink-0 place-items-center rounded-full bg-[#059669] text-white">
+                      <User className="size-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[17px] font-semibold">{identityData.name}</p>
+                      <p className={`text-[13.5px] ${muted}`}>Aadhaar ending {identityData.aadhaarLast4}</p>
+                    </div>
+                  </div>
+                  <dl className="mt-4 grid grid-cols-2 gap-4 text-[14px]">
+                    <div>
+                      <dt className={`text-[12.5px] ${muted}`}>Date of birth</dt>
+                      <dd className="mt-0.5 font-medium">{identityData.dob}</dd>
+                    </div>
+                    <div>
+                      <dt className={`text-[12.5px] ${muted}`}>Nationality</dt>
+                      <dd className="mt-0.5 font-medium">{identityData.nationality}</dd>
+                    </div>
+                    <div className="col-span-2">
+                      <dt className={`text-[12.5px] ${muted}`}>Father’s name</dt>
+                      <dd className="mt-0.5 font-medium">{identityData.fathersName}</dd>
+                    </div>
+                  </dl>
+                </div>
+
+                {error && <ErrorBanner message={error} />}
+
+                <button type="button" onClick={() => { setStep('email'); setError(''); }} disabled={loading} className={submitBtn}>
+                  <Check className="size-4" aria-hidden="true" />Yes, this is me
+                </button>
+              </div>
+            )}
+
+            {step === 'email' && (
+              <div className="space-y-6">
+                <StepHeader step={5} title="Add your email">
+                  Optional. We’ll use it for account alerts and security notices. You can also add it later.
+                </StepHeader>
+
+                {!emailOtpActive ? (
+                  <form onSubmit={handleSendEmailOtp} className="space-y-6">
+                    <div>
+                      <label className={fieldLabel} htmlFor="email-address">Email address</label>
+                      <div className="relative">
+                        <input
+                          id="email-address"
+                          type="email"
+                          autoComplete="email"
+                          value={emailAddress}
+                          onChange={(e) => setEmailAddress(e.target.value)}
+                          placeholder="name@example.com"
+                          className={`${field} pr-11`}
+                        />
+                        <Mail className={`pointer-events-none absolute right-3.5 top-1/2 size-5 -translate-y-1/2 ${muted}`} aria-hidden="true" />
+                      </div>
+                    </div>
+
+                    {error && <ErrorBanner message={error} />}
+
+                    <div className="space-y-2">
+                      <button type="submit" disabled={loading || !emailAddress.includes('@')} className={submitBtn}>
+                        {loading ? 'Sending code…' : <>Send code{arrow}</>}
+                      </button>
+                      <button type="button" onClick={handleConfirmRegistration} disabled={loading} className={quietBtn}>
+                        Skip for now
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="space-y-6">
+                    <p className={`text-[14.5px] ${muted}`}>
+                      We sent a code to <span className="font-semibold text-[#0f1a14] dark:text-white">{emailAddress}</span>
+                    </p>
+
+                    <OtpBoxes idPrefix="email-otp" label="6-digit email code" digits={emailOtpDigits} setDigits={setEmailOtpDigits} />
+
+                    {error && <ErrorBanner message={error} />}
+
+                    <div className="space-y-2">
+                      <button type="button" onClick={handleVerifyEmailOtp} disabled={loading || emailOtpDigits.some((d) => !d)} className={submitBtn}>
+                        {loading ? 'Verifying…' : 'Verify and finish'}
+                      </button>
+                      <button type="button" onClick={() => setEmailOtpActive(false)} disabled={loading} className={quietBtn}>
+                        Use a different email
                       </button>
                     </div>
                   </div>
                 )}
               </div>
-            </div>
-          )}
+            )}
 
-          {step === '2fa' && (
-            <TwoFactorChallenge
-              pendingSessionToken={twoFactorPendingToken}
-              defaultMethod={twoFactorMethod}
-              onSuccess={(user) => {
-                setRedirectPath(postLoginPath());
-                setUser(user);
-                setStep('success');
-              }}
-              onCancel={() => {
-                setStep('phone');
-                setTwoFactorPendingToken('');
-                setOtpDigits(Array(OTP_LENGTH).fill(''));
-                setTimerActive(false);
-              }}
-            />
-          )}
-
-          {step === 'pan' && (
-            <form onSubmit={handlePanSubmit} className="space-y-3.5 animate-fade-in">
-              {/* Step Indicator */}
-              <div className="space-y-1.5">
-                <span className="text-xs md:text-sm font-semibold text-brand-secondary">Step 1 of 5</span>
-                <div className="flex gap-1 h-1">
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                </div>
+            {step === 'success' && (
+              <div className="py-10 text-center" role="status">
+                <span className="mx-auto grid size-20 place-items-center rounded-full bg-[#ecfdf5] text-[#059669] dark:bg-[#064e3b]/50 dark:text-[#34d399]">
+                  <Check className="size-10" strokeWidth={2.5} aria-hidden="true" />
+                </span>
+                <h1 className="font-headline-md mt-6 text-[26px] font-bold tracking-tight">You’re in</h1>
+                <p className={`mt-2 text-[15px] ${muted}`}>Opening Codas…</p>
               </div>
-
-              {/* Intro */}
-              <div className="space-y-1 text-center group cursor-default">
-                <h2 className="text-2xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-zinc-900 to-zinc-600 dark:from-zinc-100 dark:to-zinc-400 transition-all duration-300 group-hover:to-brand-secondary">Welcome Back</h2>
-                <p className="text-sm md:text-base tracking-tight text-on-surface-variant leading-relaxed text-balance">Securely manage your assets and track your growth.</p>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="space-y-1">
-                  <label className="text-xs md:text-sm font-medium text-on-surface" htmlFor="pan-name">Name <span className="text-on-surface-variant font-normal">(as per PAN)</span></label>
-                  <input
-                    id="pan-name"
-                    type="text"
-                    value={panName}
-                    onChange={(e) => {
-                      setPanName(e.target.value);
-                      setError('');
-                    }}
-                    placeholder="Arjun Sharma"
-                    className="w-full h-[38px] px-3.5 rounded-xl border border-outline-variant bg-card text-on-surface text-sm focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all font-medium uppercase"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs md:text-sm font-medium text-on-surface" htmlFor="pan-input">PAN</label>
-                  <input
-                    id="pan-input"
-                    type="text"
-                    value={panNumber}
-                    onChange={(e) => setPanNumber(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))}
-                    placeholder="ABCDE1234F"
-                    maxLength={10}
-                    className="w-full h-[38px] px-3.5 rounded-xl border border-outline-variant bg-card text-on-surface text-sm focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all tracking-[0.15em] font-medium uppercase"
-                    autoComplete="off"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs md:text-sm font-medium text-on-surface">
-                    Date of birth <span className="text-on-surface-variant font-normal">(as per PAN)</span>
-                  </label>
-                  <div className="flex gap-2">
-                    <select
-                      value={panDobYear}
-                      onChange={(e) => setPanDobYear(e.target.value)}
-                      className="flex-[1.3] h-[38px] px-3 rounded-xl border border-outline-variant bg-card text-on-surface text-sm focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all font-medium appearance-none cursor-pointer"
-                      style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0.5rem center', backgroundRepeat: 'no-repeat', backgroundSize: '1.5em 1.5em', paddingRight: '2rem' }}
-                    >
-                      <option value="" disabled>Year</option>
-                      {Array.from({ length: 80 }, (_, i) => new Date().getFullYear() - i).map(y => (
-                        <option key={y} value={String(y)}>{y}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={panDobMonth}
-                      onChange={(e) => setPanDobMonth(e.target.value)}
-                      className="flex-1 h-[38px] px-3 rounded-xl border border-outline-variant bg-card text-on-surface text-sm focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all font-medium appearance-none cursor-pointer"
-                      style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0.5rem center', backgroundRepeat: 'no-repeat', backgroundSize: '1.5em 1.5em', paddingRight: '2rem' }}
-                    >
-                      <option value="" disabled>Month</option>
-                      {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((m, i) => (
-                        <option key={m} value={String(i + 1)}>{m}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={panDobDay}
-                      onChange={(e) => setPanDobDay(e.target.value)}
-                      className="flex-[0.8] h-[38px] px-3 rounded-xl border border-outline-variant bg-card text-on-surface text-sm focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all font-medium appearance-none cursor-pointer"
-                      style={{ backgroundImage: `url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%236b7280' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e")`, backgroundPosition: 'right 0.5rem center', backgroundRepeat: 'no-repeat', backgroundSize: '1.5em 1.5em', paddingRight: '2rem' }}
-                    >
-                      <option value="" disabled>Day</option>
-                      {Array.from({ length: 31 }, (_, i) => i + 1).map(d => (
-                        <option key={d} value={String(d)}>{String(d).padStart(2, '0')}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-start gap-2.5 pt-1">
-                <input
-                  type="checkbox"
-                  id="pan-consent"
-                  checked={panConsent}
-                  onChange={(e) => setPanConsent(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded border-outline-variant text-brand-secondary focus:ring-brand-secondary/20 cursor-pointer"
-                  required
-                />
-                <label htmlFor="pan-consent" className="text-xs text-on-surface-variant leading-relaxed cursor-pointer select-none">
-                  I hereby give my consent to verify my PAN details with the Income Tax Department database for the purpose of identity verification and fetching my financial assets.
-                </label>
-              </div>
-
-              {error && <ErrorBanner message={error} />}
-
-              <button
-                type="submit"
-                disabled={loading || !isPanStepValid}
-                className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-3 rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100"
-              >
-                {loading ? 'Saving...' : 'Continue'}
-              </button>
-            </form>
-          )}
-
-          {step === 'aadhaar' && (
-            <form onSubmit={handleAadhaarSubmit} className="space-y-lg animate-fade-in">
-              {/* Step Indicator */}
-              <div className="space-y-2">
-                <span className="text-sm font-semibold text-brand-secondary">Step 2 of 5</span>
-                <div className="flex gap-1 h-1">
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                </div>
-              </div>
-
-              <div className="space-y-xs text-center">
-                <h2 className="font-headline-lg text-headline-lg text-on-surface">Identity Verification</h2>
-                <p className="font-body-md text-on-surface-variant">Please enter your 12-digit Aadhaar number to continue</p>
-              </div>
-
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-on-surface">Aadhaar Number</label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={aadhaarNumber}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '').slice(0, 12);
-                      const formatted = val.replace(/(\d{4})/g, '$1 ').trim();
-                      setAadhaarNumber(formatted);
-                    }}
-                    placeholder="0000 0000 0000"
-                    className="w-full h-[56px] px-4 rounded-xl border border-outline-variant bg-card text-on-surface focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all tracking-[0.2em] font-medium"
-                    required
-                  />
-                  <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant/50">fingerprint</span>
-                </div>
-              </div>
-
-              {error && <ErrorBanner message={error} />}
-
-              <button
-                type="submit"
-                disabled={loading || aadhaarNumber.replace(/\s/g, '').length !== 12}
-                className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100"
-              >
-                {loading ? 'Sending OTP...' : 'Get OTP'}
-              </button>
-            </form>
-          )}
-
-          {step === 'aadhaar_otp' && (
-            <form onSubmit={handleVerifyAadhaarOtp} className="space-y-lg animate-fade-in">
-              {/* Step Indicator */}
-              <div className="space-y-2">
-                <span className="text-sm font-semibold text-brand-secondary">Step 3 of 5</span>
-                <div className="flex gap-1 h-1">
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                </div>
-              </div>
-
-              <div className="space-y-xs text-center">
-                <h2 className="font-headline-lg text-headline-lg text-on-surface">Aadhaar OTP</h2>
-                <p className="font-body-md text-on-surface-variant">
-                  Enter the 6-digit OTP sent to your Aadhaar-linked mobile number ending in {selectedCountry.code}****{phoneNumber.slice(-4)}.
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                <div className="flex gap-2 justify-center">
-                  {aadhaarOtpDigits.map((digit, i) => (
-                    <input
-                      key={i}
-                      type="text"
-                      inputMode="numeric"
-                      pattern="\d*"
-                      maxLength={1}
-                      value={digit}
-                      onChange={(e) => {
-                        const val = e.target.value.replace(/\D/g, '');
-                        const newDigits = [...aadhaarOtpDigits];
-                        newDigits[i] = val;
-                        setAadhaarOtpDigits(newDigits);
-                        if (val && i < OTP_LENGTH - 1) {
-                          const nextInput = document.getElementById(`aadhaar-otp-${i + 1}`);
-                          nextInput?.focus();
-                        }
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Backspace' && !digit && i > 0) {
-                          const prevInput = document.getElementById(`aadhaar-otp-${i - 1}`);
-                          prevInput?.focus();
-                        }
-                      }}
-                      id={`aadhaar-otp-${i}`}
-                      className="w-12 h-14 text-center text-xl font-bold rounded-xl border border-outline-variant bg-card focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all"
-                    />
-                  ))}
-                </div>
-                {error && <ErrorBanner message={error} className="justify-center" />}
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || aadhaarOtpDigits.join('').length !== OTP_LENGTH}
-                className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100"
-              >
-                {loading ? 'Verifying...' : 'Verify OTP'}
-              </button>
-
-            </form>
-          )}
-
-          {step === 'identity' && identityData && (
-            <div className="space-y-lg animate-fade-in">
-              {/* Step Indicator */}
-              <div className="space-y-2">
-                <span className="text-sm font-semibold text-brand-secondary">Step 4 of 5</span>
-                <div className="flex gap-1 h-1">
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-outline-variant/30"></div>
-                </div>
-              </div>
-
-              <div className="space-y-xs text-center">
-                <h2 className="font-headline-lg text-headline-lg text-on-surface">Confirm Details</h2>
-                <p className="font-body-md text-on-surface-variant">Please confirm your identity details fetched from Aadhaar</p>
-              </div>
-
-              <div className="bg-surface-container-low border border-outline-variant/30 rounded-2xl p-6 space-y-4">
-                <div className="flex items-center gap-4 pb-4 border-b border-outline-variant/30">
-                  <div className="w-12 h-12 rounded-full bg-brand-secondary/10 flex items-center justify-center">
-                    <span className="material-symbols-outlined text-brand-secondary">person</span>
-                  </div>
-                  <div>
-                    <h3 className="font-headline-md text-on-surface">{identityData.name}</h3>
-                    <p className="text-sm text-on-surface-variant">Aadhaar ends in {identityData.aadhaarLast4}</p>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-xs text-on-surface-variant mb-1">Date of Birth</p>
-                    <p className="font-medium text-sm text-on-surface">{identityData.dob}</p>
-                  </div>
-                  <div>
-                    <p className="text-xs text-on-surface-variant mb-1">Nationality</p>
-                    <p className="font-medium text-sm text-on-surface">{identityData.nationality}</p>
-                  </div>
-                  <div className="col-span-2">
-                    <p className="text-xs text-on-surface-variant mb-1">Father's Name</p>
-                    <p className="font-medium text-sm text-on-surface">{identityData.fathersName}</p>
-                  </div>
-                </div>
-              </div>
-
-              {error && <ErrorBanner message={error} />}
-
-              <button
-                type="button"
-                onClick={() => { setStep('email'); setError(''); }}
-                disabled={loading}
-                className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100"
-              >
-                Confirm Identity
-              </button>
-            </div>
-          )}
-
-          {step === 'email' && (
-            <div className="space-y-lg animate-fade-in">
-              {/* Step Indicator */}
-              <div className="space-y-2">
-                <span className="text-sm font-semibold text-brand-secondary">Step 5 of 5</span>
-                <div className="flex gap-1 h-1">
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                  <div className="flex-1 rounded-full bg-brand-secondary"></div>
-                </div>
-              </div>
-
-              <div className="space-y-xs text-center">
-                <h2 className="font-headline-lg text-headline-lg text-on-surface">Add Email (Optional)</h2>
-                <p className="font-body-md text-on-surface-variant">This email will be used for account related notifications and security, or you can skip for now.</p>
-              </div>
-
-              {!emailOtpActive ? (
-                <form onSubmit={handleSendEmailOtp} className="space-y-1">
-                  <label className="text-sm font-medium text-on-surface">Email Address</label>
-                  <div className="relative mb-6">
-                    <input
-                      type="email"
-                      value={emailAddress}
-                      onChange={(e) => setEmailAddress(e.target.value)}
-                      placeholder="name@example.com"
-                      className="w-full h-[56px] px-4 rounded-xl border border-outline-variant bg-card text-on-surface focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all font-medium"
-                    />
-                    <span className="material-symbols-outlined absolute right-4 top-1/2 -translate-y-1/2 text-on-surface-variant/50">mail</span>
-                  </div>
-
-                  {error && <ErrorBanner message={error} />}
-
-                  <button
-                    type="submit"
-                    disabled={loading || !emailAddress.includes('@')}
-                    className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100 mb-3"
-                  >
-                    {loading ? 'Sending OTP...' : 'Verify Email'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={handleConfirmRegistration}
-                    disabled={loading}
-                    className="w-full py-3 rounded-3xl text-sm font-medium text-on-surface-variant bg-black/5 hover:bg-black/10 transition-colors"
-                  >
-                    Skip & Complete Registration
-                  </button>
-                </form>
-              ) : (
-                <div className="space-y-6">
-                  <p className="text-sm text-on-surface-variant">We've sent a code to <span className="font-medium text-on-surface">{emailAddress}</span></p>
-
-                  <div className="flex gap-2 justify-between">
-                    {emailOtpDigits.map((digit, i) => (
-                      <input
-                        key={i}
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={1}
-                        value={digit}
-                        onChange={(e) => {
-                          const val = e.target.value.replace(/\D/g, '').slice(-1);
-                          const newD = [...emailOtpDigits];
-                          newD[i] = val;
-                          setEmailOtpDigits(newD);
-                          if (val && i < OTP_LENGTH - 1) {
-                            const next = document.getElementById(`email-otp-${i + 1}`);
-                            next?.focus();
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Backspace' && !digit && i > 0) {
-                            const prev = document.getElementById(`email-otp-${i - 1}`);
-                            prev?.focus();
-                          }
-                        }}
-                        id={`email-otp-${i}`}
-                        className="w-12 h-[56px] text-center text-xl font-bold rounded-xl border border-outline-variant bg-card text-on-surface focus:border-brand-secondary focus:ring-2 focus:ring-brand-secondary/20 outline-none transition-all"
-                      />
-                    ))}
-                  </div>
-
-                  {error && <ErrorBanner message={error} />}
-
-                  <button
-                    type="button"
-                    onClick={handleVerifyEmailOtp}
-                    disabled={loading || emailOtpDigits.some((d) => !d)}
-                    className="w-full bg-brand-secondary text-on-brand-secondary font-headline-md py-md rounded-3xl shadow-sm hover:brightness-110 active:scale-[0.98] transition-all disabled:opacity-50 disabled:active:scale-100"
-                  >
-                    {loading ? 'Verifying...' : 'Verify & Register'}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setEmailOtpActive(false)}
-                    className="w-full py-3 rounded-3xl text-sm font-medium text-on-surface-variant bg-black/5 hover:bg-black/10 transition-colors"
-                  >
-                    Change Email
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 'success' && (
-            <div className="text-center py-12 space-y-4">
-              <div className="w-24 h-24 rounded-full bg-brand-secondary/10 flex items-center justify-center mx-auto mb-6">
-                <span className="material-symbols-outlined text-[64px] text-brand-secondary" style={{ fontVariationSettings: "'FILL' 1" }}>check_circle</span>
-              </div>
-              <h2 className="font-headline-lg text-headline-lg text-on-surface">Verified</h2>
-              <p className="font-body-md text-on-surface-variant">Entering Codas...</p>
-            </div>
-          )}
-
-        </div>
-      </section>
-
-      {/* Right Pane: Visual/Brand */}
-      <section className="hidden md:flex relative overflow-hidden md:w-[60%] justify-center items-end">
-        {/* Professional High-Fidelity Image */}
-        <div className="absolute inset-0 z-0 bg-primary-container">
-          <div className="absolute inset-0 bg-gradient-to-t from-primary-container via-primary-container/20 to-transparent z-10 opacity-60"></div>
-          <div
-            className="absolute inset-0 bg-cover bg-center transition-transform duration-[10000ms] hover:scale-110"
-            style={{ backgroundImage: "url('/login-bg-house.jpg')" }}
-          />
-          {/* Interactive WebGL-like Shader Overlay */}
-          <div className="absolute inset-0 opacity-40 mix-blend-overlay">
-            <div className="absolute w-[800px] h-[800px] rounded-full bg-brand-secondary/30 blur-[120px] -top-1/4 -right-1/4 animate-pulse" style={{ left: '-25%', top: '-25%', opacity: 0.3, transition: '1s' }}></div>
+            )}
           </div>
         </div>
 
-        {/* Content Overlay */}
-        <div className="relative z-20 px-8 lg:px-xl w-full max-w-2xl space-y-md pb-10 lg:pb-lg">
-          <div className="bg-white/10 backdrop-blur-md border border-white/20 p-6 lg:p-lg rounded-3xl space-y-base max-w-[28rem] min-w-[300px] mx-auto">
-            <h3 className="font-headline-xl text-white tracking-tight drop-shadow-sm">Strength in Every Move</h3>
-            <p className="font-body-lg text-white/90 drop-shadow-sm">Experience the stability and precision of institutional-grade asset management.</p>
-          </div>
-        </div>
-
-        {/* Global Footer Anchor */}
-        <footer className="absolute bottom-base left-0 w-full px-xl hidden md:flex justify-between items-center z-30 opacity-60">
-          <span className="font-label-sm text-white">© {new Date().getFullYear()} Codas. All rights reserved.</span>
-          <div className="flex gap-md">
-            <Link className="font-label-sm text-white hover:underline transition-all" to="/privacy">Privacy Policy</Link>
-            <Link className="font-label-sm text-white hover:underline transition-all" to="/terms">Terms of Use</Link>
-          </div>
+        <footer className={`flex flex-wrap items-center justify-center gap-x-5 gap-y-1 px-5 py-6 text-[13px] ${muted}`}>
+          <span>© {new Date().getFullYear()} Codas</span>
+          <Link className="underline-offset-4 hover:underline" to="/privacy">Privacy policy</Link>
+          <Link className="underline-offset-4 hover:underline" to="/terms">Terms of use</Link>
         </footer>
       </section>
+
+      {/* Right: what Codas is, with the landing page's sample dashboard */}
+      <aside className="relative hidden bg-[#0b1f17] text-white lg:block">
+        <div className="sticky top-0 flex h-[100dvh] flex-col items-center justify-center overflow-hidden px-10 xl:px-16">
+          <div aria-hidden="true" className="landing-grid landing-grid-light pointer-events-none absolute inset-0" />
+          <div aria-hidden="true" className="pointer-events-none absolute -right-40 -top-40 size-[36rem] rounded-full bg-[#10b981]/20 blur-3xl" />
+          {/* Scaled down on shorter screens so the whole panel stays in view */}
+          <div className="relative w-full max-w-[31rem] [@media(max-height:1000px)]:scale-[0.86] [@media(max-height:820px)]:scale-[0.74] [@media(max-height:700px)]:scale-[0.62]">
+            <p className="font-headline-xl text-[38px] font-bold leading-[1.08] tracking-[-0.02em] xl:text-[44px]">
+              Every asset in your name.{' '}
+              <span className="block bg-gradient-to-r from-[#34d399] to-[#22d3ee] bg-clip-text pb-1 text-transparent">One place.</span>
+            </p>
+            <p className="mt-4 text-[16px] leading-relaxed text-[#c9d8d0]">
+              Bank accounts, investments, insurance, land and forgotten money, in one secure dashboard.
+            </p>
+            {/* The card sets its own text colour: the panel's white would hide it in light mode */}
+            <div className="mt-10 text-[#0f1a14] dark:text-[#eef3f0]">
+              <DashboardPreview />
+            </div>
+          </div>
+        </div>
+      </aside>
     </main>
   );
 }
-
