@@ -11,6 +11,8 @@ import { OfflineBanner } from './components/feedback/OfflineBanner';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import Login from './pages/login/Login';
 import Landing from './pages/landing/Landing';
+import PrivacyPolicy from './pages/legal/PrivacyPolicy';
+import Terms from './pages/legal/Terms';
 import './pages/landing/landing.css';
 import ConsentFlow from './pages/ConsentFlow';
 import Dashboard from './pages/Dashboard';
@@ -96,9 +98,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function LandingRoute() {
+/** Public pages (prerendered at build time): no session check, signed-in state from the store. */
+function PublicRoute({ page: Page }: { page: React.ComponentType<{ signedIn?: boolean }> }) {
   const isAuthenticated = useAssetStore((s) => s.isAuthenticated);
-  return <Landing signedIn={isAuthenticated} />;
+  return <Page signedIn={isAuthenticated} />;
 }
 
 function SessionBootstrap({ children }: { children: React.ReactNode }) {
@@ -217,8 +220,10 @@ export default function App() {
     <ErrorBoundary>
       <BrowserRouter>
         <Routes>
-          {/* Public landing page: no session check, so it shows even when the API is unreachable */}
-          <Route path="/" element={<LandingRoute />} />
+          {/* Public pages: no session check, so they show even when the API is unreachable */}
+          <Route path="/" element={<PublicRoute page={Landing} />} />
+          <Route path="/privacy" element={<PublicRoute page={PrivacyPolicy} />} />
+          <Route path="/terms" element={<PublicRoute page={Terms} />} />
           <Route path="/console/*" element={<Suspense fallback={<PageLoader message="Loading console…" fullPage />}><ConsoleApp /></Suspense>} />
           <Route path="*" element={<ConsumerApp />} />
         </Routes>

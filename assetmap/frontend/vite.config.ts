@@ -6,16 +6,35 @@ import path from 'path'
 
 const alias = { '@': path.resolve(__dirname, './src') }
 
+type PrerenderedPage = {
+  path: string
+  file: string
+  title?: string
+  description?: string
+  html: string
+  structuredData?: string
+}
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** Replaces one tag of the shell's head, failing loudly if index.html no longer has it. */
+function replaceOnce(html: string, pattern: RegExp, replacement: string): string {
+  if (!pattern.test(html)) throw new Error(`prerender-pages: index.html has no match for ${pattern}`)
+  return html.replace(pattern, replacement)
+}
+
 /**
- * After the client build, renders the landing page (src/pages/landing) to static HTML:
- *   dist/index.html  served for `/`: the landing markup inside #root, plus canonical link and JSON-LD
- *   dist/app.html    the empty SPA shell, served for every other route (vercel.json, nginx, Azure)
+ * After the client build, renders the public pages (src/pages/landing/prerender.tsx) to static HTML:
+ *   dist/index.html    `/`, the landing page, with canonical link and JSON-LD
+ *   dist/privacy.html  `/privacy`;  dist/terms.html  `/terms` (own title, description, canonical)
+ *   dist/app.html      the empty SPA shell, served for every other route (vercel.json, nginx, Azure)
  * The app then mounts over the static markup with createRoot, as on any other route.
  */
-function prerenderLanding(): Plugin {
+function prerenderPages(): Plugin {
   let outDir = 'dist'
   return {
-    name: 'prerender-landing',
+    name: 'prerender-pages',
     apply: 'build',
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir)
@@ -26,28 +45,38 @@ function prerenderLanding(): Plugin {
 
       const shell = fs.readFileSync(indexPath, 'utf8')
       // Typed by hand: importing the module's types would pull the app's TSX into tsconfig.node
-      const { module } = await runnerImport<{
-        SITE_URL: string
-        renderLanding: () => string
-        landingStructuredData: () => string
-      }>(
+      const { module } = await runnerImport<{ SITE_URL: string; prerenderPages: () => PrerenderedPage[] }>(
         path.resolve(__dirname, 'src/pages/landing/prerender.tsx'),
         { configFile: false, plugins: [react()], resolve: { alias }, logLevel: 'warn' },
       )
 
       const root = '<div id="root"></div>'
       if (!shell.includes(root) || !shell.includes('</head>')) {
-        throw new Error('prerender-landing: index.html has no empty #root or </head>')
+        throw new Error('prerender-pages: index.html has no empty #root or </head>')
       }
-      const head =
-        `  <link rel="canonical" href="${module.SITE_URL}/" />\n` +
-        `  <script type="application/ld+json">${module.landingStructuredData()}</script>\n</head>`
-      const landing = shell
-        .replace('</head>', head)
-        .replace(root, `<div id="root">${module.renderLanding()}</div>`)
 
+      for (const page of module.prerenderPages()) {
+        const url = `${module.SITE_URL}${page.path}`
+        let html = shell
+        if (page.title) {
+          const t = escapeHtml(page.title)
+          html = replaceOnce(html, /<title>[\s\S]*?<\/title>/, `<title>${t}</title>`)
+          html = replaceOnce(html, /<meta property="og:title"\s+content="[^"]*"/, `<meta property="og:title" content="${t}"`)
+        }
+        if (page.description) {
+          const d = escapeHtml(page.description)
+          html = replaceOnce(html, /<meta name="description"\s+content="[^"]*"/, `<meta name="description" content="${d}"`)
+          html = replaceOnce(html, /<meta property="og:description"\s+content="[^"]*"/, `<meta property="og:description" content="${d}"`)
+        }
+        html = replaceOnce(html, /<meta property="og:url" content="[^"]*"/, `<meta property="og:url" content="${url}"`)
+        const head =
+          `  <link rel="canonical" href="${url}" />\n` +
+          (page.structuredData ? `  <script type="application/ld+json">${page.structuredData}</script>\n` : '') +
+          '</head>'
+        html = html.replace('</head>', head).replace(root, `<div id="root">${page.html}</div>`)
+        fs.writeFileSync(path.join(outDir, page.file), html)
+      }
       fs.writeFileSync(path.join(outDir, 'app.html'), shell)
-      fs.writeFileSync(indexPath, landing)
     },
   }
 }
@@ -56,7 +85,7 @@ export default defineConfig({
   plugins: [
     react(),
     tailwindcss(),
-    prerenderLanding(),
+    prerenderPages(),
   ],
   resolve: {
     alias,
