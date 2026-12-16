@@ -11,6 +11,7 @@ import { OfflineBanner } from './components/feedback/OfflineBanner';
 import { useNetworkStatus } from './hooks/useNetworkStatus';
 import Login from './pages/login/Login';
 import Landing from './pages/landing/Landing';
+import './pages/landing/landing.css';
 import ConsentFlow from './pages/ConsentFlow';
 import Dashboard from './pages/Dashboard';
 import AssetDetail from './pages/AssetDetail';
