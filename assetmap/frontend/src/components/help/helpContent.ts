@@ -279,7 +279,7 @@ export const SUPPORT_TOPICS: { value: string; label: string }[] = [
 
 export const topicLabel = (value: string) => SUPPORT_TOPICS.find(t => t.value === value)?.label ?? 'Other';
 
-export const SUPPORT_EMAIL: string = import.meta.env.VITE_SUPPORT_EMAIL || 'support@assetmap.in';
+export { SUPPORT_EMAIL } from '../../lib/contact';
 
 /** Case-insensitive search over guide/FAQ text. Every word must match somewhere. */
 export function searchHelp(query: string) {

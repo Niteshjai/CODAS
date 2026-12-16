@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { createTicket, SUPPORT_LIMITS, type SupportTicket } from '../../services/support';
 import { SUPPORT_EMAIL, SUPPORT_TOPICS } from './helpContent';
+import { supportMailto } from '../../lib/contact';
 import { fieldClass } from './helpUi';
 
 interface Props {
@@ -56,7 +57,7 @@ export default function ContactDialog({ open, onOpenChange, defaultTopic = '', o
     }
   }
 
-  const mailto = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject.trim() || 'Support request')}`;
+  const mailto = supportMailto(subject.trim() || 'Support request');
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!sending) onOpenChange(o); }}>
