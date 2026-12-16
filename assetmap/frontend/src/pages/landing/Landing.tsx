@@ -47,8 +47,8 @@ const PILLARS: { tag: string; title: string; text: string; items: Item[] }[] = [
     items: [
       { icon: LayoutDashboard, title: 'One dashboard', text: 'Bank accounts, deposits, mutual funds, shares and insurance in a single view.' },
       { icon: MapPinned, title: 'Land records', text: 'Land and property records held in your name.' },
-      { icon: SearchCheck, title: 'Unclaimed money', text: 'Search IEPF and dormant accounts for money waiting to be claimed.' },
-      { icon: LifeBuoy, title: 'Recovery help', text: 'Guided steps to claim money back from banks, insurers and IEPF.' },
+      { icon: SearchCheck, title: 'Unclaimed money', text: 'Find old dividends, forgotten accounts and other money waiting to be claimed.' },
+      { icon: LifeBuoy, title: 'Recovery help', text: 'Step-by-step help to claim money back from banks, insurers and government funds.' },
     ],
   },
   {
@@ -75,12 +75,12 @@ const PILLARS: { tag: string; title: string; text: string; items: Item[] }[] = [
 ];
 
 const SECURITY: Item[] = [
-  { icon: Fingerprint, title: 'Aadhaar never stored', text: 'We keep only a one-way hash to recognise you. The number can’t be read back.' },
-  { icon: FileLock2, title: 'Encrypted personal data', text: 'Personal details are encrypted with AES-256 before they are saved.' },
-  { icon: KeyRound, title: 'Your consent, your control', text: 'Data arrives only with Account Aggregator consent, which you can revoke any time.' },
-  { icon: ShieldCheck, title: 'Built for India’s privacy law', text: 'Designed around the Digital Personal Data Protection Act, 2023.' },
-  { icon: Smartphone, title: 'Two-factor sign-in', text: 'Protect your account with an authenticator app, email codes or backup codes.' },
-  { icon: Lock, title: 'Every action logged', text: 'Sensitive actions go to an audit log that cannot be edited.' },
+  { icon: Fingerprint, title: 'Aadhaar never stored', text: 'It’s used only to confirm it’s you. The number itself is never saved.' },
+  { icon: FileLock2, title: 'Your details, encrypted', text: 'Your personal details are encrypted before they are saved, so they stay private.' },
+  { icon: KeyRound, title: 'Your consent, your control', text: 'Your financial data comes in only when you allow it, and you can stop sharing any time.' },
+  { icon: ShieldCheck, title: 'Follows India’s privacy law', text: 'Built to meet India’s data protection rules.' },
+  { icon: Smartphone, title: 'Extra sign-in protection', text: 'Add a second check when you sign in, such as a code sent to your email.' },
+  { icon: Lock, title: 'Important actions recorded', text: 'Important changes to your account are recorded, and the record can’t be altered.' },
 ];
 
 function DashboardPreview() {
@@ -205,7 +205,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               </div>
               {!signedIn && <p className={`mt-4 text-[14px] ${muted}`}>Free plan, no card needed. Takes about five minutes.</p>}
               <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-3 text-[14px] font-medium text-[#3d4b44] dark:text-[#c3cec8]">
-                {['Aadhaar verified', 'RBI Account Aggregator', 'AES-256 encrypted'].map((t) => (
+                {['Aadhaar verified', 'Shared only with your consent', 'Encrypted and private'].map((t) => (
                   <li key={t} className="flex items-center gap-2">
                     <CheckCircle2 className={`size-[18px] ${accent}`} aria-hidden="true" />{t}
                   </li>
@@ -231,7 +231,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               </h2>
               <p className="mt-5 max-w-[32rem] text-[17px] leading-relaxed text-[#c9d8d0]">
                 When nobody knows an account exists, or the nominee is missing, the money ends up unclaimed with banks,
-                insurers and the Investor Education and Protection Fund. Codas makes sure that doesn’t happen to yours.
+                insurers and government funds. Codas makes sure that doesn’t happen to yours.
               </p>
             </div>
             <SelfCheck signedIn={signedIn} />
@@ -304,7 +304,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <h2 id="security-title" className="font-headline-md mt-6 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Your data stays yours</h2>
               <p className={`mt-4 text-[17px] leading-relaxed ${muted}`}>
                 Codas never asks for your bank passwords. Your financial data reaches us only with your consent,
-                through the RBI-regulated Account Aggregator network.
+                through a system approved by the Reserve Bank of India.
               </p>
             </div>
             <ul className="grid gap-4 sm:grid-cols-2">

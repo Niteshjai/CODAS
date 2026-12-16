@@ -22,7 +22,7 @@ import { Eyebrow, muted } from './site';
 
 const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: Fingerprint, title: 'Verify with Aadhaar', text: 'Confirm it’s you with a one-time password sent to your Aadhaar-linked mobile.' },
-  { icon: KeyRound, title: 'Give consent', text: 'Pick which accounts to share through the RBI Account Aggregator framework, and for how long.' },
+  { icon: KeyRound, title: 'Give consent', text: 'Choose which accounts to share, and for how long. You can stop any time.' },
   { icon: LayoutDashboard, title: 'See everything', text: 'Your assets appear in one dashboard, with anything that needs attention flagged.' },
 ];
 
@@ -54,7 +54,7 @@ function VerifyScreen() {
         ))}
       </div>
       <p className={`mt-4 rounded-lg bg-[#ecfdf5] p-2.5 text-[11px] leading-snug text-[#065f46] dark:bg-[#064e3b]/40 dark:text-[#a7f3d0]`}>
-        Codas keeps only a one-way hash of your Aadhaar number.
+        Your Aadhaar number is never saved.
       </p>
       <span className={screenBtn}>Verify</span>
     </>
@@ -72,7 +72,7 @@ function ConsentScreen() {
   return (
     <>
       <p className={screenTitle}>Approve consent</p>
-      <p className={`mt-1 ${screenMuted}`}>Through the Account Aggregator network</p>
+      <p className={`mt-1 ${screenMuted}`}>Choose what to share</p>
       <ul className="mt-4 divide-y divide-black/5 rounded-xl border border-black/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-white/5">
         {items.map(([label, on]) => (
           <li key={label} className="flex items-center justify-between px-3 py-2.5 text-[12.5px] font-medium">
@@ -85,7 +85,7 @@ function ConsentScreen() {
       </ul>
       <div className="mt-3 flex items-center justify-between rounded-xl bg-black/[0.04] px-3 py-2 text-[11.5px] dark:bg-white/5">
         <span className="text-[#5b6b63] dark:text-[#9fb0a7]">Valid for</span>
-        <span className="font-semibold">1 year · revoke any time</span>
+        <span className="font-semibold">1 year · stop any time</span>
       </div>
       <span className={screenBtn}>Approve</span>
     </>
