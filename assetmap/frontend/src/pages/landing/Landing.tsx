@@ -179,7 +179,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         {/* Hero */}
         <section id="top" aria-labelledby="hero-title" className="relative scroll-mt-16 overflow-hidden">
           <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0" />
-          <div aria-hidden="true" className="pointer-events-none absolute -top-48 right-[-12%] h-[40rem] w-[40rem] rounded-full bg-[#34d399]/25 blur-3xl dark:bg-[#059669]/20" />
+          {/* Soft glow: behind the preview card on wide screens, a faint wash above the text otherwise */}
+          <div aria-hidden="true" className="pointer-events-none absolute -top-56 left-1/2 h-[28rem] w-[28rem] -translate-x-1/2 rounded-full bg-[#34d399]/15 blur-[100px] lg:hidden dark:bg-[#059669]/15" />
+          <div aria-hidden="true" className="pointer-events-none absolute right-[4%] top-10 hidden h-[34rem] w-[34rem] rounded-full bg-[#34d399]/25 blur-[110px] lg:block dark:bg-[#059669]/20" />
           <div className={`${container} relative grid grid-cols-[minmax(0,1fr)] items-center gap-16 pb-24 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:pb-28`}>
             <div>
               <p className="inline-flex items-center gap-2 rounded-full border border-[#059669]/20 bg-white/80 px-3.5 py-1.5 text-[13px] font-medium text-[#065f46] shadow-sm dark:border-[#34d399]/25 dark:bg-white/5 dark:text-[#a7f3d0]">
@@ -189,9 +191,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                 </span>
                 Asset discovery for India
               </p>
-              <h1 id="hero-title" className="font-headline-xl mt-6 text-[42px] font-bold leading-[1.04] tracking-[-0.03em] sm:text-[60px]">
-                Every asset in your name.{' '}
-                <span className="block bg-gradient-to-r from-[#059669] to-[#0e7490] bg-clip-text pb-1 text-transparent dark:from-[#34d399] dark:to-[#22d3ee]">One place.</span>
+              <h1 id="hero-title" className="font-headline-xl mt-7 text-[40px] font-semibold leading-[1.1] tracking-[-0.02em] text-balance sm:text-[54px] lg:text-[52px] xl:text-[60px]">
+                Every asset <br />in your name.{' '}
+                <span className="mt-1 block bg-gradient-to-r from-[#059669] to-[#0e7490] bg-clip-text pb-1 text-transparent dark:from-[#34d399] dark:to-[#22d3ee]">One place.</span>
               </h1>
               <p className={`mt-6 max-w-[34rem] text-[18px] leading-relaxed ${muted}`}>
                 Codas finds your bank accounts, mutual funds, shares, insurance, land records and forgotten money,
