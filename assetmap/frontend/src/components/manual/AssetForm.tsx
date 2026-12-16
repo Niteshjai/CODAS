@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { api } from '../../services/api'
 
 interface Props {
   category: string
@@ -12,14 +13,18 @@ export function AssetForm({ category, onSubmit, isLoading, error }: Props) {
   const [form, setForm] = useState<Record<string, any>>({})
   const [extraFields, setExtraFields] = useState<Record<string, any>>({})
   const [validationError, setValidationError] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
 
   useEffect(() => {
-    fetch('/api/manual/')
-      .then(r => r.json())
-      .then(d => {
-        const cat = d.data.categories.find((c: any) => c.category === category)
-        setCatConfig(cat)
+    setLoadFailed(false)
+    // Through the API client: a relative '/api/...' fetch reaches the website, not the API host
+    api.get('/manual')
+      .then(res => {
+        const cat = res.data.data.categories.find((c: any) => c.category === category)
+        if (cat) setCatConfig(cat)
+        else setLoadFailed(true)
       })
+      .catch(() => setLoadFailed(true))
   }, [category])
 
   const set = (key: string, value: any) =>
@@ -67,6 +72,12 @@ export function AssetForm({ category, onSubmit, isLoading, error }: Props) {
                           extraFields.has_home_loan === true,
     })
   }
+
+  if (!catConfig && loadFailed) return (
+    <p role="alert" className="py-16 text-center text-sm text-zinc-500 dark:text-zinc-400">
+      We couldn't load this form. Please close it and try again.
+    </p>
+  )
 
   if (!catConfig) return (
     <div className="flex flex-col items-center justify-center py-16 gap-3">

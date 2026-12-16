@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { ChevronRight } from 'lucide-react'
+import { api } from '../../services/api'
 
 type GroupKey = 'physical' | 'financial' | 'business'
 
@@ -20,11 +21,11 @@ export function AssetCategoryPicker({ onSelect }: Props) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch('/api/manual/')
-      .then(r => r.json())
-      .then(d => {
-        setCategories(d.data.categories)
-        setGroups(d.data.groups)
+    // Through the API client: a relative '/api/...' fetch reaches the website, not the API host
+    api.get('/manual')
+      .then(res => {
+        setCategories(res.data.data.categories)
+        setGroups(res.data.data.groups)
         setLoading(false)
       })
       .catch(() => setLoading(false))
