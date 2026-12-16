@@ -67,6 +67,7 @@ import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
+import { registerRecoveryCaseRouteTests } from './legacy/recoveryCaseRoutes.test';
 import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
 import { registerDigilockerPullTests } from './legacy/digilockerPull.test';
 async function main() {
@@ -151,6 +152,7 @@ async function main() {
   registerEntitlementsTests();
   registerLegacyAssetsApiTests();
   registerUnclaimedAssetsTests();
+  registerRecoveryCaseRouteTests();
   registerDigilockerConnectTests();
   registerDigilockerPullTests();
   registerPartnerInternalApiTests();
