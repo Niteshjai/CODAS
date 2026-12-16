@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { CardSkeleton } from '../loading/CardSkeleton';
 import { Skeleton } from '../loading/Skeleton';
 import { ErrorCard } from '../errors/ErrorCard';
+import { supportMailto } from '../../lib/contact';
 
 // Consumer tiers in ascending order (mirrors PLAN_RANK in the backend planEnforcer).
 // b2b is sales-led and never treated as lower or higher.
@@ -100,7 +101,7 @@ export const PricingPage: React.FC = () => {
 
   const handleSubscribe = async (planId: string, cycle: 'monthly' | 'yearly') => {
     if (planId === 'b2b') {
-      window.location.href = 'mailto:sales@codas.com';
+      window.location.href = supportMailto('Business plan enquiry');
       return;
     }
     // Downgrades aren't offered; the backend rejects them too
