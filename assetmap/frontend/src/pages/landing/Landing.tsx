@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom';
 import {
-  BadgeCheck,
   BellRing,
   CheckCircle2,
   FileLock2,
@@ -26,6 +25,7 @@ import {
 } from 'lucide-react';
 import { FAQS } from './faqs';
 import { HowItWorks } from './demo';
+import { Audiences, BackToTop, BuiltOn, Glossary, NomineeCard } from './more';
 import { AssetStrip, Comparison, MobileCta, Pricing, SelfCheck } from './sections';
 import { LEGAL } from '../legal/legal';
 import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
@@ -177,7 +177,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
 
       <main id="main">
         {/* Hero */}
-        <section id="top" aria-labelledby="hero-title" className="relative overflow-hidden">
+        <section id="top" aria-labelledby="hero-title" className="relative scroll-mt-16 overflow-hidden">
           <div aria-hidden="true" className="landing-grid pointer-events-none absolute inset-0" />
           <div aria-hidden="true" className="pointer-events-none absolute -top-48 right-[-12%] h-[40rem] w-[40rem] rounded-full bg-[#34d399]/25 blur-3xl dark:bg-[#059669]/20" />
           <div className={`${container} relative grid grid-cols-[minmax(0,1fr)] items-center gap-16 pb-24 pt-14 sm:pt-20 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)] lg:pb-28`}>
@@ -288,6 +288,10 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
+        <Audiences />
+
+        <BuiltOn />
+
         {/* Security */}
         <section id="security" aria-labelledby="security-title" className="scroll-mt-16 py-24 sm:py-32">
           <div className={`${container} landing-reveal grid gap-14 lg:grid-cols-[1fr_1.6fr] lg:gap-16`}>
@@ -328,19 +332,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
                   you own. If something happens to you, the people you trust will know where to look.
                 </p>
               </div>
-              <ul className="relative space-y-3 text-[15px] font-medium">
-                {[
-                  { icon: Users, t: 'Invite family members' },
-                  { icon: UserCheck, t: 'Fix missing nominees' },
-                  { icon: ScrollText, t: 'Write and sign a will' },
-                ].map(({ icon: Icon, t }) => (
-                  <li key={t} className="flex items-center gap-3 rounded-2xl bg-white/85 px-4 py-3.5 shadow-sm dark:bg-white/5">
-                    <span className="grid size-9 place-items-center rounded-xl bg-[#059669] text-white"><Icon className="size-[18px]" aria-hidden="true" /></span>
-                    {t}
-                    <BadgeCheck className={`ml-auto size-5 ${accent}`} aria-hidden="true" />
-                  </li>
-                ))}
-              </ul>
+              <div className="relative">
+                <NomineeCard />
+              </div>
             </div>
           </div>
         </section>
@@ -373,6 +367,8 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
           </div>
         </section>
 
+        <Glossary />
+
         {/* Final CTA */}
         <section aria-labelledby="cta-title" className="relative overflow-hidden bg-[#0b1f17] text-white">
           <div aria-hidden="true" className="landing-grid landing-grid-light pointer-events-none absolute inset-0" />
@@ -390,6 +386,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
 
       <SiteFooter signedIn={signedIn} onHome />
       <MobileCta signedIn={signedIn} />
+      <BackToTop />
     </div>
   );
 }
