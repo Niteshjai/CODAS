@@ -35,6 +35,7 @@ import { ThemeToggle } from '../components/ui/ThemeToggle';
 import { ManualAssetCard } from '../components/manual/ManualAssetCard';
 import { AddAssetFlow } from '../components/manual/AddAssetFlow';
 import { InstitutionLogo } from '../components/InstitutionLogo';
+import { KpiSkeleton, OverviewCardsSkeleton, PropertyTabSkeleton } from '../components/loading/AppShellSkeleton';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../components/ui/dropdown-menu';
 import { ErrorCard } from '../components/errors/ErrorCard';
 import NotificationCenter from '../components/notifications/NotificationCenter';
@@ -571,11 +572,15 @@ export default function Dashboard() {
 
               <div className="flex w-auto items-center gap-1.5 sm:gap-3 shrink-0 justify-end">
                 <div className={`${isSidebarOpen ? 'hidden min-[1440px]:flex' : 'hidden xl:flex'} items-center gap-2 sm:gap-4 mr-1 sm:mr-2`}>
-                  <AnimatedNetWorthKpi summary={summary} isPrivacyMode={isPrivacyMode} delta={netWorthDelta} />
-                  <div className="hidden md:block h-10 w-px bg-zinc-300/70 dark:bg-zinc-600/70" />
-                  <div className="hidden md:block">
-                    <Kpi label="Accounts" value={String(assets.length)} delta={`${landRecords.length} prop.`} />
-                  </div>
+                  {isLoadingAssets ? <KpiSkeleton /> : (
+                    <>
+                      <AnimatedNetWorthKpi summary={summary} isPrivacyMode={isPrivacyMode} delta={netWorthDelta} />
+                      <div className="hidden md:block h-10 w-px bg-zinc-300/70 dark:bg-zinc-600/70" />
+                      <div className="hidden md:block">
+                        <Kpi label="Accounts" value={String(assets.length)} delta={`${landRecords.length} prop.`} />
+                      </div>
+                    </>
+                  )}
                 </div>
                 <div className="flex items-center gap-1.5 sm:gap-2">
                   <NotificationCenter />
@@ -795,29 +800,9 @@ export default function Dashboard() {
                     })()}
                   </>
                 ) : (
-                  <div className="animate-pulse mb-8">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 mb-6 items-start">
-                      <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-[220px]"></div>
-                      <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-[220px]"></div>
-                      <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-[480px] md:col-span-2 lg:col-span-1 lg:row-span-2"></div>
-                      <div className="flex flex-col gap-5 h-full">
-                        <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-[140px]"></div>
-                        <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-[80px]"></div>
-                      </div>
-                      <div className="bg-zinc-200/50 dark:bg-[#1A1D27] rounded-[24px] h-full min-h-[220px]"></div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Loading */}
-                {isLoadingAssets && (
-                  <div className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-5 mb-10">
-                    {[1, 2, 3].map(i => (
-                      <div key={i} className="bg-card rounded-2xl p-6 shadow-sm animate-pulse">
-                        <div className="flex items-start justify-between mb-4"><div className="size-10 rounded-xl bg-muted" /><div className="h-4 w-16 bg-muted rounded-full" /></div>
-                        <div className="h-3 w-24 bg-muted rounded mb-2" /><div className="h-4 w-32 bg-muted rounded mb-4" /><div className="h-7 w-28 bg-muted rounded" />
-                      </div>
-                    ))}
+                  <div role="status" aria-busy="true" aria-label="Loading your assets">
+                    <OverviewCardsSkeleton />
+                    <span className="sr-only">Loading your assets…</span>
                   </div>
                 )}
 
@@ -945,7 +930,8 @@ export default function Dashboard() {
             )}
 
             {/* ════════ LAND TAB ════════ */}
-            {activeTab === 'land' && dataConsents.land && (
+            {activeTab === 'land' && dataConsents.land && isLoadingAssets && <PropertyTabSkeleton />}
+            {activeTab === 'land' && dataConsents.land && !isLoadingAssets && (
               <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
                 <div className="mb-2">
                   <SectionHeader title="Property Records" count={String(parcelsToDisplay.length)} label="Properties" totalValue={parcelsToDisplay.reduce((sum, p) => sum + (p.estimatedValue || 0), 0)}>

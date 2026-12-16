@@ -37,6 +37,7 @@ import TOTPSetup from './pages/Settings/TOTPSetup';
 import EmailSetup from './pages/Settings/EmailSetup';
 import { rememberPostLoginPath } from './utils/postLoginRedirect';
 import { PageLoader } from './components/loading/PageLoader';
+import { RouteSkeleton } from './components/loading/AppShellSkeleton';
 import './index.css';
 
 // The institution admin console (B2B gateway, ADR 0011): its own sign-in and session, so it sits
@@ -81,11 +82,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const authChecked = useAssetStore((s) => s.authChecked);
 
   if (!authChecked) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="w-8 h-8 border-2 border-[#006c49]/30 border-t-[#006c49] rounded-full animate-spin" />
-      </div>
-    );
+    // The page's shape right away (not a spinner), which matters most on slow connections
+    return <RouteSkeleton pathname={location.pathname} />;
   }
 
   if (!isAuthenticated) {
