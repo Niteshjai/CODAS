@@ -1,0 +1,38 @@
+name: IndexNow
+
+# After frontend changes reach main, tell IndexNow search engines (Bing, Yandex, ...) to re-crawl
+# the sitemap's pages. Vercel deploys main on its own and reports no GitHub deployment, so the
+# script waits until the live site serves the key file. See assetmap/frontend/scripts/indexnow.mjs.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'assetmap/frontend/index.html'
+      - 'assetmap/frontend/src/pages/landing/**'
+      - 'assetmap/frontend/public/sitemap.xml'
+      - 'assetmap/frontend/public/*.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexnow
+  cancel-in-progress: true
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Give Vercel time to build and switch the domain to the new deploy before the engines crawl
+      - name: Wait for the Vercel deploy
+        if: github.event_name == 'push'
+        run: sleep 180
+      - name: Submit the sitemap's URLs
+        run: node assetmap/frontend/scripts/indexnow.mjs --wait
