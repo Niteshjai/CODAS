@@ -1,7 +1,5 @@
-import { useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowRight,
   BadgeCheck,
   BellRing,
   Building2,
@@ -15,7 +13,6 @@ import {
   LifeBuoy,
   Lock,
   MapPinned,
-  Menu,
   PiggyBank,
   ScrollText,
   SearchCheck,
@@ -26,10 +23,10 @@ import {
   TriangleAlert,
   UserCheck,
   Users,
-  X,
   type LucideIcon,
 } from 'lucide-react';
 import { FAQS } from './faqs';
+import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
 
 /*
  * Public landing page at `/`. It is prerendered to static HTML at build time (see
@@ -95,74 +92,6 @@ const FORGOTTEN: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: HeartHandshake, title: 'A policy a parent bought', text: 'The family doesn’t know it exists.' },
   { icon: Building2, title: 'Shares nobody remembers', text: 'Dividends unpaid, then moved to IEPF.' },
 ];
-
-const NAV = [
-  { href: '#features', label: 'Features' },
-  { href: '#how-it-works', label: 'How it works' },
-  { href: '#security', label: 'Security' },
-  { href: '#faq', label: 'FAQ' },
-];
-
-const container = 'mx-auto w-full max-w-[74rem] px-5 sm:px-8';
-const muted = 'text-[#4a5a52] dark:text-[#a8b5ae]';
-const accent = 'text-[#059669] dark:text-[#34d399]';
-const primaryBtn =
-  'group inline-flex items-center justify-center gap-2 rounded-full bg-[#059669] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_-8px_rgba(5,150,105,0.6)] transition hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]';
-const ghostBtn =
-  'inline-flex items-center justify-center gap-2 rounded-full border border-black/10 bg-white/60 px-6 py-3.5 text-[15px] font-semibold text-[#0f1a14] backdrop-blur transition hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10';
-const arrow = <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />;
-
-function Logo() {
-  return (
-    <span className="flex items-center gap-2.5">
-      <img src="/logo-96.png" alt="" width={36} height={36} className="size-9 rounded-full bg-[#0f1a0c] object-cover ring-1 ring-black/5 dark:ring-white/10" />
-      <span className="font-headline-md text-[19px] font-bold tracking-tight">Codas</span>
-    </span>
-  );
-}
-
-function Eyebrow({ children, light }: { children: React.ReactNode; light?: boolean }) {
-  return (
-    <p className={`text-[13px] font-semibold uppercase tracking-[0.16em] ${light ? 'text-[#6ee7b7]' : accent}`}>{children}</p>
-  );
-}
-
-function Header({ signedIn, startHref }: { signedIn: boolean; startHref: string }) {
-  const menu = useRef<HTMLDetailsElement>(null);
-  const close = () => menu.current?.removeAttribute('open');
-  return (
-    <header className="sticky top-0 z-40 border-b border-black/5 bg-[#f6f8f7]/80 backdrop-blur-lg dark:border-white/10 dark:bg-[#0a0f0d]/80">
-      <nav aria-label="Main" className={`${container} flex h-16 items-center justify-between gap-4`}>
-        <a href="#top" aria-label="Codas home"><Logo /></a>
-        <ul className="hidden items-center gap-1 text-[15px] font-medium text-[#3d4b44] md:flex dark:text-[#c3cec8]">
-          {NAV.map((n) => (
-            <li key={n.href}>
-              <a href={n.href} className="rounded-full px-3.5 py-2 transition hover:bg-black/5 hover:text-[#0f1a14] dark:hover:bg-white/10 dark:hover:text-white">{n.label}</a>
-            </li>
-          ))}
-        </ul>
-        <div className="flex items-center gap-2">
-          <Link to={startHref} className="rounded-full bg-[#0f1a14] px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#1f2d26] dark:bg-white dark:text-[#0a0f0d] dark:hover:bg-[#dfe7e3]">
-            {signedIn ? 'Open dashboard' : 'Sign in'}
-          </Link>
-          <details ref={menu} className="landing-menu group relative md:hidden">
-            <summary aria-label="Menu" className="grid size-10 cursor-pointer place-items-center rounded-full border border-black/10 dark:border-white/15">
-              <Menu className="size-5 group-open:hidden" aria-hidden="true" />
-              <X className="hidden size-5 group-open:block" aria-hidden="true" />
-            </summary>
-            <ul className="absolute right-0 top-12 w-[13rem] rounded-2xl border border-black/5 bg-white p-2 shadow-xl dark:border-white/10 dark:bg-[#121a16]">
-              {NAV.map((n) => (
-                <li key={n.href}>
-                  <a href={n.href} onClick={close} className="block rounded-xl px-4 py-3 text-[15px] font-medium hover:bg-black/5 dark:hover:bg-white/10">{n.label}</a>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </div>
-      </nav>
-    </header>
-  );
-}
 
 function DashboardPreview() {
   const parts = [
@@ -252,12 +181,9 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
   const startLabel = signedIn ? 'Open dashboard' : 'Get started free';
 
   return (
-    <div className="min-h-screen bg-[#f6f8f7] font-body-md text-[#0f1a14] antialiased dark:bg-[#0a0f0d] dark:text-[#eef3f0]">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-white focus:px-4 focus:py-2 focus:text-black">
-        Skip to content
-      </a>
-
-      <Header signedIn={signedIn} startHref={startHref} />
+    <div className={pageShell}>
+      <SkipLink />
+      <SiteHeader signedIn={signedIn} onHome />
 
       <main id="main">
         {/* Hero */}
@@ -497,32 +423,7 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
         </section>
       </main>
 
-      <footer className="bg-[#07140f] text-[#9fb5aa]">
-        <div className={`${container} grid gap-10 py-14 sm:grid-cols-[1.5fr_1fr_1fr]`}>
-          <div>
-            <span className="text-white"><Logo /></span>
-            <p className="mt-4 max-w-[22rem] text-[14px] leading-relaxed">
-              Every asset in your name, in one place. Aadhaar-verified, with RBI Account Aggregator consent.
-            </p>
-          </div>
-          <nav aria-label="Footer">
-            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-white">Product</p>
-            <ul className="mt-4 space-y-2.5 text-[14px]">
-              {NAV.map((n) => <li key={n.href}><a href={n.href} className="hover:text-white">{n.label}</a></li>)}
-            </ul>
-          </nav>
-          <div>
-            <p className="text-[13px] font-semibold uppercase tracking-[0.14em] text-white">Account</p>
-            <ul className="mt-4 space-y-2.5 text-[14px]">
-              <li><Link to={startHref} className="hover:text-white">{signedIn ? 'Open dashboard' : 'Sign in'}</Link></li>
-              {!signedIn && <li><Link to="/login" className="hover:text-white">Create an account</Link></li>}
-            </ul>
-          </div>
-        </div>
-        <div className="border-t border-white/10">
-          <p className={`${container} py-6 text-[13px]`}>© {new Date().getFullYear()} Codas · Made in India</p>
-        </div>
-      </footer>
+      <SiteFooter signedIn={signedIn} onHome />
     </div>
   );
 }

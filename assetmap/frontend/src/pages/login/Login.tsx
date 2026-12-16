@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { initiatePhone, verifyPhone, devLogin, registerPan, registerAadhaar, verifyAadhaarOtp, confirmRegistration, initiateEmail, verifyEmail, logout as logoutRequest, type IdentityData } from '../../services/auth';
 import { useAssetStore } from '../../store/assetStore';
 import { postLoginPath } from '../../utils/postLoginRedirect';
@@ -1214,10 +1214,10 @@ export default function Onboarding() {
 
         {/* Global Footer Anchor */}
         <footer className="absolute bottom-base left-0 w-full px-xl hidden md:flex justify-between items-center z-30 opacity-60">
-          <span className="font-label-sm text-white">© 2024 Codas. All rights reserved.</span>
+          <span className="font-label-sm text-white">© {new Date().getFullYear()} Codas. All rights reserved.</span>
           <div className="flex gap-md">
-            <a className="font-label-sm text-white hover:underline transition-all" href="#">Privacy Policy</a>
-            <a className="font-label-sm text-white hover:underline transition-all" href="#">Terms of Service</a>
+            <Link className="font-label-sm text-white hover:underline transition-all" to="/privacy">Privacy Policy</Link>
+            <Link className="font-label-sm text-white hover:underline transition-all" to="/terms">Terms of Use</Link>
           </div>
         </footer>
       </section>
