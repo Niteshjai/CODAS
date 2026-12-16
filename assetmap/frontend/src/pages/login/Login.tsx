@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { initiatePhone, verifyPhone, devLogin, registerPan, registerAadhaar, verifyAadhaarOtp, confirmRegistration, initiateEmail, verifyEmail, type IdentityData } from '../../services/auth';
+import { initiatePhone, verifyPhone, devLogin, registerPan, registerAadhaar, verifyAadhaarOtp, confirmRegistration, initiateEmail, verifyEmail, logout as logoutRequest, type IdentityData } from '../../services/auth';
 import { useAssetStore } from '../../store/assetStore';
 import { postLoginPath } from '../../utils/postLoginRedirect';
 import TwoFactorChallenge from '../../components/auth/TwoFactorChallenge';
@@ -194,8 +194,8 @@ export default function Onboarding() {
         // They were authenticated (e.g. from an old cookie) but they refreshed the login page.
         // Force a logout so they have to go through the OTP flow again.
         logout();
-        // Also ensure backend cookie is cleared
-        fetch('/api/auth/logout', { method: 'DELETE' }).catch(() => { });
+        // Also end the server session (through the API client, so it reaches the API host)
+        logoutRequest().catch(() => { });
       }
     }
   }, [isAuthenticated, step, navigate, logout, redirectPath]);
