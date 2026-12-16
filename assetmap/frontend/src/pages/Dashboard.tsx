@@ -382,21 +382,21 @@ export default function Dashboard() {
             </button>
           </div>
 
-          <div className={`h-px shrink-0 mt-2.5 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
+          <div className={`h-px shrink-0 mt-4 [@media(min-height:860px)]:mt-5 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
 
           <nav
             aria-label="Dashboard sections"
             onScroll={() => setRailTip(null)}
-            className={`flex-1 min-h-0 flex flex-col [@media(min-height:860px)]:gap-0.5 mt-1.5 py-0.5 w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isSidebarOpen ? 'px-2.5' : 'items-center'}`}
+            className={`flex-1 min-h-0 flex flex-col mt-3 [@media(min-height:860px)]:mt-4 py-0.5 w-full justify-between overflow-y-auto overflow-x-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${isSidebarOpen ? 'px-2.5' : 'items-center'}`}
           >
             {tabs.map(t => {
               if (t.isHeader) {
                 return isSidebarOpen ? (
-                  <div key={t.key} className="px-3 pt-2 pb-0.5 [@media(min-height:860px)]:pt-3 [@media(min-height:860px)]:pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
+                  <div key={t.key} className="flex flex-1 min-h-[22px] max-h-11 items-end px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-400 dark:text-zinc-500 whitespace-nowrap">
                     {t.label}
                   </div>
                 ) : (
-                  <div key={t.key} aria-hidden="true" className="my-1 [@media(min-height:860px)]:my-1.5 h-px w-6 shrink-0 bg-zinc-900/10 dark:bg-white/10" />
+                  <div key={t.key} aria-hidden="true" className="flex flex-1 min-h-2 max-h-7 items-center"><div className="h-px w-6 bg-zinc-900/10 dark:bg-white/10" /></div>
                 );
               }
 
@@ -407,7 +407,7 @@ export default function Dashboard() {
               return (
                 <div
                   key={t.key}
-                  className={`relative flex shrink-0 ${isSidebarOpen ? 'w-full' : ''}`}
+                  className={`relative flex flex-1 min-h-[31px] max-h-[50px] items-center ${isSidebarOpen ? 'w-full' : 'justify-center'}`}
                   {...railTipProps(<>
                     <span>{t.label}</span>
                     {isLocked && <span className="text-[10px] text-amber-400 font-bold tracking-wider">PRO</span>}
@@ -434,7 +434,7 @@ export default function Dashboard() {
                     aria-current={isActive ? 'page' : undefined}
                     data-locked={isLocked ? 'true' : undefined}
                     className={
-                      `relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-8 [@media(min-height:860px)]:h-9 px-3 gap-3' : 'size-8 [@media(min-height:860px)]:size-10 justify-center'} ` +
+                      `relative flex items-center rounded-xl transition-colors duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400 ${isSidebarOpen ? 'w-full h-full max-h-[38px] px-3 gap-3' : 'h-full max-h-10 aspect-square justify-center'} ` +
                       (isActive
                         ? 'bg-zinc-900 text-white shadow-sm dark:bg-white/[0.12]'
                         : 'text-zinc-600 hover:text-zinc-900 hover:bg-zinc-900/[0.05] dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.06]')
@@ -465,14 +465,17 @@ export default function Dashboard() {
             })}
           </nav>
 
+          {/* Same thin line as under the header, between the sections and the plan */}
+          <div aria-hidden="true" className={`h-px shrink-0 mt-1.5 [@media(min-height:860px)]:mt-3 bg-zinc-900/[0.07] dark:bg-white/[0.07] ${isSidebarOpen ? 'mx-4' : 'mx-auto w-8'}`} />
+
           {/* Bottom: plan, log out, theme */}
-          <div className={`shrink-0 mt-2 ${isSidebarOpen ? 'px-2.5' : 'flex flex-col items-center gap-1'}`}>
+          <div className={`shrink-0 mt-2 [@media(min-height:860px)]:mt-3 ${isSidebarOpen ? 'px-2.5' : 'flex flex-col items-center gap-1'}`}>
             {isSidebarOpen ? (
               <button
                 type="button"
                 onClick={() => navigate('/pricing')}
                 aria-label={isPremium ? 'Manage plan' : 'Upgrade'}
-                className="group w-full flex items-center gap-2.5 h-10 pl-1.5 pr-1.5 rounded-xl text-left bg-zinc-900/[0.04] dark:bg-white/[0.04] ring-1 ring-zinc-900/[0.06] dark:ring-white/[0.06] hover:bg-zinc-900/[0.07] dark:hover:bg-white/[0.07] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
+                className="group w-full flex items-center gap-2.5 h-9 [@media(min-height:860px)]:h-10 pl-1.5 pr-1.5 rounded-xl text-left bg-zinc-900/[0.04] dark:bg-white/[0.04] ring-1 ring-zinc-900/[0.06] dark:ring-white/[0.06] hover:bg-zinc-900/[0.07] dark:hover:bg-white/[0.07] transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lime-400"
               >
                 <span aria-hidden="true" className={`grid place-items-center size-7 rounded-lg shrink-0 ${isPremium ? 'bg-zinc-900 text-lime-300 dark:bg-white/10' : 'bg-lime-300 text-zinc-900'}`}>
                   <Crown className="size-3.5" strokeWidth={2.25} />
