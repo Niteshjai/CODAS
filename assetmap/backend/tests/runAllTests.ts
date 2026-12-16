@@ -70,6 +70,7 @@ import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 import { registerRecoveryCaseRouteTests } from './legacy/recoveryCaseRoutes.test';
 import { registerDigilockerConnectTests } from './legacy/digilockerConnect.test';
 import { registerDigilockerPullTests } from './legacy/digilockerPull.test';
+import { registerLandRegistryTests } from './services/landRegistry.test';
 async function main() {
   // Dev mock-data seeding (services/accountAggregator.ts) would give every new test user data;
   // devConsent.test.ts turns it on where it is under test.
@@ -155,6 +156,7 @@ async function main() {
   registerRecoveryCaseRouteTests();
   registerDigilockerConnectTests();
   registerDigilockerPullTests();
+  registerLandRegistryTests();
   registerPartnerInternalApiTests();
   registerStatementClassifyApiTests();
   registerOrgMerchantMemoryTests();

@@ -10,6 +10,11 @@ import { cronExclusive } from '../runtime/jobLock'
 // Re-fetches records whose sync_frequency_days has passed
 export function startLandSyncWorker(pool: Pool) {
   cron.schedule('0 2 * * *', cronExclusive('land-sync', async () => {
+    // No land-record provider yet (see services/landRegistry.ts): nothing to re-fetch
+    if (!landRegistryService.providerAvailable()) {
+      logger.info('[LandSync] Skipped: no land-record provider is configured')
+      return
+    }
     logger.info('[LandSync] Starting nightly sync job')
 
     // Find all records due for sync

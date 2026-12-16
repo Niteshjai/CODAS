@@ -1,4 +1,3 @@
-import axios from 'axios'
 import { Pool } from 'pg'
 import { landCache } from './landCache'
 import {
@@ -10,9 +9,17 @@ import {
 import { auditLogger } from './auditLogger'
 import { enqueueAgentRun } from '../agent/agentRuns'
 
-const ZOOP_BASE = process.env.ZOOP_API_URL || 'https://prod.aadhaarapi.com/api/v1'
-const ZOOP_APP_ID = process.env.ZOOP_APP_ID || ''
-const ZOOP_API_KEY = process.env.ZOOP_API_KEY || ''
+// There is no land-record provider yet. The code used to call a Zoop endpoint
+// (/land/record/check/api) that Zoop does not offer, so every production fetch failed. Until a
+// real provider is integrated (Surepass, pending its API documentation), production refuses with
+// LandProviderUnavailableError and development returns the mock records below. The record shape
+// and the 'zoop' source label are kept so existing development data still upserts in place.
+export class LandProviderUnavailableError extends Error {
+  constructor() {
+    super("Automatic land record search isn't available yet. You can add your property manually.")
+    this.name = 'LandProviderUnavailableError'
+  }
+}
 
 interface ZoopLandRecord {
   survey_number?: string
@@ -92,6 +99,11 @@ function getMockZoopRecords(stateCode: string): ZoopLandRecord[] {
 
 export const landRegistryService = {
 
+  /** Whether land records can be fetched automatically (only the development mock for now). */
+  providerAvailable(): boolean {
+    return process.env.NODE_ENV !== 'production'
+  },
+
   /**
    * Dev mode only: stores the mock land records (the same ones a key-less dev fetch returns)
    * without calling Zoop, so a dev user's Property tab has data. Idempotent per record.
@@ -121,6 +133,7 @@ export const landRegistryService = {
     },
     trigger: 'user_request' | 'scheduled' | 'estate_case' | 'initial_fetch'
   ): Promise<{ created: number; updated: number; records: any[] }> {
+    if (!this.providerAvailable()) throw new LandProviderUnavailableError()
     const startTime = Date.now()
     let created = 0
     let updated = 0
@@ -139,37 +152,8 @@ export const landRegistryService = {
     if (cached) {
       rawRecords = cached
     } else {
-      // If we're in dev mode and keys are missing, return mock data instantly
-      if (process.env.NODE_ENV !== 'production' && !ZOOP_API_KEY) {
-        rawRecords = getMockZoopRecords(searchParams.stateCode)
-      } else {
-        try {
-          // Call Zoop API
-          const response = await axios.post(
-            `${ZOOP_BASE}/land/record/check/api`,
-            {
-              name:     searchParams.name,
-              state:    searchParams.state,
-              district: searchParams.district,
-              taluka:   searchParams.taluka,
-            },
-            {
-              headers: {
-                'app-id': ZOOP_APP_ID,
-                'api-key': ZOOP_API_KEY,
-                'Content-Type': 'application/json',
-              },
-              timeout: 15000,
-            }
-          )
-          
-          rawRecords = response.data?.result || response.data?.data || []
-        } catch (error: any) {
-           throw new Error('Failed to fetch from Zoop API: ' + (error?.response?.data?.message || error.message));
-        }
-      }
-
-      // Cache the raw response for 7 days
+      rawRecords = getMockZoopRecords(searchParams.stateCode)
+      // Cache like a paid response would be, so development behaves as production will
       await landCache.setZoopRaw(
         searchParams.name,
         searchParams.state,
