@@ -62,6 +62,7 @@ import { registerDataOwnershipTests } from './runtime/dataOwnership.test';
 import { registerServiceRolesTests } from './runtime/serviceRoles.test';
 import { registerEventBusTests } from './runtime/eventBus.test';
 import { registerIdentityApiTests } from './identity/identityApi.test';
+import { registerPrelaunchGateTests } from './identity/prelaunchGate.test';
 import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
@@ -150,6 +151,7 @@ async function main() {
   registerServiceRolesTests();
   registerEventBusTests();
   registerIdentityApiTests();
+  registerPrelaunchGateTests();
   registerUserErasureTests();
   registerEntitlementsTests();
   registerWaitlistTests();

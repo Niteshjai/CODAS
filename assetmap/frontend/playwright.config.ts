@@ -7,7 +7,7 @@ import { defineConfig, devices } from '@playwright/test'
 export default defineConfig({
   testDir: './e2e',
   // The responsive audit needs a MOCK_MODE backend; it has its own config (npm run test:responsive)
-  testIgnore: ['responsive.spec.ts', 'userNames.spec.ts', 'apiHost.spec.ts', 'institutionLogos.spec.ts', 'securityHeaders.spec.ts', 'sidebar.spec.ts', 'contactEmail.spec.ts', 'slowLoading.spec.ts', 'waitlist.spec.ts'],
+  testIgnore: ['responsive.spec.ts', 'userNames.spec.ts', 'apiHost.spec.ts', 'institutionLogos.spec.ts', 'securityHeaders.spec.ts', 'sidebar.spec.ts', 'contactEmail.spec.ts', 'slowLoading.spec.ts', 'waitlist.spec.ts', 'prelaunch.spec.ts'],
   timeout: 120_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,

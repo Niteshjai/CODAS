@@ -19,6 +19,7 @@ import { env } from '../config/env'
 import { registeredServices, internalRoutesOf, registerServiceRoutes } from './registry'
 import { registerInternalHealth } from '../platform/internalRoutes'
 import { setLocalApp } from '../platform/serviceClient'
+import { registerPrelaunchGate } from '../platform/prelaunchGate'
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
@@ -99,6 +100,8 @@ async function registerPlugins(app: FastifyInstance): Promise<void> {
     secret: env.COOKIE_SECRET, // for cookie signature
     hook: 'onRequest'
   });
+  // After the cookie plugin, which parses the unlock cookie it reads
+  registerPrelaunchGate(app);
 
   await app.register(jwt, {
     secret: { private: env.JWT_PRIVATE_KEY, public: env.JWT_PUBLIC_KEY },

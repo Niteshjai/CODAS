@@ -146,6 +146,7 @@ export const ERROR_CODES = {
   RATE_LIMITED: 'AUTH_007',
   // The account (or the one these identity details belong to) is being deleted (erasure saga)
   ACCOUNT_DELETION_PENDING: 'AUTH_008',
+  PRELAUNCH_LOCKED: 'AUTH_009',
 
   // Consent
   CONSENT_NOT_FOUND: 'CONSENT_001',

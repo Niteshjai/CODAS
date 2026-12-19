@@ -112,7 +112,7 @@ export function ownerOfTable(name: string): Owner | undefined {
 // 'agent-worker' is the headless worker package (assetmap/agent-worker/src), part of accounts.
 export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   identity: [
-    'auth', 'routes/auth', 'routes/twoFactor', 'routes/settings', 'routes/logs', 'cron/twoFactorSweeper',
+    'auth', 'routes/auth', 'routes/twoFactor', 'routes/settings', 'routes/logs', 'routes/prelaunch', 'cron/twoFactorSweeper',
     'services/aadhaar', 'services/uidai.service', 'services/uidaiCrypto', 'services/otpGuard',
     'services/otpStore', 'services/sessionStore', 'services/tokenService', 'services/accountSettings',
     'services/pan', 'models/user', 'config/jwt', 'identity', 'cron/erasureReconciler',

@@ -26,8 +26,8 @@ export interface ApiService {
 export const API_SERVICES: readonly ApiService[] = [
   {
     name: 'identity', port: 3101, pgPoolMax: 6,
-    description: 'Sign-in, sessions, two-factor, account settings and client error logs',
-    prefixes: ['/api/auth', '/api/2fa', '/api/settings', '/api/logs'],
+    description: 'Sign-in, sessions, two-factor, account settings, client error logs and the pre-launch lock',
+    prefixes: ['/api/auth', '/api/2fa', '/api/settings', '/api/logs', '/api/prelaunch'],
   },
   {
     name: 'accounts', port: 3102, pgPoolMax: 8,
