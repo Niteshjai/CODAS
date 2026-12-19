@@ -51,8 +51,8 @@ export const API_SERVICES: readonly ApiService[] = [
   },
   {
     name: 'commerce', port: 3106, pgPoolMax: 4,
-    description: 'Plans and billing (incl. the Razorpay webhook), support, loans, scoring and admin tools',
-    prefixes: ['/api/plans', '/api/support', '/api/loan', '/api/scoring', '/api/admin'],
+    description: 'Plans and billing (incl. the Razorpay webhook), support, the launch waitlist, loans, scoring and admin tools',
+    prefixes: ['/api/plans', '/api/support', '/api/waitlist', '/api/loan', '/api/scoring', '/api/admin'],
   },
 ]
 

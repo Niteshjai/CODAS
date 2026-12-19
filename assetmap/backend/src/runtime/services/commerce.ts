@@ -9,6 +9,7 @@ export const catalog: ServiceCatalog = {
   routes: [
     plugin('routes/plans', () => import('../../routes/plans'), 'plansRoutes'), // declares /api/plans/* and /api/admin/billing/*
     plugin('routes/support', () => import('../../routes/support'), 'supportRoutes', '/api/support'),
+    plugin('routes/waitlist', () => import('../../routes/waitlist'), 'waitlistRoutes', '/api/waitlist'),
     plugin('routes/loan', () => import('../../routes/loan'), 'loanRoutes', '/api/loan'),
     plugin('routes/scoring', () => import('../../routes/scoring'), 'scoringRoutes', '/api/scoring'),
     {
