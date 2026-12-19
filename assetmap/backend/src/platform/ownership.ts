@@ -40,6 +40,7 @@ const OWNER_TABLES: Record<Owner, string[]> = {
     'plans', 'plan_features', 'feature_usage', 'user_subscriptions', 'subscription_payments',
     'promo_codes', 'loan_assessments', 'loan_lenders', 'loan_score_history', 'loan_scorecards',
     'lender_score_requests', 'hard_rejection_rules', 'support_tickets', 'support_messages',
+    'waitlist_signups',
   ],
   platform: ['audit_logs', '_migrations_tracker'],
   // The 009 legacy partner tables; everything in schema b2b is gateway by rule (see ownerOfTable).
@@ -142,7 +143,7 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   ],
   family: ['family', 'ancestral', 'routes/family', 'routes/ancestral', 'workers/familySnapshotWorker', 'workers/ancestralSearchWorker', 'runtime/services/family', 'entry/family'],
   commerce: [
-    'commerce', 'billing', 'plans', 'scoring', 'routes/plans', 'routes/support', 'routes/loan', 'routes/scoring',
+    'commerce', 'billing', 'plans', 'scoring', 'routes/plans', 'routes/support', 'routes/waitlist', 'routes/loan', 'routes/scoring',
     'services/loanEligibility', 'services/supportService',
     'runtime/services/commerce', 'entry/commerce',
   ],

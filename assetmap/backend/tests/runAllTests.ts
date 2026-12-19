@@ -65,6 +65,7 @@ import { registerIdentityApiTests } from './identity/identityApi.test';
 import { buildApiApp } from '../src/runtime/httpApp';
 import { registerUserErasureTests } from './runtime/userErasure.test';
 import { registerEntitlementsTests } from './commerce/entitlements.test';
+import { registerWaitlistTests } from './commerce/waitlist.test';
 import { registerLegacyAssetsApiTests } from './legacy/assetsAndLegacyApi.test';
 import { registerUnclaimedAssetsTests } from './legacy/unclaimedAssets.test';
 import { registerRecoveryCaseRouteTests } from './legacy/recoveryCaseRoutes.test';
@@ -151,6 +152,7 @@ async function main() {
   registerIdentityApiTests();
   registerUserErasureTests();
   registerEntitlementsTests();
+  registerWaitlistTests();
   registerLegacyAssetsApiTests();
   registerUnclaimedAssetsTests();
   registerRecoveryCaseRouteTests();

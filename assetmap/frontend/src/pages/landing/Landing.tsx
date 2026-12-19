@@ -29,7 +29,7 @@ import { HowItWorks } from './demo';
 import { BackToTop, NomineeCard } from './more';
 import { AssetStrip, MobileCta, Pricing, SelfCheck } from './sections';
 import { LEGAL } from '../legal/legal';
-import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn } from './site';
+import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn, waitlistHref } from './site';
 
 /*
  * Public landing page at `/`. It is prerendered to static HTML at build time (see
@@ -173,7 +173,7 @@ function DashboardPreview() {
 
 /** `signedIn` swaps "Sign in" for "Open dashboard"; the prerendered page is always signed out. */
 export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
-  const startHref = signedIn ? '/dashboard' : '/login';
+  const startHref = signedIn ? '/dashboard' : waitlistHref('get-started');
   const startLabel = signedIn ? 'Open dashboard' : 'Get started free';
 
   return (

@@ -13,6 +13,7 @@ import Login from './pages/login/Login';
 import Landing from './pages/landing/Landing';
 import PrivacyPolicy from './pages/legal/PrivacyPolicy';
 import Terms from './pages/legal/Terms';
+import Waitlist from './pages/landing/Waitlist';
 import './pages/landing/landing.css';
 import ConsentFlow from './pages/ConsentFlow';
 import Dashboard from './pages/Dashboard';
@@ -222,6 +223,7 @@ export default function App() {
           <Route path="/" element={<PublicRoute page={Landing} />} />
           <Route path="/privacy" element={<PublicRoute page={PrivacyPolicy} />} />
           <Route path="/terms" element={<PublicRoute page={Terms} />} />
+          <Route path="/waitlist" element={<PublicRoute page={Waitlist} />} />
           <Route path="/console/*" element={<Suspense fallback={<PageLoader message="Loading console…" fullPage />}><ConsoleApp /></Suspense>} />
           <Route path="*" element={<ConsumerApp />} />
         </Routes>

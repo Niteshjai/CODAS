@@ -4,7 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
 // the Vite dev server yourself. Run: npm run test:responsive
 export default defineConfig({
   testDir: './e2e',
-  testMatch: ['responsive.spec.ts', 'userNames.spec.ts', 'apiHost.spec.ts', 'institutionLogos.spec.ts', 'securityHeaders.spec.ts', 'sidebar.spec.ts', 'contactEmail.spec.ts', 'slowLoading.spec.ts'],
+  testMatch: ['responsive.spec.ts', 'userNames.spec.ts', 'apiHost.spec.ts', 'institutionLogos.spec.ts', 'securityHeaders.spec.ts', 'sidebar.spec.ts', 'contactEmail.spec.ts', 'slowLoading.spec.ts', 'waitlist.spec.ts'],
   timeout: 10 * 60_000,
   workers: 1,
   retries: 0,

@@ -15,7 +15,7 @@ import {
   Wallet,
   type LucideIcon,
 } from 'lucide-react';
-import { Eyebrow, accent, arrow, container, muted, primaryBtn } from './site';
+import { Eyebrow, accent, arrow, container, muted, primaryBtn, waitlistHref } from './site';
 
 /* More landing page sections. Prerendered in Node like Landing.tsx: browser APIs only in effects. */
 
@@ -143,7 +143,7 @@ export function Pricing({ signedIn }: { signedIn: boolean }) {
                 </ul>
                 <div className="mt-auto pt-8">
                   <Link
-                    to={signedIn ? (p.id === 'free' ? '/dashboard' : '/pricing') : '/login'}
+                    to={signedIn ? (p.id === 'free' ? '/dashboard' : '/pricing') : waitlistHref('get-started')}
                     className={`flex w-full items-center justify-center gap-2 rounded-full px-6 py-3.5 text-[15px] font-semibold transition ${
                       popular
                         ? 'bg-[#10b981] text-[#04140d] hover:bg-[#34d399]'
@@ -217,7 +217,7 @@ export function SelfCheck({ signedIn }: { signedIn: boolean }) {
               {n === CHECKS.length ? 'All of them.' : `${n} of ${CHECKS.length}.`}{' '}
               <span className="font-normal text-[#c9d8d0]">Codas helps with {n === 1 ? 'that one' : 'every one of these'}.</span>
             </p>
-            <Link to={signedIn ? '/dashboard' : '/login'} className="group inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-[#6ee7b7] hover:text-white">
+            <Link to={signedIn ? '/dashboard' : waitlistHref('get-started')} className="group inline-flex shrink-0 items-center gap-1.5 text-[15px] font-semibold text-[#6ee7b7] hover:text-white">
               {signedIn ? 'Open dashboard' : 'Start a free check'}{arrow}
             </Link>
           </>
@@ -255,7 +255,7 @@ export function MobileCta({ signedIn }: { signedIn: boolean }) {
       aria-hidden={!show}
       className={`fixed inset-x-0 bottom-0 z-40 border-t border-black/5 bg-white/90 p-3 backdrop-blur-lg transition-transform duration-300 md:hidden dark:border-white/10 dark:bg-[#0a0f0d]/90 ${show ? 'translate-y-0' : 'pointer-events-none translate-y-full'}`}
     >
-      <Link to={signedIn ? '/dashboard' : '/login'} tabIndex={show ? 0 : -1} className={`${primaryBtn} w-full`}>
+      <Link to={signedIn ? '/dashboard' : waitlistHref('get-started')} tabIndex={show ? 0 : -1} className={`${primaryBtn} w-full`}>
         {signedIn ? 'Open dashboard' : 'Get started free'}{arrow}
       </Link>
     </div>

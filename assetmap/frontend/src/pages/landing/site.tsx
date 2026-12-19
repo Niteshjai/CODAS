@@ -15,6 +15,12 @@ export const primaryBtn =
   'group inline-flex items-center justify-center gap-2 rounded-full bg-[#059669] px-6 py-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_-8px_rgba(5,150,105,0.6)] transition hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]';
 export const ghostBtn =
   'inline-flex items-center justify-center gap-2 rounded-full border border-black/10 bg-white/60 px-6 py-3.5 text-[15px] font-semibold text-[#0f1a14] backdrop-blur transition hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10';
+/**
+ * Until sign-ups open, "Sign in" and "Get started" lead signed-out visitors to the launch waitlist
+ * (/waitlist); `from` records which button. /login still works for anyone who has the address.
+ */
+export const waitlistHref = (from: 'sign-in' | 'get-started') => `/waitlist?from=${from}`;
+
 export const arrow = <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />;
 
 /** Page background and text colours shared by every public page. */
@@ -133,7 +139,7 @@ export function SiteHeader({ signedIn, onHome = false }: { signedIn: boolean; on
           ))}
         </ul>
         <div className="flex items-center gap-2">
-          <Link to={signedIn ? '/dashboard' : '/login'} className="rounded-full bg-[#0f1a14] px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#1f2d26] dark:bg-white dark:text-[#0a0f0d] dark:hover:bg-[#dfe7e3]">
+          <Link to={signedIn ? '/dashboard' : waitlistHref('sign-in')} className="rounded-full bg-[#0f1a14] px-5 py-2.5 text-[14px] font-semibold text-white transition hover:bg-[#1f2d26] dark:bg-white dark:text-[#0a0f0d] dark:hover:bg-[#dfe7e3]">
             {signedIn ? 'Open dashboard' : 'Sign in'}
           </Link>
           <details ref={menu} className="landing-menu group relative md:hidden">
@@ -184,8 +190,8 @@ export function SiteFooter({ signedIn, onHome = false }: { signedIn: boolean; on
         <nav aria-label="Account">
           <p className={heading}>Account</p>
           <ul className="mt-4 space-y-2.5 text-[14px]">
-            <li><Link to={signedIn ? '/dashboard' : '/login'} className="hover:text-white">{signedIn ? 'Open dashboard' : 'Sign in'}</Link></li>
-            {!signedIn && <li><Link to="/login" className="hover:text-white">Create an account</Link></li>}
+            <li><Link to={signedIn ? '/dashboard' : waitlistHref('sign-in')} className="hover:text-white">{signedIn ? 'Open dashboard' : 'Sign in'}</Link></li>
+            {!signedIn && <li><Link to={waitlistHref('get-started')} className="hover:text-white">Create an account</Link></li>}
           </ul>
         </nav>
         <nav aria-label="Legal">

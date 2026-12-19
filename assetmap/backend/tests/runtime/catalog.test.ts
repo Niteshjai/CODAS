@@ -5,7 +5,7 @@ import { buildApiApp } from '../../src/runtime/httpApp';
 import { SERVICE_CATALOGS } from '../../src/runtime/catalog';
 import { ownerOfModule } from '../../src/platform/ownership';
 
-// The 26 route modules index.ts registered before the split. Each must be served by exactly one
+// The 26 route modules index.ts registered before the split, plus routes/waitlist. Each must be served by exactly one
 // API service, otherwise a feature silently disappears (or is served twice) in split mode.
 const ORIGINAL_ROUTE_MODULES = [
   'routes/auth', 'routes/consent', 'routes/assets', 'routes/land', 'routes/estate', 'routes/documents',
@@ -13,6 +13,7 @@ const ORIGINAL_ROUTE_MODULES = [
   'routes/recovery', 'routes/will', 'routes/loan', 'routes/logs', 'routes/plans', 'routes/support',
   'routes/nominee', 'routes/spend', 'routes/family', 'routes/settings', 'routes/manual',
   'routes/ancestral', 'routes/twoFactor', 'routes/notifications', 'routes/agent',
+  'routes/waitlist', // added after the split (commerce)
 ];
 
 const HEALTH = new Set(['/api/health', '/api/health/live']);
@@ -28,7 +29,7 @@ export function registerRuntimeCatalogTests() {
       }
       expect([...owned].sort()).toEqual([...ORIGINAL_ROUTE_MODULES].sort());
       expect(new Set(owned).size).toBe(owned.length);
-      expect(ORIGINAL_ROUTE_MODULES.length).toBe(26);
+      expect(ORIGINAL_ROUTE_MODULES.length).toBe(27);
     });
 
     it('the catalog has a loader for exactly the services in the service map', () => {
