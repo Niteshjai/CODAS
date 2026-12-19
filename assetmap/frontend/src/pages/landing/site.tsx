@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Menu, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, Mail, Menu, X } from 'lucide-react';
 import { LEGAL } from '../legal/legal';
 
 /*
@@ -22,6 +22,48 @@ export const ghostBtn =
 export const waitlistHref = (from: 'sign-in' | 'get-started') => `/waitlist?from=${from}`;
 
 export const arrow = <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />;
+
+/** Gmail's compose window, for visitors whose computer has no mail app for mailto: links. */
+const gmailCompose = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(LEGAL.email)}`;
+
+/**
+ * The support address as a mailto: link, plus "Gmail" and "Copy" for when clicking it does nothing
+ * (common on Windows PCs with no mail app set up). `onDark` styles it for the green footer.
+ */
+export function ContactEmail({ onDark = false, className = '' }: { onDark?: boolean; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+  const copy = () => {
+    navigator.clipboard?.writeText(LEGAL.email).then(() => setCopied(true), () => setCopied(false));
+  };
+  const link = onDark
+    ? 'font-medium text-[#6ee7b7] hover:text-white'
+    : `font-semibold underline decoration-[#059669]/40 underline-offset-4 hover:decoration-[#059669] ${accent}`;
+  const chip = `inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-medium transition ${
+    onDark
+      ? 'border-white/15 text-white/80 hover:bg-white/10 hover:text-white'
+      : 'border-black/10 bg-white/60 text-[#0f1a14] hover:bg-white dark:border-white/15 dark:bg-white/5 dark:text-white dark:hover:bg-white/10'
+  }`;
+  return (
+    <span className={`inline-flex flex-wrap items-center gap-x-3 gap-y-2 ${className}`}>
+      <a href={`mailto:${LEGAL.email}`} className={link}>{LEGAL.email}</a>
+      <span className="inline-flex gap-2">
+        <a href={gmailCompose} target="_blank" rel="noopener noreferrer" className={chip} aria-label={`Write to ${LEGAL.email} in Gmail (opens in a new tab)`}>
+          <Mail className="size-3.5" aria-hidden="true" />Gmail
+        </a>
+        <button type="button" onClick={copy} className={chip} aria-label={copied ? 'Email address copied' : `Copy ${LEGAL.email}`}>
+          {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+          {copied ? 'Copied' : 'Copy'}
+        </button>
+        <span className="sr-only" aria-live="polite">{copied ? 'Email address copied' : ''}</span>
+      </span>
+    </span>
+  );
+}
 
 /** Page background and text colours shared by every public page. */
 export const pageShell = 'min-h-screen bg-[#f6f8f7] font-body-md text-[#0f1a14] antialiased dark:bg-[#0a0f0d] dark:text-[#eef3f0]';
@@ -179,7 +221,7 @@ export function SiteFooter({ signedIn, onHome = false }: { signedIn: boolean; on
           <p className="mt-4 max-w-[22rem] text-[14px] leading-relaxed">
             Every asset in your name, in one place. Aadhaar-verified, and shared only with your consent.
           </p>
-          <a href={`mailto:${LEGAL.email}`} className="mt-4 inline-block text-[14px] font-medium text-[#6ee7b7] hover:text-white">{LEGAL.email}</a>
+          <ContactEmail onDark className="mt-4 text-[14px]" />
         </div>
         <nav aria-label="Product">
           <p className={heading}>Product</p>
