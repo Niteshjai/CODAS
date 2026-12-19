@@ -132,7 +132,7 @@ export default function Waitlist({ signedIn = false }: { signedIn?: boolean }) {
                     placeholder="name@example.com or mobile"
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? `${errorId} ${hintId}` : hintId}
-                    className="mt-2 block w-full rounded-2xl border border-black/10 bg-[#f6f8f7] px-4 py-3.5 text-[16px] outline-none transition placeholder:text-[#8a9890] focus:border-[#059669] focus:bg-white focus:ring-4 focus:ring-[#059669]/15 aria-[invalid=true]:border-[#dc2626] dark:border-white/15 dark:bg-[#0a0f0d] dark:placeholder:text-[#6b7a72] dark:focus:border-[#34d399] dark:focus:bg-[#0a0f0d]"
+                    className="mt-2 block w-full rounded-2xl border border-black/10 bg-[#f6f8f7] px-4 py-3.5 text-[16px] caret-[#059669] outline-none transition placeholder:text-[#8a9890] focus:border-[#059669] focus:bg-white focus:ring-4 focus:ring-[#059669]/15 aria-[invalid=true]:border-[#dc2626] dark:border-white/15 dark:bg-[#0a0f0d] dark:placeholder:text-[#6b7a72] dark:focus:border-[#34d399] dark:focus:bg-[#0a0f0d]"
                   />
                   {error && (
                     <p id={errorId} role="alert" className="mt-2 text-[14px] font-medium text-[#b91c1c] dark:text-[#f87171]">{error}</p>

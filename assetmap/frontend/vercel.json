@@ -7,7 +7,7 @@
     { "source": "/", "destination": "/index.html" },
     { "source": "/privacy", "destination": "/privacy.html" },
     { "source": "/terms", "destination": "/terms.html" },
-    { "source": "/(.*)", "destination": "/app.html" }
+    { "source": "/((?!assets/).*)", "destination": "/app.html" }
   ],
   "headers": [
     {
@@ -24,7 +24,8 @@
     {
       "source": "/assets/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" },
+        { "key": "Cloudflare-CDN-Cache-Control", "value": "public, max-age=600" }
       ]
     }
   ]

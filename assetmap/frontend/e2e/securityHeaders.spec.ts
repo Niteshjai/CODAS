@@ -22,6 +22,25 @@ function policies(): Record<string, string> {
   return { vercel, swa, nginx }
 }
 
+// Vercel serves app.html for unknown paths (the SPA), but never for /assets/*: a stylesheet or script
+// that is missing (for a moment during a deploy) must be a 404, not HTML. The HTML fallback also got
+// the year-long immutable asset header, so Cloudflare kept serving it as the site's CSS (Dec 2026).
+// Cloudflare-CDN-Cache-Control bounds how long Cloudflare keeps any asset response; browsers still
+// get the year-long Cache-Control.
+test('vercel.json: no SPA fallback for /assets, and a short Cloudflare lifetime for asset responses', () => {
+  const cfg = JSON.parse(read('vercel.json'))
+  const fallback = cfg.rewrites.find((r: { destination: string }) => r.destination === '/app.html')
+  const matches = (p: string) => new RegExp(`^${fallback.source}$`).test(p)
+  expect(matches('/dashboard')).toBe(true)
+  expect(matches('/waitlist')).toBe(true)
+  expect(matches('/assets/index-abc123.css')).toBe(false)
+  expect(matches('/assets/index-abc123.js')).toBe(false)
+  const assetHeaders = cfg.headers.find((h: { source: string }) => h.source === '/assets/(.*)').headers
+  const value = (k: string) => assetHeaders.find((h: { key: string }) => h.key === k)?.value
+  expect(value('Cache-Control')).toBe('public, max-age=31536000, immutable')
+  expect(Number(value('Cloudflare-CDN-Cache-Control')?.match(/max-age=(\d+)/)?.[1])).toBeLessThanOrEqual(600)
+})
+
 const directives = (csp: string) =>
   Object.fromEntries(csp.split(';').map((d) => d.trim().split(/\s+/)).filter((d) => d[0]).map(([k, ...v]) => [k, v]))
 
