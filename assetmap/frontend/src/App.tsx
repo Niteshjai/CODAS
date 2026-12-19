@@ -14,6 +14,8 @@ import Landing from './pages/landing/Landing';
 import PrivacyPolicy from './pages/legal/PrivacyPolicy';
 import Terms from './pages/legal/Terms';
 import Waitlist from './pages/landing/Waitlist';
+import Access from './pages/landing/Access';
+import { getPrelaunchStatus } from './services/prelaunch';
 import './pages/landing/landing.css';
 import ConsentFlow from './pages/ConsentFlow';
 import Dashboard from './pages/Dashboard';
@@ -171,9 +173,30 @@ function ConnectionErrorScreen({ onRetry }: { onRetry: () => void }) {
   );
 }
 
+/**
+ * Pre-launch lock (services/prelaunch.ts): while the API is locked, a browser that hasn't entered the
+ * access code on /access never sees the app (login included) and goes to the waitlist. The API
+ * refuses such a browser anyway; this only spares it an error screen. If the check itself fails
+ * (offline, API down) the app renders as before and SessionBootstrap reports the problem.
+ */
+function PrelaunchGate({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const [state, setState] = useState<'checking' | 'open' | 'locked'>('checking');
+  useEffect(() => {
+    let cancelled = false;
+    getPrelaunchStatus()
+      .then((s) => { if (!cancelled) setState(s.locked && !s.unlocked ? 'locked' : 'open'); })
+      .catch(() => { if (!cancelled) setState('open'); });
+    return () => { cancelled = true; };
+  }, []);
+  if (state === 'checking') return <RouteSkeleton pathname={location.pathname} />;
+  if (state === 'locked') return <Navigate to="/waitlist" replace />;
+  return <>{children}</>;
+}
+
 function ConsumerApp() {
   return (
-    <>
+    <PrelaunchGate>
         <ScrollToTop />
         <NetworkManager />
         <ToastContainer />
@@ -210,7 +233,7 @@ function ConsumerApp() {
             </ReloadOnReconnect>
           </div>
         </SessionBootstrap>
-    </>
+    </PrelaunchGate>
   );
 }
 
@@ -224,6 +247,7 @@ export default function App() {
           <Route path="/privacy" element={<PublicRoute page={PrivacyPolicy} />} />
           <Route path="/terms" element={<PublicRoute page={Terms} />} />
           <Route path="/waitlist" element={<PublicRoute page={Waitlist} />} />
+          <Route path="/access" element={<Access />} />
           <Route path="/console/*" element={<Suspense fallback={<PageLoader message="Loading console…" fullPage />}><ConsoleApp /></Suspense>} />
           <Route path="*" element={<ConsumerApp />} />
         </Routes>

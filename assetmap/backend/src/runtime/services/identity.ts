@@ -10,6 +10,7 @@ export const catalog: ServiceCatalog = {
     plugin('routes/twoFactor', () => import('../../routes/twoFactor'), 'twoFactorRoutes'), // declares /api/2fa
     plugin('routes/settings', () => import('../../routes/settings'), 'settingsRoutes', '/api/settings'),
     plugin('routes/logs', () => import('../../routes/logs'), 'default', '/api/logs'),
+    plugin('routes/prelaunch', () => import('../../routes/prelaunch'), 'prelaunchRoutes', '/api/prelaunch'),
   ],
   internalRoutes: [
     async (app) => (await import('../../identity/internalRoutes')).registerIdentityInternalRoutes(app),

@@ -72,6 +72,10 @@ const envSchema = z.object({
   // services run as separate processes (SERVICE=api:*, jobs:*, edge); SERVICE=all calls in-process.
   INTERNAL_SERVICE_SECRET: z.preprocess(v => v === '' ? undefined : v, z.string().min(32, 'INTERNAL_SERVICE_SECRET must be at least 32 characters').optional()),
 
+  // Pre-launch lock (platform/prelaunchGate.ts): while set, the API answers only browsers that
+  // unlocked with this key on the site's hidden /access page. Unset (or empty) = open to everyone.
+  PRELAUNCH_ACCESS_KEY: z.preprocess(v => v === '' ? undefined : v, z.string().min(16, 'PRELAUNCH_ACCESS_KEY must be at least 16 characters').optional()),
+
   // Allowed Origins
   FRONTEND_URL: z.string().url().default('http://localhost:5173'),
 

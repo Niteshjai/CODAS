@@ -1,6 +1,7 @@
 import { useToastStore } from '../store/toastStore'
 import { useNetworkStore } from '../store/networkStore'
 import { AppError, type ErrorCategory } from '../errors/AppError'
+import { PRELAUNCH_LOCKED } from './prelaunch'
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
 const REQUEST_TIMEOUT_MS = 20000;   // a request hanging longer than this is treated as a connection problem
@@ -342,6 +343,12 @@ async function customFetch(endpoint: string, options: ApiRequestConfig = {}, isR
 
   if (!response.ok) {
     const errorData = await readJson(response);
+
+    // Pre-launch lock (services/prelaunch.ts): this browser hasn't entered the access code
+    if (response.status === 403 && errorData?.error?.code === PRELAUNCH_LOCKED
+      && !['/waitlist', '/access'].includes(window.location.pathname)) {
+      window.location.assign('/waitlist');
+    }
 
     if (response.status === 402) {
       window.dispatchEvent(new CustomEvent('upgrade-required', {
