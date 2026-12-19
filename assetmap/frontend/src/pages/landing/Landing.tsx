@@ -28,8 +28,7 @@ import { FAQS } from './faqs';
 import { HowItWorks } from './demo';
 import { BackToTop, NomineeCard } from './more';
 import { AssetStrip, MobileCta, Pricing, SelfCheck } from './sections';
-import { LEGAL } from '../legal/legal';
-import { Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn, waitlistHref } from './site';
+import { ContactEmail, Eyebrow, SiteFooter, SiteHeader, SkipLink, accent, arrow, container, ghostBtn, muted, pageShell, primaryBtn, waitlistHref } from './site';
 
 /*
  * Public landing page at `/`. It is prerendered to static HTML at build time (see
@@ -358,10 +357,10 @@ export default function Landing({ signedIn = false }: { signedIn?: boolean }) {
               <Eyebrow>FAQ</Eyebrow>
               <h2 id="faq-title" className="font-headline-md mt-3 text-[30px] font-bold leading-tight tracking-tight sm:text-[40px]">Questions people ask</h2>
               <p className={`mt-4 text-[17px] leading-relaxed ${muted}`}>The short answers about safety, consent and cost.</p>
-              <p className={`mt-6 text-[15px] ${muted}`}>
-                Still have a question?{' '}
-                <a href={`mailto:${LEGAL.email}`} className={`font-semibold underline decoration-[#059669]/40 underline-offset-4 hover:decoration-[#059669] ${accent}`}>{LEGAL.email}</a>
-              </p>
+              <div className={`mt-6 text-[15px] ${muted}`}>
+                <p>Still have a question? Write to us:</p>
+                <ContactEmail className="mt-2" />
+              </div>
             </div>
             <div className="space-y-3">
               {FAQS.map((f) => (
