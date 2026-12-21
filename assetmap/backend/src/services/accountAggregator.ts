@@ -51,6 +51,29 @@ const BANK_DEPOSIT_ACCOUNT_TYPES = new Set(['', 'deposit', 'savings', 'current']
 // Sandbox items carry a ReBIT-style nominee flag so the nominee check has something to read
 const MOCK_NO_NOMINEE = { profile: { holders: { holder: [{ nominee: 'NOT-REGISTERED' }] } } };
 
+/**
+ * Sandbox bank debits for the government schemes the Benefits tab finds: PMJJBY and PMSBY
+ * renewals on the latest 28 and 30 May, and up to six monthly APY contributions.
+ */
+export function mockSchemeDebits(now = new Date()): Array<Record<string, unknown>> {
+  const today = now.toISOString().slice(0, 10);
+  const y = now.getUTCFullYear();
+  const lastMay = (day: number) => (`${y}-05-${day}` <= today ? `${y}-05-${day}` : `${y - 1}-05-${day}`);
+  const debit = (id: string, date: string, amount: number, narration: string) => ({
+    txnId: `MOCK-${id}-${date}`, type: 'DEBIT', amount: amount.toFixed(2),
+    transactionTimestamp: `${date}T10:00:00+05:30`, narration,
+  });
+  const out = [
+    debit('PMJJBY', lastMay(28), 436, 'PMJJBY RENEWAL PREMIUM'),
+    debit('PMSBY', lastMay(30), 20, 'PMSBY RENEWAL PREMIUM'),
+  ];
+  for (let i = 0; i < 6; i++) {
+    const d = new Date(Date.UTC(y, now.getUTCMonth() - i, 5)).toISOString().slice(0, 10);
+    if (d <= today) out.push(debit('APY', d, 210, 'ACH DR APY CONTRIBUTION'));
+  }
+  return out;
+}
+
 /** Identity used to match a stored snapshot to a re-delivered account (snapshot columns only). */
 const snapshotIdentity = (fiType: string, institution: string, accountRef: string): string =>
   `${fiType}|${String(institution ?? '').trim().toLowerCase()}|${String(accountRef ?? '').trim().toUpperCase()}`;
@@ -558,7 +581,7 @@ export async function fetchFinancialData(
           accountRef: 'XXXX8877',
           balance: 155000.00,
           currency: 'INR',
-          rawJson: { type: 'SAVINGS', status: 'ACTIVE', ...MOCK_NO_NOMINEE },
+          rawJson: { type: 'SAVINGS', status: 'ACTIVE', ...MOCK_NO_NOMINEE, transactions: mockSchemeDebits() },
         },
         {
           fiType: 'EQUITY',

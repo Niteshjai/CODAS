@@ -10,6 +10,7 @@ export const catalog: ServiceCatalog = {
     plugin('routes/assets', () => import('../../routes/assets'), 'default', '/api/assets'),
     plugin('routes/land', () => import('../../routes/land'), 'landRoutes', '/api/assets'),
     plugin('routes/insurance', () => import('../../routes/insurance'), 'insuranceRoutes', '/api/insurance'),
+    plugin('routes/benefits', () => import('../../routes/benefits'), 'benefitsRoutes', '/api/benefits'),
     plugin('routes/manual', () => import('../../routes/manual'), 'manualRoutes', '/api/manual'),
     plugin('routes/reports', () => import('../../routes/reports'), 'default', '/api/reports'),
     plugin('routes/alerts', () => import('../../routes/alerts'), 'engagementRoutes', '/api/engagement'),

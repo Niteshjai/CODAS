@@ -19,12 +19,13 @@ import FinancialShield from '../components/FinancialShield';
 import InsuranceGapFinder from '../components/insurance/InsuranceGapFinder';
 import LoanEligibility from '../components/loan/LoanEligibility';
 import AncestralSearchPage from '../components/ancestral/AncestralSearchPage';
+import GovtBenefits from '../components/benefits/GovtBenefits';
 import {
   Search, SlidersHorizontal, Plus, Archive,
   LayoutGrid, Wallet, Shield, PieChart, LineChart, Layers,
   ChevronDown, Settings, LogOut, UserRound, HelpCircle,
   TrendingUp, Building2, Calendar, Menu, Eye, EyeOff, TrendingDown, Crown, FileText, FolderLock, Lock, Users, Landmark,
-  MapPinned, HandCoins, PanelLeftClose, PanelLeftOpen
+  MapPinned, HandCoins, PanelLeftClose, PanelLeftOpen, BadgeIndianRupee
 } from 'lucide-react';
 
 import { usePlanStore } from '../store/planStore';
@@ -106,8 +107,8 @@ export default function Dashboard() {
   // A user can hold several active consents (each can add data types): any of them can carry land
   const hasLandConsent = consents?.some(c => c.status === 'ACTIVE' && c.fiTypes?.includes('LAND_RECORDS')) || false;
 
-  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
-  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');
+  const tabParam = searchParams.get('tab') as 'overview' | 'discovery' | 'land' | 'unclaimed' | 'benefits' | 'audit' | 'services' | 'analytics' | 'will' | 'family' | 'loan' | 'insurance' | 'ancestral' | 'documents';
+  const isValidTab = ['overview', 'discovery', 'land', 'unclaimed', 'benefits', 'audit', 'services', 'analytics', 'will', 'family', 'loan', 'insurance', 'ancestral', 'documents'].includes(tabParam || '');
   const activeTab = isValidTab ? tabParam : 'overview';
 
   const setActiveTab = (tab: typeof activeTab) => {
@@ -232,6 +233,7 @@ export default function Dashboard() {
     { key: 'discovery', label: 'Asset Discovery', icon: <Search className={navIcon} strokeWidth={1.75} /> },
     { key: 'land', label: 'Property', count: landRecords.length, icon: <MapPinned className={navIcon} strokeWidth={1.75} />, featureKey: 'land_records' },
     { key: 'unclaimed', label: 'Unclaimed', icon: <Archive className={navIcon} strokeWidth={1.75} />, featureKey: 'unclaimed_search' },
+    { key: 'benefits', label: 'Govt. Benefits', icon: <BadgeIndianRupee className={navIcon} strokeWidth={1.75} /> },
     { key: 'header-insights', label: 'Insights & Planning', isHeader: true },
     { key: 'analytics', label: 'Analytics', icon: <TrendingUp className={navIcon} strokeWidth={1.75} />, featureKey: 'spend_analyser' },
     { key: 'loan', label: 'Loan Eligibility', icon: <HandCoins className={navIcon} strokeWidth={1.75} /> },
@@ -407,7 +409,7 @@ export default function Dashboard() {
               return (
                 <div
                   key={t.key}
-                  className={`relative flex flex-1 min-h-[31px] max-h-[50px] items-center ${isSidebarOpen ? 'w-full' : 'justify-center'}`}
+                  className={`relative flex flex-1 min-h-[29px] max-h-[50px] items-center ${isSidebarOpen ? 'w-full' : 'justify-center'}`}
                   {...railTipProps(<>
                     <span>{t.label}</span>
                     {isLocked && <span className="text-[10px] text-amber-400 font-bold tracking-wider">PRO</span>}
@@ -958,6 +960,13 @@ export default function Dashboard() {
             )}
 
 
+
+            {/* ════════ GOVERNMENT BENEFITS TAB ════════ */}
+            {activeTab === 'benefits' && (
+              <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
+                <GovtBenefits />
+              </div>
+            )}
 
             {/* ════════ ANALYTICS TAB ════════ */}
             {activeTab === 'analytics' && <SpendDashboard />}
