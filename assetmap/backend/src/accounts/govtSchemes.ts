@@ -143,3 +143,25 @@ export function detectSchemes(txns: SchemeTxn[], today: string): DetectedScheme[
   }
   return out
 }
+
+// Who can join Atal Pension Yojana. Checked 2026-12-22 against PFRDA's APY page
+// (https://pfrda.org.in/web/pfrda/schemes/atal-pension-yojana-apy): savings account holders aged
+// 18 to 40 who are not income-tax payers; since 1 October 2022 anyone who is or has been an
+// income-tax payer can't join. TODO(verify with PFRDA): whether a 40-year-old can still join.
+export const APY_JOINING_AGE = { min: 18, max: 40 } as const
+export const APY_INFO_URL = 'https://pfrda.org.in/web/pfrda/schemes/atal-pension-yojana-apy'
+
+/** HAS_IT: contributions found. CAN_JOIN: none found, a bank is linked and the user is 18 to 40.
+ *  OUTSIDE_JOINING_AGE: none found and the user is outside 18 to 40. UNKNOWN: no bank linked, or no
+ *  usable age (none on file, or only a year of birth that straddles a limit). */
+export type ApyStatus = 'HAS_IT' | 'CAN_JOIN' | 'OUTSIDE_JOINING_AGE' | 'UNKNOWN'
+
+export function assessApy(
+  hasApy: boolean, bankLinked: boolean, age: { min: number; max: number } | null,
+): ApyStatus {
+  if (hasApy) return 'HAS_IT'
+  if (!bankLinked || !age) return 'UNKNOWN'
+  if (age.min >= APY_JOINING_AGE.min && age.max <= APY_JOINING_AGE.max) return 'CAN_JOIN'
+  if (age.max < APY_JOINING_AGE.min || age.min > APY_JOINING_AGE.max) return 'OUTSIDE_JOINING_AGE'
+  return 'UNKNOWN'
+}

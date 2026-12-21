@@ -73,6 +73,25 @@ export async function getUserIdentifiers(id: string, opts: IdentityCallOptions):
   }
 }
 
+/** Age in whole years from the KYC date of birth; min < max when only the year of birth is known. */
+export interface UserAge { min: number; max: number }
+
+/**
+ * The user's age (never the date of birth), or null when it is unknown or the user does not exist.
+ * A ServiceCallError 403 unless the caller is on identity's AGE_CALLERS allowlist.
+ */
+export async function getUserAge(id: string, opts: IdentityCallOptions): Promise<UserAge | null> {
+  try {
+    const data = await serviceClient.call<{ age: UserAge | null }>('identity', 'GET', userPath(id, 'age'), {
+      as: opts.as, onBehalfOf: id, timeoutMs: opts.timeoutMs,
+    })
+    return data.age ?? null
+  } catch (err) {
+    if (isNotFound(err)) return null
+    throw err
+  }
+}
+
 export interface TwoFactorStatus { isEnabled: boolean; disabledAt: string | null }
 export interface TwoFactorEvent {
   id: string

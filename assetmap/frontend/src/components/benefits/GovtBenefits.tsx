@@ -8,8 +8,8 @@ import { ListSkeleton } from '../loading/ListSkeleton';
 import { ErrorCard } from '../errors/ErrorCard';
 import { formatDate } from '../insurance/insuranceData';
 import {
-  fetchGovtBenefits, SCHEME_COPY, KISAN_COPY, KISAN_QUESTIONS, KISAN_PORTAL_URL,
-  type BankAccountLabel, type FoundScheme, type GovtBenefits as Data, type KisanCheck, type SchemeId,
+  fetchGovtBenefits, SCHEME_COPY, KISAN_COPY, KISAN_QUESTIONS, KISAN_PORTAL_URL, APY_COPY,
+  type ApyCheck, type BankAccountLabel, type FoundScheme, type GovtBenefits as Data, type KisanCheck, type SchemeId,
 } from './benefitsData';
 
 const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
@@ -77,9 +77,9 @@ function FamilySteps({ title, steps }: { title: string; steps: string[] }) {
   );
 }
 
-function PortalLink({ children }: { children: React.ReactNode }) {
+function PortalLink({ children, href = KISAN_PORTAL_URL }: { children: React.ReactNode; href?: string }) {
   return (
-    <a href={KISAN_PORTAL_URL} target="_blank" rel="noopener noreferrer" className={linkCls}>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>
       {children} <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
       <span className="sr-only">(opens in a new tab)</span>
     </a>
@@ -204,6 +204,33 @@ function KisanStoppedCard({ k }: { k: KisanCheck }) {
 
 type Answer = 'yes' | 'no';
 
+function YesNo({ name, legend, value, onChange }: {
+  name: string; legend: string; value: Answer | undefined; onChange: (v: Answer) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-[13px] font-medium text-foreground mb-2">{legend}</legend>
+      <div className="flex gap-2">
+        {(['yes', 'no'] as const).map(v => (
+          <label
+            key={v}
+            className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-full border text-[13px] font-medium cursor-pointer ${value === v
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200'
+              : 'border-border text-foreground'}`}
+          >
+            <input
+              type="radio" name={name} value={v} checked={value === v}
+              onChange={() => onChange(v)}
+              className="size-4 accent-emerald-600"
+            />
+            {v === 'yes' ? 'Yes' : 'No'}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean }) {
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const anyYes = KISAN_QUESTIONS.some(q => answers[q.id] === 'yes');
@@ -244,26 +271,10 @@ function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean 
           </p>
         </div>
         {KISAN_QUESTIONS.map(q => (
-          <fieldset key={q.id} className="flex flex-col gap-2">
-            <legend className="text-[13px] font-medium text-foreground mb-2">{q.text}</legend>
-            <div className="flex gap-2">
-              {(['yes', 'no'] as const).map(v => (
-                <label
-                  key={v}
-                  className={`inline-flex items-center gap-2 min-h-11 px-4 rounded-full border text-[13px] font-medium cursor-pointer ${answers[q.id] === v
-                    ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:bg-emerald-500/10 dark:text-emerald-200'
-                    : 'border-border text-foreground'}`}
-                >
-                  <input
-                    type="radio" name={`kisan-${q.id}`} value={v} checked={answers[q.id] === v}
-                    onChange={() => setAnswers(a => ({ ...a, [q.id]: v }))}
-                    className="size-4 accent-emerald-600"
-                  />
-                  {v === 'yes' ? 'Yes' : 'No'}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+          <YesNo
+            key={q.id} name={`kisan-${q.id}`} legend={q.text} value={answers[q.id]}
+            onChange={v => setAnswers(a => ({ ...a, [q.id]: v }))}
+          />
         ))}
       </div>
 
@@ -290,7 +301,64 @@ function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean 
   );
 }
 
-/** Government schemes the user already has (PMJJBY, PMSBY, APY, PM-KISAN) and PM-KISAN they may be owed. */
+const ageText = (a: { min: number; max: number }) => (a.min === a.max ? String(a.min) : `${a.min} or ${a.max}`);
+
+function ApyJoinCard({ apy, historyFrom }: { apy: ApyCheck; historyFrom: string | null }) {
+  const [answer, setAnswer] = useState<Answer | undefined>();
+  return (
+    <article className={cardCls} aria-labelledby="scheme-APY-join">
+      <CardHeader
+        id="scheme-APY-join" icon={PiggyBank} title={APY_COPY.title} sub={APY_COPY.about}
+        chip={<Chip tone="sky">You may qualify</Chip>}
+      />
+
+      <div className="flex flex-col gap-2">
+        <p className={labelCls}>How we know</p>
+        <ul className="flex flex-col gap-2 text-[13px] text-foreground">
+          {apy.age && (
+            <li className="flex items-start gap-2">
+              <CalendarClock className="size-4 shrink-0 mt-px text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+              <span>
+                Your Aadhaar KYC says you are {ageText(apy.age)}. You can join from {apy.joiningAge.min} to {apy.joiningAge.max}.
+              </span>
+            </li>
+          )}
+          <li className="flex items-start gap-2">
+            <Banknote className="size-4 shrink-0 mt-px text-muted-foreground" strokeWidth={1.75} aria-hidden="true" />
+            <span>
+              No Atal Pension Yojana contribution left your linked bank accounts{historyFrom ? ` since ${formatDate(historyFrom)}` : ''}.
+            </span>
+          </li>
+        </ul>
+      </div>
+
+      <div className="border-t border-border pt-4 flex flex-col gap-3">
+        <div>
+          <h4 className="text-[14px] font-semibold text-foreground">One question we can't answer from your data</h4>
+          <p className="text-[13px] text-muted-foreground mt-1">Your answer stays on this page; we don't save it.</p>
+        </div>
+        <YesNo name="apy-tax" legend={APY_COPY.question} value={answer} onChange={setAnswer} />
+      </div>
+
+      <div aria-live="polite">
+        {answer === 'yes' ? (
+          <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 flex flex-col gap-1">
+            <p className="text-[13px] text-foreground">{APY_COPY.yesAnswer}</p>
+            <PortalLink href={apy.infoUrl}>Read the rules on PFRDA's site</PortalLink>
+          </div>
+        ) : answer === 'no' ? (
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 px-4 py-3 flex flex-col gap-1">
+            <p className="text-[14px] font-semibold text-emerald-900 dark:text-emerald-200">You can likely join</p>
+            <p className="text-[13px] text-emerald-900 dark:text-emerald-200">{APY_COPY.noAnswer}</p>
+            <PortalLink href={apy.infoUrl}>Read about Atal Pension Yojana on PFRDA's site</PortalLink>
+          </div>
+        ) : null}
+      </div>
+    </article>
+  );
+}
+
+/** Government schemes the user already has (PMJJBY, PMSBY, APY, PM-KISAN), and PM-KISAN or APY they may be missing. */
 export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => void }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -312,7 +380,15 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
   const receiving = kisan?.status === 'RECEIVING';
   const haveCount = found.length + (receiving ? 1 : 0);
   const noFarmLand = bankLinked && kisan?.status === 'NO_FARM_LAND';
-  const notFoundCount = (bankLinked ? data!.notFound.length : 0) + (noFarmLand ? 1 : 0);
+  const apy = data?.apy ?? null;
+  const apyCanJoin = bankLinked && apy?.status === 'CAN_JOIN';
+  // The pension moves to "You may be missing" when the user can join, and is left out when they can't
+  const notFound = bankLinked
+    ? data!.notFound.filter(s => s.scheme !== 'APY' || !(apy?.status === 'CAN_JOIN' || apy?.status === 'OUTSIDE_JOINING_AGE'))
+    : [];
+  const kisanMissing = kisan?.status === 'MAY_QUALIFY' || kisan?.status === 'STOPPED';
+  const missingCount = (kisanMissing ? 1 : 0) + (apyCanJoin ? 1 : 0);
+  const notFoundCount = notFound.length + (noFarmLand ? 1 : 0);
 
   return (
     <div className="pb-12 text-foreground font-sans">
@@ -323,7 +399,7 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
             Government Benefits
           </h1>
           <p className="text-zinc-700 dark:text-zinc-300 text-[15px]">
-            Government schemes you already have through your bank, and payments you may be owed. Families often don't know these exist, so they never claim them.
+            Government schemes you already have through your bank, and ones you may be missing. Families often don't know these exist, so they never claim them.
           </p>
         </div>
 
@@ -358,12 +434,14 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
               </section>
             )}
 
-            {kisan && (kisan.status === 'MAY_QUALIFY' || kisan.status === 'STOPPED') && (
-              <section aria-labelledby="benefits-owed" className="flex flex-col gap-3">
-                <h2 id="benefits-owed" className="text-[17px] font-semibold">You may be owed</h2>
-                {kisan.status === 'MAY_QUALIFY'
-                  ? <KisanCheckCard k={kisan} bankLinked={bankLinked} />
-                  : <KisanStoppedCard k={kisan} />}
+            {missingCount > 0 && (
+              <section aria-labelledby="benefits-missing-out" className="flex flex-col gap-3">
+                <h2 id="benefits-missing-out" className="text-[17px] font-semibold">
+                  You may be missing {missingCount === 1 ? 'this' : 'these'}
+                </h2>
+                {kisan && kisan.status === 'MAY_QUALIFY' && <KisanCheckCard k={kisan} bankLinked={bankLinked} />}
+                {kisan && kisan.status === 'STOPPED' && <KisanStoppedCard k={kisan} />}
+                {apyCanJoin && apy && <ApyJoinCard apy={apy} historyFrom={data.historyFrom} />}
               </section>
             )}
 
@@ -377,7 +455,7 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
                   </p>
                 </div>
                 <ul className={`grid grid-cols-1 gap-3 ${notFoundCount % 3 === 0 ? 'sm:grid-cols-3' : 'sm:grid-cols-2'}`}>
-                  {data.notFound.map(s => {
+                  {notFound.map(s => {
                     const Icon = ICONS[s.scheme];
                     return (
                       <li key={s.scheme} className="bg-card border border-border rounded-2xl p-4 flex flex-col gap-2">

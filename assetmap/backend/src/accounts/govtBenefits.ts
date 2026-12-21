@@ -3,12 +3,26 @@
 // PM-KISAN check (pmKisan.ts) from PM-KISAN credits and the user's agricultural land.
 // Narrations are read only to match; they never leave this module. Neither do survey numbers or
 // owner names: land is read only for area, district, state and ownership type.
+// The Atal Pension Yojana check asks identity for the user's age only, never the date of birth.
 import type { Pool } from 'pg'
 import { decryptPII } from '../utils/encryption'
-import { detectSchemes, SCHEME_FACTS, SCHEME_IDS, type DetectedScheme, type SchemeId } from './govtSchemes'
+import { logger } from '../utils/logger'
+import { getUserAge, type UserAge } from '../platform/identityClient'
+import {
+  assessApy, detectSchemes, APY_INFO_URL, APY_JOINING_AGE, SCHEME_FACTS, SCHEME_IDS,
+  type ApyStatus, type DetectedScheme, type SchemeId,
+} from './govtSchemes'
 import { assessKisan, KISAN_FACTS, KISAN_SQL_HINT, type FarmParcel, type KisanAssessment } from './pmKisan'
 
 export type BankAccountLabel = { institution: string | null; last4: string | null }
+
+export interface ApyCheck {
+  status: ApyStatus
+  /** The user's age from KYC, or null when unknown */
+  age: UserAge | null
+  joiningAge: { min: number; max: number }
+  infoUrl: string
+}
 
 export interface KisanCheck extends Omit<KisanAssessment, 'lastCredit'> {
   name: string
@@ -38,6 +52,23 @@ export interface GovtBenefits {
   historyFrom: string | null
   /** PM-KISAN: receiving, stopped, may qualify (farm land, no credit this year) or no farm land */
   kisan: KisanCheck
+  /** Atal Pension Yojana: has it, can still join (18 to 40), outside the joining age, or unknown */
+  apy: ApyCheck
+}
+
+export interface GovtBenefitsDeps {
+  /** The user's age from identity; defaults to the internal identity API */
+  ageOf?: (userId: string) => Promise<UserAge | null>
+}
+
+/** The user's age, or null if identity can't say (down, or no date of birth): the APY check then says UNKNOWN. */
+async function safeAge(userId: string, deps: GovtBenefitsDeps): Promise<UserAge | null> {
+  try {
+    return await (deps.ageOf ?? ((id: string) => getUserAge(id, { as: 'accounts' })))(userId)
+  } catch (err: any) {
+    logger.warn('Benefits: age lookup failed; the pension check will say unknown', { status: err?.status ?? null })
+    return null
+  }
 }
 
 const IST_OFFSET_MS = 330 * 60_000
@@ -94,8 +125,10 @@ async function farmParcels(pool: Pool, userId: string): Promise<FarmParcel[]> {
   ]
 }
 
-export async function getGovtBenefits(pool: Pool, userId: string, today = todayInIndia()): Promise<GovtBenefits> {
-  const [txns, accounts, history, kisanTxns, parcels] = await Promise.all([
+export async function getGovtBenefits(
+  pool: Pool, userId: string, today = todayInIndia(), deps: GovtBenefitsDeps = {},
+): Promise<GovtBenefits> {
+  const [txns, accounts, history, kisanTxns, parcels, age] = await Promise.all([
     pool.query(
       `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS d, t.type, t.amount, t.narration, t.account_id
          FROM transactions t
@@ -112,6 +145,7 @@ export async function getGovtBenefits(pool: Pool, userId: string, today = todayI
       [userId, KISAN_FACTS.maxCredit, KISAN_SQL_HINT],
     ),
     farmParcels(pool, userId),
+    safeAge(userId, deps),
   ])
 
   const toTxn = (r: any) => ({
@@ -136,11 +170,12 @@ export async function getGovtBenefits(pool: Pool, userId: string, today = todayI
     account: accountId ? accountById.get(accountId) ?? null : null,
   }))
   const foundIds = new Set(found.map(f => f.scheme))
+  const bankAccountsLinked: number = accounts.rows[0].n
   return {
     asOf: today,
     found,
     notFound: SCHEME_IDS.filter(s => !foundIds.has(s)).map(info),
-    bankAccountsLinked: accounts.rows[0].n,
+    bankAccountsLinked,
     historyFrom: history.rows[0].d ?? null,
     kisan: {
       ...kisan,
@@ -151,6 +186,12 @@ export async function getGovtBenefits(pool: Pool, userId: string, today = todayI
         amountPaise: kisan.lastCredit.amountPaise,
         account: kisan.lastCredit.accountId ? accountById.get(kisan.lastCredit.accountId) ?? null : null,
       },
+    },
+    apy: {
+      status: assessApy(foundIds.has('APY'), bankAccountsLinked > 0, age),
+      age,
+      joiningAge: { min: APY_JOINING_AGE.min, max: APY_JOINING_AGE.max },
+      infoUrl: APY_INFO_URL,
     },
   }
 }
