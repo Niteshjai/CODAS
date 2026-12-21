@@ -9,11 +9,13 @@ type Step = 'category' | 'form' | 'done'
 interface Props {
   onAdded: () => void
   onClose: () => void
+  /** Open straight on this category's form (e.g. AGRICULTURAL_LAND from Govt. Benefits) */
+  initialCategory?: string
 }
 
-export function AddAssetFlow({ onAdded, onClose }: Props) {
-  const [step, setStep] = useState<Step>('category')
-  const [category, setCategory] = useState<string | null>(null)
+export function AddAssetFlow({ onAdded, onClose, initialCategory }: Props) {
+  const [step, setStep] = useState<Step>(initialCategory ? 'form' : 'category')
+  const [category, setCategory] = useState<string | null>(initialCategory ?? null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 

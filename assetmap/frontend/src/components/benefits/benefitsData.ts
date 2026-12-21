@@ -27,6 +27,22 @@ export interface GovtBenefits {
   notFound: SchemeInfo[];
   bankAccountsLinked: number;
   historyFrom: string | null;
+  /** Absent from an older backend */
+  kisan?: KisanCheck;
+}
+
+export type BankAccountLabel = { institution: string | null; last4: string | null };
+
+export interface KisanCheck {
+  /** RECEIVING: a PM-KISAN credit in the last 12 months. STOPPED: credits before, none since.
+   *  MAY_QUALIFY: farm land and no credit. NO_FARM_LAND: no farm land on record. */
+  status: 'RECEIVING' | 'STOPPED' | 'MAY_QUALIFY' | 'NO_FARM_LAND';
+  name: string;
+  yearlyPaise: number;
+  land: { parcels: number; hectares: number | null; places: string[]; ownership: 'SELF' | 'SHARED' | 'UNKNOWN' } | null;
+  lastCredit: { on: string; amountPaise: number; account: BankAccountLabel | null } | null;
+  creditsInWindow: number;
+  receivedInWindowPaise: number;
 }
 
 export async function fetchGovtBenefits(): Promise<GovtBenefits> {
@@ -75,4 +91,33 @@ export const SCHEME_COPY: Record<SchemeId, {
       'Confirm the nominee with your bank.',
     ],
   },
+};
+
+// TODO(verify with the official PM-KISAN pages before launch): the portal address, amounts, the
+// exclusion rules behind the three questions and the family definition below are from memory.
+export const KISAN_PORTAL_URL = 'https://pmkisan.gov.in/';
+
+export const KISAN_QUESTIONS: { id: string; text: string }[] = [
+  { id: 'tax', text: 'Did anyone in your family pay income tax last year?' },
+  {
+    id: 'govt',
+    text: 'Does anyone work for the government, or get a pension of ₹10,000 a month or more? Group D and multi-tasking staff don’t count.',
+  },
+  {
+    id: 'office',
+    text: 'Is anyone a registered doctor, engineer, lawyer, CA or architect, or now or ever an MP, MLA, minister, mayor or district panchayat chair?',
+  },
+];
+
+export const KISAN_COPY = {
+  short: 'Farm income support',
+  title: 'PM-KISAN: ₹6,000 a year for farm landowners',
+  about: '₹6,000 a year in three instalments of ₹2,000, paid straight into the bank account of a family that owns farm land.',
+  family: 'Family here means you, your husband or wife, and your children under 18.',
+  stoppedWhy: 'Instalments are often held back until e-KYC, the land details or the Aadhaar link to the bank account are updated. The official portal shows your status and the reason.',
+  familyTitle: 'What your family should know',
+  familySteps: [
+    'Payments stop when the landholder dies. They don’t pass to the family on their own.',
+    'Once the land is transferred to an heir in the land records, that heir can register in their own name.',
+  ],
 };

@@ -7,6 +7,7 @@ import { detectSchemes, matchScheme, coveredUntil, type SchemeTxn } from '../../
 import { getGovtBenefits, last4OfRef, todayInIndia } from '../../src/accounts/govtBenefits';
 import { mockSchemeDebits } from '../../src/services/accountAggregator';
 import { parseTransactions } from '../../src/services/aaTransactions';
+import { assessKisan, isKisanCredit, totalHectares, type FarmParcel } from '../../src/accounts/pmKisan';
 
 let n = 0;
 const tx = (date: string, amount: number, narration: string | null, type = 'DEBIT', accountId: string | null = 'acc-1'): SchemeTxn =>
@@ -194,6 +195,162 @@ export function registerGovtBenefitsTests() {
     it('the route needs a signed-in user', async () => {
       const res = await app.inject({ method: 'GET', url: '/api/benefits' });
       expect(res.statusCode).toBe(401);
+    });
+  });
+  describe('PM-KISAN check (pure)', () => {
+    const credit = (date: string, amount: number, narration: string | null, type = 'CREDIT') => tx(date, amount, narration, type);
+    const farm = (over: Partial<FarmParcel> = {}): FarmParcel =>
+      ({ areaValue: 2.5, areaUnit: 'acres', district: 'Nashik', state: 'Maharashtra', ownership: 'self', ...over });
+
+    it('matches PM-KISAN credits only', () => {
+      expect(isKisanCredit(credit('2026-08-02', 2000, 'PM-KISAN INSTALMENT'))).toBe(true);
+      expect(isKisanCredit(credit('2026-08-02', 2000, 'NEFT CR PMKISAN DBT'))).toBe(true);
+      expect(isKisanCredit(credit('2026-08-02', 2000, 'PM KISAN SAMMAN NIDHI'))).toBe(true);
+      expect(isKisanCredit(credit('2026-08-02', 2000, 'KISAN SAMMAN NIDHI'))).toBe(true);
+      expect(isKisanCredit(credit('2026-08-02', 2000, 'PM-KISAN', 'DEBIT'))).toBe(false);
+      expect(isKisanCredit(credit('2026-08-02', 5000, 'KISAN TRACTORS'))).toBe(false);
+      expect(isKisanCredit(credit('2026-08-02', 50_000, 'PM-KISAN'))).toBe(false);
+      expect(isKisanCredit(credit('2026-08-02', 2000, null))).toBe(false);
+    });
+
+    it('adds up farm area in hectares, or gives up when a unit is unknown', () => {
+      expect(totalHectares([farm({ areaValue: 2.5, areaUnit: 'acres' })])).toBe(1.01);
+      expect(totalHectares([farm({ areaValue: 1.2, areaUnit: 'hectares' }), farm({ areaValue: 40, areaUnit: 'guntha' })])).toBe(1.6);
+      expect(totalHectares([farm({ areaUnit: 'bigha' })])).toBeNull();
+      expect(totalHectares([farm({ areaValue: null })])).toBeNull();
+    });
+
+    it('receiving: a PM-KISAN credit in the last 12 months', () => {
+      const k = assessKisan([
+        credit('2025-12-01', 2000, 'PM-KISAN'), credit('2026-04-03', 2000, 'PM-KISAN'), credit('2026-08-02', 2000, 'PM-KISAN'),
+      ], [], '2026-12-21');
+      expect(k.status).toBe('RECEIVING');
+      expect(k.creditsInWindow).toBe(2);
+      expect(k.receivedInWindowPaise).toBe(4_000_00);
+      expect(k.lastCredit).toEqual({ on: '2026-08-02', amountPaise: 2_000_00, accountId: 'acc-1' });
+      expect(k.land).toBeNull();
+    });
+
+    it('stopped: credits before, none in the last 12 months', () => {
+      const k = assessKisan([credit('2025-06-01', 2000, 'PM-KISAN')], [farm()], '2026-12-21');
+      expect(k.status).toBe('STOPPED');
+      expect(k.creditsInWindow).toBe(0);
+      expect(k.lastCredit?.on).toBe('2025-06-01');
+    });
+
+    it('may qualify: farm land and no credit; otherwise no farm land', () => {
+      const k = assessKisan([], [farm(), farm({ district: 'Pune', ownership: 'joint' }), farm()], '2026-12-21');
+      expect(k.status).toBe('MAY_QUALIFY');
+      expect(k.land?.parcels).toBe(3);
+      expect(k.land?.places).toEqual(['Nashik, Maharashtra', 'Pune, Maharashtra']);
+      expect(k.land?.ownership).toBe('SHARED');
+      expect(assessKisan([], [farm()], '2026-12-21').land?.ownership).toBe('SELF');
+      expect(assessKisan([], [farm({ ownership: null })], '2026-12-21').land?.ownership).toBe('UNKNOWN');
+      expect(assessKisan([], [], '2026-12-21').status).toBe('NO_FARM_LAND');
+      // A future-dated credit doesn't count
+      expect(assessKisan([credit('2027-01-05', 2000, 'PM-KISAN')], [], '2026-12-21').status).toBe('NO_FARM_LAND');
+    });
+  });
+
+  describe('PM-KISAN check (database)', () => {
+    let farmerId: string; // farm land, no credit
+    let receiverId: string; // credits, no land
+    let manualId: string; // manually added farm land only
+    const ids = () => [farmerId, receiverId, manualId].filter(Boolean);
+
+    const mkUser = async () => (await pool.query(
+      'INSERT INTO users (aadhaar_hash, name_encrypted) VALUES ($1, $2) RETURNING id',
+      [crypto.randomBytes(16).toString('hex'), encryptPII('Kisan Tester')],
+    )).rows[0].id as string;
+    const land = (uid: string, landType: string, area: number, unit: string, district: string, state: string, ownership: string) => pool.query(
+      `INSERT INTO land_records (user_id, survey_number_enc, owner_name_enc, district, state, state_code, area_value, area_unit,
+                                 land_type, ownership_type, source, source_record_id)
+       VALUES ($1, $2, $3, $4, $5, 'MH', $6, $7, $8, $9, 'manual', $10)`,
+      [uid, encryptPII('SUR-892-A'), encryptPII('Ramesh Patil'), district, state, area, unit, landType, ownership, crypto.randomUUID()],
+    );
+    const manualFarm = (uid: string, extra: Record<string, unknown>, active = true) => pool.query(
+      `INSERT INTO manual_assets (user_id, asset_category, asset_name, current_value_paise, extra_fields, is_active)
+       VALUES ($1, 'AGRICULTURAL_LAND', 'Family farm', 500000000, $2, $3)`,
+      [uid, JSON.stringify(extra), active],
+    );
+
+    beforeAll(async () => {
+      farmerId = await mkUser();
+      receiverId = await mkUser();
+      manualId = await mkUser();
+      await land(farmerId, 'Agricultural', 2.5, 'acres', 'Nashik', 'Maharashtra', 'self');
+      await land(farmerId, 'Residential', 1200, 'sq_ft', 'Pune', 'Maharashtra', 'self');
+
+      const acc = (await pool.query(
+        `INSERT INTO asset_snapshots_aa (user_id, fi_type, institution_name, account_ref_encrypted, balance_encrypted)
+         VALUES ($1, 'DEPOSIT', 'HDFC Bank', $2, $3) RETURNING id`,
+        [receiverId, encryptPII('XXXX1234'), encryptPII('1000.00')],
+      )).rows[0].id;
+      for (const [date, amount, narration] of [
+        ['2026-04-03', 2000, 'NEFT CR PM-KISAN INSTALMENT 19'], ['2026-08-02', 2000, 'NEFT CR PM-KISAN INSTALMENT 20'],
+        ['2026-09-10', 5000, 'KISAN TRACTORS REFUND'],
+      ] as const) {
+        await pool.query(
+          'INSERT INTO transactions (account_id, user_id, date, narration, type, amount) VALUES ($1, $2, $3::date, $4, $5, $6)',
+          [acc, receiverId, date, narration, 'CREDIT', amount],
+        );
+      }
+
+      await manualFarm(manualId, { area_acres: 3, district: 'Sikar', state: 'Rajasthan', title_status: 'Joint ownership', survey_number: '142/B' });
+      await manualFarm(manualId, { area_acres: 9, district: 'Jaipur', state: 'Rajasthan' }, false);
+    });
+
+    afterAll(async () => {
+      for (const uid of ids()) {
+        await pool.query('DELETE FROM land_records WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM manual_assets WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM transactions WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM asset_snapshots_aa WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM users WHERE id = $1', [uid]).catch(() => {});
+      }
+    });
+
+    it('farm land in a land record and no credit: may qualify', async () => {
+      const { kisan } = await getGovtBenefits(pool, farmerId, '2026-12-21');
+      expect(kisan.status).toBe('MAY_QUALIFY');
+      expect(kisan.yearlyPaise).toBe(6_000_00);
+      expect(kisan.land).toEqual({ parcels: 1, hectares: 1.01, places: ['Nashik, Maharashtra'], ownership: 'SELF' });
+      expect(kisan.lastCredit).toBeNull();
+    });
+
+    it('PM-KISAN credits: receiving, with the account as bank + last 4', async () => {
+      const { kisan } = await getGovtBenefits(pool, receiverId, '2026-12-21');
+      expect(kisan.status).toBe('RECEIVING');
+      expect(kisan.creditsInWindow).toBe(2);
+      expect(kisan.receivedInWindowPaise).toBe(4_000_00);
+      expect(kisan.lastCredit).toEqual({ on: '2026-08-02', amountPaise: 2_000_00, account: { institution: 'HDFC Bank', last4: '1234' } });
+      expect(kisan.land).toBeNull();
+    });
+
+    it('manually added farm land counts; deleted farm land does not', async () => {
+      const { kisan } = await getGovtBenefits(pool, manualId, '2026-12-21');
+      expect(kisan.status).toBe('MAY_QUALIFY');
+      expect(kisan.land).toEqual({ parcels: 1, hectares: 1.21, places: ['Sikar, Rajasthan'], ownership: 'SHARED' });
+    });
+
+    it("never uses another user's land or credits", async () => {
+      // The farmer has no credits of their own; the receiver's must not make them RECEIVING
+      expect((await getGovtBenefits(pool, farmerId, '2026-12-21')).kisan.creditsInWindow).toBe(0);
+      // The receiver has no land of their own; the farmer's must not appear
+      expect((await getGovtBenefits(pool, receiverId, '2026-12-21')).kisan.land).toBeNull();
+      const stranger = await mkUser();
+      try {
+        expect((await getGovtBenefits(pool, stranger, '2026-12-21')).kisan.status).toBe('NO_FARM_LAND');
+      } finally {
+        await pool.query('DELETE FROM users WHERE id = $1', [stranger]).catch(() => {});
+      }
+    });
+
+    it('returns no survey number, owner name or narration', async () => {
+      const json = JSON.stringify(await Promise.all(ids().map(id => getGovtBenefits(pool, id, '2026-12-21'))));
+      for (const secret of ['SUR-892', 'Ramesh', '142/B', 'INSTALMENT', 'TRACTORS', 'XXXX1234', 'Family farm', 'accountId']) {
+        expect(json.includes(secret)).toBe(false);
+      }
     });
   });
 }

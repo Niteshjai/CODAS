@@ -1,9 +1,20 @@
 // "Government benefits you already have": the schemes govtSchemes.ts finds in the user's stored
-// AA bank transactions, with the bank account shown as institution + last 4 characters.
-// Narrations are read only to match; they never leave this module.
+// AA bank transactions, with the bank account shown as institution + last 4 characters, and the
+// PM-KISAN check (pmKisan.ts) from PM-KISAN credits and the user's agricultural land.
+// Narrations are read only to match; they never leave this module. Neither do survey numbers or
+// owner names: land is read only for area, district, state and ownership type.
 import type { Pool } from 'pg'
 import { decryptPII } from '../utils/encryption'
 import { detectSchemes, SCHEME_FACTS, SCHEME_IDS, type DetectedScheme, type SchemeId } from './govtSchemes'
+import { assessKisan, KISAN_FACTS, KISAN_SQL_HINT, type FarmParcel, type KisanAssessment } from './pmKisan'
+
+export type BankAccountLabel = { institution: string | null; last4: string | null }
+
+export interface KisanCheck extends Omit<KisanAssessment, 'lastCredit'> {
+  name: string
+  yearlyPaise: number
+  lastCredit: { on: string; amountPaise: number; account: BankAccountLabel | null } | null
+}
 
 export interface SchemeInfo {
   scheme: SchemeId
@@ -25,6 +36,8 @@ export interface GovtBenefits {
   bankAccountsLinked: number
   /** Oldest stored transaction (YYYY-MM-DD), or null: how far back we could look */
   historyFrom: string | null
+  /** PM-KISAN: receiving, stopped, may qualify (farm land, no credit this year) or no farm land */
+  kisan: KisanCheck
 }
 
 const IST_OFFSET_MS = 330 * 60_000
@@ -47,8 +60,42 @@ export function last4OfRef(encrypted: string | null | undefined): string | null 
 // Every scheme debit is small: the largest accepted is a half-yearly pension contribution
 const MAX_SCHEME_DEBIT = Math.max(...SCHEME_IDS.map(s => SCHEME_FACTS[s].maxDebit))
 
+/** Manual "Farm / Agricultural land" title status -> land_records.ownership_type */
+const manualOwnership = (title: unknown) => (typeof title === 'string' && /joint/i.test(title) ? 'joint' : 'unknown')
+
+/** The user's active agricultural land: land records plus manually added farm land. */
+async function farmParcels(pool: Pool, userId: string): Promise<FarmParcel[]> {
+  const [records, manual] = await Promise.all([
+    pool.query(
+      `SELECT area_value, area_unit, district, state, ownership_type
+         FROM land_records
+        WHERE user_id = $1 AND is_active IS NOT FALSE
+          AND (land_type ILIKE 'agri%' OR land_use ILIKE 'agri%')`,
+      [userId],
+    ),
+    pool.query(
+      `SELECT extra_fields->>'area_acres' AS acres, extra_fields->>'district' AS district,
+              extra_fields->>'state' AS state, extra_fields->>'title_status' AS title
+         FROM manual_assets
+        WHERE user_id = $1 AND asset_category = 'AGRICULTURAL_LAND' AND is_active IS NOT FALSE`,
+      [userId],
+    ),
+  ])
+  const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v))
+  return [
+    ...records.rows.map((r: any) => ({
+      areaValue: num(r.area_value), areaUnit: r.area_unit ?? null,
+      district: r.district ?? null, state: r.state ?? null, ownership: r.ownership_type ?? null,
+    })),
+    ...manual.rows.map((r: any) => ({
+      areaValue: num(r.acres), areaUnit: 'acres',
+      district: r.district ?? null, state: r.state ?? null, ownership: manualOwnership(r.title),
+    })),
+  ]
+}
+
 export async function getGovtBenefits(pool: Pool, userId: string, today = todayInIndia()): Promise<GovtBenefits> {
-  const [txns, accounts, history] = await Promise.all([
+  const [txns, accounts, history, kisanTxns, parcels] = await Promise.all([
     pool.query(
       `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS d, t.type, t.amount, t.narration, t.account_id
          FROM transactions t
@@ -57,14 +104,25 @@ export async function getGovtBenefits(pool: Pool, userId: string, today = todayI
     ),
     pool.query(`SELECT COUNT(*)::int AS n FROM asset_snapshots_aa WHERE user_id = $1 AND fi_type::text = 'DEPOSIT'`, [userId]),
     pool.query(`SELECT to_char(MIN(date), 'YYYY-MM-DD') AS d FROM transactions WHERE user_id = $1`, [userId]),
+    pool.query(
+      `SELECT t.id, to_char(t.date, 'YYYY-MM-DD') AS d, t.type, t.amount, t.narration, t.account_id
+         FROM transactions t
+        WHERE t.user_id = $1 AND t.type = 'CREDIT' AND t.amount > 0 AND t.amount <= $2
+          AND t.narration ILIKE '%' || $3 || '%'`,
+      [userId, KISAN_FACTS.maxCredit, KISAN_SQL_HINT],
+    ),
+    farmParcels(pool, userId),
   ])
 
-  const detected = detectSchemes(txns.rows.map((r: any) => ({
+  const toTxn = (r: any) => ({
     id: r.id, date: r.d, type: r.type, amount: Number(r.amount), narration: r.narration, accountId: r.account_id,
-  })), today)
+  })
+  const detected = detectSchemes(txns.rows.map(toTxn), today)
+  const kisan = assessKisan(kisanTxns.rows.map(toTxn), parcels, today)
 
-  const accountIds = [...new Set(detected.map(d => d.accountId).filter((x): x is string => !!x))]
-  const accountById = new Map<string, { institution: string | null; last4: string | null }>()
+  const accountIds = [...new Set([...detected.map(d => d.accountId), kisan.lastCredit?.accountId]
+    .filter((x): x is string => !!x))]
+  const accountById = new Map<string, BankAccountLabel>()
   if (accountIds.length) {
     const r = await pool.query(
       'SELECT id, institution_name, account_ref_encrypted FROM asset_snapshots_aa WHERE user_id = $1 AND id = ANY($2::uuid[])',
@@ -84,5 +142,15 @@ export async function getGovtBenefits(pool: Pool, userId: string, today = todayI
     notFound: SCHEME_IDS.filter(s => !foundIds.has(s)).map(info),
     bankAccountsLinked: accounts.rows[0].n,
     historyFrom: history.rows[0].d ?? null,
+    kisan: {
+      ...kisan,
+      name: KISAN_FACTS.name,
+      yearlyPaise: KISAN_FACTS.yearlyPaise,
+      lastCredit: kisan.lastCredit && {
+        on: kisan.lastCredit.on,
+        amountPaise: kisan.lastCredit.amountPaise,
+        account: kisan.lastCredit.accountId ? accountById.get(kisan.lastCredit.accountId) ?? null : null,
+      },
+    },
   }
 }
