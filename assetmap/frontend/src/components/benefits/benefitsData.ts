@@ -29,6 +29,18 @@ export interface GovtBenefits {
   historyFrom: string | null;
   /** Absent from an older backend */
   kisan?: KisanCheck;
+  /** Absent from an older backend */
+  apy?: ApyCheck;
+}
+
+export interface ApyCheck {
+  /** HAS_IT: contributions found. CAN_JOIN: none found, a bank linked, aged 18 to 40.
+   *  OUTSIDE_JOINING_AGE: none found and outside 18 to 40. UNKNOWN: no bank or no usable age. */
+  status: 'HAS_IT' | 'CAN_JOIN' | 'OUTSIDE_JOINING_AGE' | 'UNKNOWN';
+  /** Age from Aadhaar KYC; min < max when only the year of birth is known */
+  age: { min: number; max: number } | null;
+  joiningAge: { min: number; max: number };
+  infoUrl: string;
 }
 
 export type BankAccountLabel = { institution: string | null; last4: string | null };
@@ -91,6 +103,17 @@ export const SCHEME_COPY: Record<SchemeId, {
       'Confirm the nominee with your bank.',
     ],
   },
+};
+
+// The income-tax rule was checked 2026-12-22 against PFRDA's APY page: since 1 October 2022,
+// anyone who is or has been an income-tax payer can't join. TODO(verify with PFRDA before launch):
+// the pension range, and that banks and post offices enrol people.
+export const APY_COPY = {
+  title: 'Atal Pension Yojana: a fixed pension from age 60',
+  about: 'You choose a pension of ₹1,000 to ₹5,000 a month. The monthly contribution depends on your age when you join, and joining younger costs less.',
+  question: 'Have you ever paid income tax?',
+  yesAnswer: 'Since 1 October 2022, anyone who pays or has paid income tax can’t join Atal Pension Yojana.',
+  noAnswer: 'Ask your bank or post office to enrol you from your savings account; some banks also offer it in net banking. Codas never applies for you and never charges for this.',
 };
 
 // TODO(verify with the official PM-KISAN pages before launch): the portal address, amounts, the

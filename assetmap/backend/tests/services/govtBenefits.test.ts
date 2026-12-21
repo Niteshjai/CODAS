@@ -7,6 +7,9 @@ import { detectSchemes, matchScheme, coveredUntil, type SchemeTxn } from '../../
 import { getGovtBenefits, last4OfRef, todayInIndia } from '../../src/accounts/govtBenefits';
 import { mockSchemeDebits } from '../../src/services/accountAggregator';
 import { parseTransactions } from '../../src/services/aaTransactions';
+import { assessApy } from '../../src/accounts/govtSchemes';
+import { ageRange, parseDob } from '../../src/identity/age';
+import { getUserAge } from '../../src/platform/identityClient';
 import { assessKisan, isKisanCredit, totalHectares, type FarmParcel } from '../../src/accounts/pmKisan';
 
 let n = 0;
@@ -349,6 +352,158 @@ export function registerGovtBenefitsTests() {
     it('returns no survey number, owner name or narration', async () => {
       const json = JSON.stringify(await Promise.all(ids().map(id => getGovtBenefits(pool, id, '2026-12-21'))));
       for (const secret of ['SUR-892', 'Ramesh', '142/B', 'INSTALMENT', 'TRACTORS', 'XXXX1234', 'Family farm', 'accountId']) {
+        expect(json.includes(secret)).toBe(false);
+      }
+    });
+  });
+
+  describe('age from the KYC date of birth (pure)', () => {
+    it('reads YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY and year-only dates', () => {
+      expect(parseDob('1995-01-31')).toEqual({ y: 1995, m: 1, d: 31 });
+      expect(parseDob('15-08-1992')).toEqual({ y: 1992, m: 8, d: 15 });
+      expect(parseDob('15/08/1992')).toEqual({ y: 1992, m: 8, d: 15 });
+      expect(parseDob(' 1990 ')).toEqual({ y: 1990 });
+      for (const bad of ['', null, undefined, 'not a date', '1995-02-30', '31-13-1990', '1995/01/31', '95-01-31']) {
+        expect(parseDob(bad as any)).toBeNull();
+      }
+    });
+
+    it('counts whole years, with the birthday itself counting', () => {
+      expect(ageRange('1995-06-15', '2026-06-14')).toEqual({ min: 30, max: 30 });
+      expect(ageRange('1995-06-15', '2026-06-15')).toEqual({ min: 31, max: 31 });
+      expect(ageRange('15-06-1995', '2026-12-22')).toEqual({ min: 31, max: 31 });
+      // Born 29 February: a year older from 1 March in other years
+      expect(ageRange('2004-02-29', '2026-02-28')).toEqual({ min: 21, max: 21 });
+      expect(ageRange('2004-02-29', '2026-03-01')).toEqual({ min: 22, max: 22 });
+    });
+
+    it('gives a two-year range for a year of birth alone, and null for implausible dates', () => {
+      expect(ageRange('1990', '2026-12-22')).toEqual({ min: 35, max: 36 });
+      expect(ageRange('2030-01-01', '2026-12-22')).toBeNull();
+      expect(ageRange('1890-01-01', '2026-12-22')).toBeNull();
+      expect(ageRange('garbage', '2026-12-22')).toBeNull();
+    });
+  });
+
+  describe('Atal Pension Yojana join check (pure)', () => {
+    const age = (min: number, max = min) => ({ min, max });
+    it('has it, whatever the age', () => {
+      expect(assessApy(true, true, age(55))).toBe('HAS_IT');
+      expect(assessApy(true, true, null)).toBe('HAS_IT');
+    });
+    it('can join from 18 to 40 with a linked bank', () => {
+      expect(assessApy(false, true, age(18))).toBe('CAN_JOIN');
+      expect(assessApy(false, true, age(31))).toBe('CAN_JOIN');
+      expect(assessApy(false, true, age(40))).toBe('CAN_JOIN');
+      expect(assessApy(false, true, age(35, 36))).toBe('CAN_JOIN');
+    });
+    it('outside the joining age', () => {
+      expect(assessApy(false, true, age(41))).toBe('OUTSIDE_JOINING_AGE');
+      expect(assessApy(false, true, age(17))).toBe('OUTSIDE_JOINING_AGE');
+      expect(assessApy(false, true, age(41, 42))).toBe('OUTSIDE_JOINING_AGE');
+    });
+    it('unknown without a bank, without an age, or when a year-only age straddles a limit', () => {
+      expect(assessApy(false, false, age(30))).toBe('UNKNOWN');
+      expect(assessApy(false, true, null)).toBe('UNKNOWN');
+      expect(assessApy(false, true, age(40, 41))).toBe('UNKNOWN');
+      expect(assessApy(false, true, age(17, 18))).toBe('UNKNOWN');
+    });
+  });
+
+  describe('Atal Pension Yojana join check (database + identity)', () => {
+    const made: string[] = [];
+    const mkUser = async (dob: string | null) => {
+      const id = (await pool.query(
+        'INSERT INTO users (aadhaar_hash, name_encrypted, dob_encrypted) VALUES ($1, $2, $3) RETURNING id',
+        [crypto.randomBytes(16).toString('hex'), encryptPII('Pension Tester'), dob ? encryptPII(dob) : null],
+      )).rows[0].id as string;
+      made.push(id);
+      return id;
+    };
+    const withBank = async (uid: string, apyDebit = false) => {
+      const acc = (await pool.query(
+        `INSERT INTO asset_snapshots_aa (user_id, fi_type, institution_name, account_ref_encrypted, balance_encrypted)
+         VALUES ($1, 'DEPOSIT', 'Bank of Baroda', $2, $3) RETURNING id`,
+        [uid, encryptPII('XXXX5566'), encryptPII('1000.00')],
+      )).rows[0].id as string;
+      if (apyDebit) {
+        await pool.query(
+          `INSERT INTO transactions (account_id, user_id, date, narration, type, amount) VALUES ($1, $2, '2026-12-05'::date, 'APY CONTRIBUTION', 'DEBIT', 210)`,
+          [acc, uid],
+        );
+      }
+      return uid;
+    };
+    // Ages stay inside or outside 18 to 40 for years, whatever day the suite runs
+    let young: string, old: string, yearOnly: string, printed: string, noDob: string, noBank: string, paying: string;
+
+    beforeAll(async () => {
+      young = await withBank(await mkUser('1995-01-01'));
+      old = await withBank(await mkUser('1960-03-15'));
+      yearOnly = await withBank(await mkUser('1994'));
+      printed = await withBank(await mkUser('15-08-1996'));
+      noDob = await withBank(await mkUser(null));
+      noBank = await mkUser('1995-01-01');
+      paying = await withBank(await mkUser('1960-03-15'), true);
+    });
+
+    afterAll(async () => {
+      for (const uid of made) {
+        await pool.query('DELETE FROM transactions WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM asset_snapshots_aa WHERE user_id = $1', [uid]).catch(() => {});
+        await pool.query('DELETE FROM users WHERE id = $1', [uid]).catch(() => {});
+      }
+    });
+
+    it('18 to 40, a linked bank and no APY debit: can join', async () => {
+      for (const id of [young, yearOnly, printed]) {
+        const { apy } = await getGovtBenefits(pool, id, '2026-12-21');
+        expect(apy.status).toBe('CAN_JOIN');
+        expect(apy.joiningAge).toEqual({ min: 18, max: 40 });
+        expect(apy.infoUrl.startsWith('https://pfrda.org.in/')).toBe(true);
+      }
+      const { apy } = await getGovtBenefits(pool, yearOnly, '2026-12-21');
+      expect(apy.age!.max - apy.age!.min).toBe(1);
+    });
+
+    it('over 40: outside the joining age; paying already: has it', async () => {
+      expect((await getGovtBenefits(pool, old, '2026-12-21')).apy.status).toBe('OUTSIDE_JOINING_AGE');
+      expect((await getGovtBenefits(pool, paying, '2026-12-21')).apy.status).toBe('HAS_IT');
+    });
+
+    it('no date of birth or no bank: unknown', async () => {
+      const a = await getGovtBenefits(pool, noDob, '2026-12-21');
+      expect(a.apy.status).toBe('UNKNOWN');
+      expect(a.apy.age).toBeNull();
+      expect((await getGovtBenefits(pool, noBank, '2026-12-21')).apy.status).toBe('UNKNOWN');
+    });
+
+    it("uses only the user's own age and transactions", async () => {
+      // The payer's APY debit must not make the young user HAS_IT, nor the young user's age make the payer CAN_JOIN
+      expect((await getGovtBenefits(pool, young, '2026-12-21')).apy.status).toBe('CAN_JOIN');
+      expect((await getGovtBenefits(pool, old, '2026-12-21')).apy.status).toBe('OUTSIDE_JOINING_AGE');
+      const { apy } = await getGovtBenefits(pool, young, '2026-12-21');
+      const { apy: other } = await getGovtBenefits(pool, old, '2026-12-21');
+      expect(apy.age!.min < 41 && other.age!.min > 60).toBe(true);
+    });
+
+    it('an identity outage makes the check unknown instead of failing the page', async () => {
+      const b = await getGovtBenefits(pool, young, '2026-12-21', { ageOf: async () => { throw new Error('identity down'); } });
+      expect(b.apy.status).toBe('UNKNOWN');
+      expect(b.found).toHaveLength(0);
+    });
+
+    it('identity serves the age only to accounts, and never the date of birth', async () => {
+      const age = await getUserAge(printed, { as: 'accounts' });
+      expect(age!.min).toBeGreaterThanOrEqual(30);
+      for (const from of ['spend', 'family', 'legacy', 'commerce']) {
+        let status = 0;
+        try { await getUserAge(printed, { as: from }); } catch (e: any) { status = e.status; }
+        expect(status).toBe(403);
+      }
+      expect(await getUserAge('11111111-2222-4333-8444-555555555555', { as: 'accounts' })).toBeNull();
+      const json = JSON.stringify(await Promise.all([young, yearOnly, printed].map(id => getGovtBenefits(pool, id, '2026-12-21'))));
+      for (const secret of ['1995-01-01', '15-08-1996', '"1994"', 'dob', 'XXXX5566']) {
         expect(json.includes(secret)).toBe(false);
       }
     });

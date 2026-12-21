@@ -97,7 +97,7 @@ test('PM-KISAN: farm land and no payment asks three questions, then points to th
   await stub(page, withKisan({ status: 'MAY_QUALIFY', land: farm }))
   await page.goto(`${BASE}/dashboard?tab=benefits`)
 
-  await expect(page.getByRole('heading', { name: 'You may be owed' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { name: 'You may be missing this' })).toBeVisible({ timeout: 15_000 })
   const card = page.getByRole('article', { name: /PM-KISAN: ₹6,000 a year/ })
   await expect(card.getByText('You may qualify', { exact: true })).toBeVisible()
   await expect(card.getByText(/1\.01 hectares \(about 2\.5 acres\) of farm land in Nashik, Maharashtra, in your name/)).toBeVisible()
@@ -135,7 +135,7 @@ test('PM-KISAN: payments received show under "You have these"', async ({ page })
   await expect(card.getByText(/₹2,000 on 2 Aug 2026 into HDFC Bank ••1234/)).toBeVisible()
   await expect(card.getByText('₹4,000 in 2 payments')).toBeVisible()
   await expect(card.getByText(/Payments stop when the landholder dies/)).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'You may be owed' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /You may be missing/ })).toHaveCount(0)
 })
 
 test('PM-KISAN: payments that stopped point to the status check', async ({ page }) => {
@@ -159,4 +159,69 @@ test('PM-KISAN: no farm land offers to add it, opening the farm land form', asyn
   await page.getByRole('button', { name: 'Add your farm land' }).click()
   await expect(page.getByRole('heading', { name: 'Enter details' })).toBeVisible()
   await expect(page.getByText('← Change category')).toBeVisible()
+})
+
+const apyCheck = (status: string, age: object | null = { min: 31, max: 31 }) => ({
+  status, age, joiningAge: { min: 18, max: 40 }, infoUrl: 'https://pfrda.org.in/web/pfrda/schemes/atal-pension-yojana-apy',
+})
+
+test('APY: aged 18 to 40 with no contribution asks about income tax, then points to PFRDA', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page, withKisan({ status: 'NO_FARM_LAND' }, { apy: apyCheck('CAN_JOIN') }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+
+  await expect(page.getByRole('heading', { name: 'You may be missing this' })).toBeVisible({ timeout: 15_000 })
+  const card = page.getByRole('article', { name: /Atal Pension Yojana: a fixed pension from age 60/ })
+  await expect(card.getByText('You may qualify', { exact: true })).toBeVisible()
+  await expect(card.getByText(/Your Aadhaar KYC says you are 31\. You can join from 18 to 40\./)).toBeVisible()
+  await expect(card.getByText(/No Atal Pension Yojana contribution left your linked bank accounts since 1 May 2025/)).toBeVisible()
+  // The pension is no longer listed as "not found"
+  await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toHaveCount(0)
+
+  const tax = card.getByRole('group', { name: 'Have you ever paid income tax?' })
+  await expect(card.getByText(/You can likely join/)).toHaveCount(0)
+  await tax.getByLabel('Yes').check()
+  await expect(card.getByText(/anyone who pays or has paid income tax can’t join/)).toBeVisible()
+  await expect(card.getByRole('link', { name: /Read the rules on PFRDA's site/ }))
+    .toHaveAttribute('href', 'https://pfrda.org.in/web/pfrda/schemes/atal-pension-yojana-apy')
+
+  await tax.getByLabel('No').check()
+  await expect(card.getByText('You can likely join', { exact: true })).toBeVisible()
+  await expect(card.getByText(/Codas never applies for you and never charges/)).toBeVisible()
+  const info = card.getByRole('link', { name: /Read about Atal Pension Yojana on PFRDA's site/ })
+  await expect(info).toHaveAttribute('target', '_blank')
+  await expect(info).toHaveAttribute('rel', /noopener/)
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('APY: a year-only birth date shows both possible ages; PM-KISAN and APY together say "these"', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({ status: 'MAY_QUALIFY', land: farm }, { apy: apyCheck('CAN_JOIN', { min: 35, max: 36 }) }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'You may be missing these' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText(/Your Aadhaar KYC says you are 35 or 36\./)).toBeVisible()
+  await expect(page.getByRole('article', { name: /PM-KISAN: ₹6,000 a year/ })).toBeVisible()
+})
+
+test('APY: past the joining age, the pension is not suggested at all', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({ status: 'RECEIVING', creditsInWindow: 1, receivedInWindowPaise: 200_000 }, {
+    apy: apyCheck('OUTSIDE_JOINING_AGE', { min: 55, max: 55 }),
+  }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'You have these' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toHaveCount(0)
+  await expect(page.getByRole('article', { name: /Atal Pension Yojana: a fixed pension/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: /You may be missing/ })).toHaveCount(0)
+})
+
+test('APY: unknown age keeps the pension under "Not found"', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({ status: 'RECEIVING', creditsInWindow: 1, receivedInWindowPaise: 200_000 }, { apy: apyCheck('UNKNOWN', null) }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'Not found in your linked accounts' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toBeVisible()
+  await expect(page.getByRole('article', { name: /Atal Pension Yojana: a fixed pension/ })).toHaveCount(0)
 })

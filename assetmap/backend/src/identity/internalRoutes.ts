@@ -10,10 +10,17 @@ import { registerInternalRoutes } from '../platform/internalRoutes'
 import { errorResponse, successResponse, ERROR_CODES } from '../utils/constants'
 import { PARTNER_DATA_CALLERS } from '../platform/partnerCallers'
 import { evaluateStepUp } from '../auth/twoFactorMiddleware'
+import { decryptPII } from '../utils/encryption'
+import { ageRange } from './age'
 
 /** Services allowed to read PAN and the Aadhaar hash: legacy uses them for nominee-change forms and wills. */
 // (the agent worker, signing as 'agent-worker', needs the PAN for the optional MCA21 lookup only)
 export const IDENTIFIER_CALLERS: readonly string[] = ['legacy', 'agent-worker']
+
+/** Services allowed to read a user's age (never the date of birth): accounts, for the Atal Pension Yojana check. */
+export const AGE_CALLERS: readonly string[] = ['accounts']
+
+const todayInIndia = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10)
 
 const IdParam = z.object({ id: z.string().uuid() })
 const ContactsBody = z.object({ ids: z.array(z.string().uuid()).min(1).max(500) })
@@ -71,6 +78,21 @@ export async function registerIdentityInternalRoutes(app: FastifyInstance): Prom
       const r = await pool.query('SELECT pan_encrypted, aadhaar_hash FROM users WHERE id = $1', [p.data.id])
       if (!r.rows[0]) return notFound(reply)
       return successResponse({ panEnc: r.rows[0].pan_encrypted ?? null, aadhaarHash: r.rows[0].aadhaar_hash ?? null })
+    })
+
+    // Age in whole years from the KYC date of birth: only the allowlisted callers, and never the
+    // date itself. An unreadable or missing date answers { age: null }.
+    scope.get('/users/:id/age', async (request, reply) => {
+      const p = IdParam.safeParse(request.params)
+      if (!p.success) return badRequest(reply)
+      if (!AGE_CALLERS.includes(request.serviceCaller?.from ?? '')) {
+        return reply.status(403).send(errorResponse(ERROR_CODES.FORBIDDEN, 'This service may not read a user\'s age'))
+      }
+      const r = await pool.query('SELECT dob_encrypted FROM users WHERE id = $1', [p.data.id])
+      if (!r.rows[0]) return notFound(reply)
+      let dob: string | null = null
+      try { dob = r.rows[0].dob_encrypted ? decryptPII(r.rows[0].dob_encrypted) : null } catch { dob = null }
+      return successResponse({ age: ageRange(dob, todayInIndia()) })
     })
 
     // Whether a PAN and an Aadhaar hash are on file (booleans only, nothing encrypted leaves), for
