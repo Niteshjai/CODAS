@@ -32,7 +32,7 @@ export const API_SERVICES: readonly ApiService[] = [
   {
     name: 'accounts', port: 3102, pgPoolMax: 8,
     description: 'Account Aggregator consent, assets and land, insurance, manual assets, reports, alerts, notifications, agent runs',
-    prefixes: ['/api/consent', '/api/assets', '/api/insurance', '/api/manual', '/api/reports', '/api/engagement', '/api/notifications', '/api/agent'],
+    prefixes: ['/api/consent', '/api/assets', '/api/insurance', '/api/benefits', '/api/manual', '/api/reports', '/api/engagement', '/api/notifications', '/api/agent'],
   },
   {
     name: 'spend', port: 3103, pgPoolMax: 6,

@@ -120,7 +120,7 @@ export const MODULE_OWNERS: Record<ModuleOwner, string[]> = {
   ],
   accounts: [
     'agent', 'agent-worker', 'manual', 'db/queries', 'accounts',
-    'routes/consent', 'routes/assets', 'routes/land', 'routes/insurance', 'routes/manual',
+    'routes/consent', 'routes/assets', 'routes/land', 'routes/insurance', 'routes/benefits', 'routes/manual',
     'routes/reports', 'routes/alerts', 'routes/notifications', 'routes/agent',
     'models/assetSnapshot', 'models/consent', 'models/financialAccount', 'models/insurancePolicy',
     'models/investmentHolding', 'models/landRecord', 'models/transaction',

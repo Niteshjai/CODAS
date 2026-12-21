@@ -5,7 +5,7 @@ import { test, expect, type Page } from '@playwright/test'
 
 const BASE = process.env.RESP_BASE ?? 'http://localhost:5173'
 const SECTIONS = [
-  'Overview', 'Asset Discovery', 'Property', 'Unclaimed', 'Analytics', 'Loan Eligibility',
+  'Overview', 'Asset Discovery', 'Property', 'Unclaimed', 'Govt. Benefits', 'Analytics', 'Loan Eligibility',
   'Insurance Gap', 'Family Vault', 'Ancestral Property', 'Digital Will', 'Documents',
 ]
 

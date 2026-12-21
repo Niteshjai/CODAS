@@ -1,0 +1,82 @@
+import { test, expect, type Page } from '@playwright/test'
+
+// Govt. Benefits tab (src/components/benefits/GovtBenefits.tsx). GET /api/benefits is stubbed so
+// each state renders the same way every run. Runs with the responsive audit (MOCK_MODE backend +
+// Vite dev server, RESP_BASE as there): npm run test:responsive -- benefits
+
+const BASE = process.env.RESP_BASE ?? 'http://localhost:5173'
+
+const life = {
+  scheme: 'PMJJBY', name: 'Pradhan Mantri Jeevan Jyoti Bima Yojana', kind: 'LIFE_COVER', coverPaise: 20_000_000,
+  confidence: 'HIGH', status: 'ACTIVE', lastPaidOn: '2026-05-28', lastAmountPaise: 43_600, firstSeenOn: '2025-05-28',
+  paymentsSeen: 2, coveredUntil: '2027-05-31', frequency: null,
+  account: { institution: 'State Bank of India', last4: '8877' },
+}
+const accident = {
+  ...life, scheme: 'PMSBY', name: 'Pradhan Mantri Suraksha Bima Yojana', kind: 'ACCIDENT_COVER',
+  status: 'LAPSED', lastPaidOn: '2025-05-30', lastAmountPaise: 2_000, coveredUntil: '2026-05-31', confidence: 'MEDIUM',
+}
+const pension = { scheme: 'APY', name: 'Atal Pension Yojana', kind: 'PENSION', coverPaise: null }
+
+async function stub(page: Page, data: unknown) {
+  await page.route((url) => url.pathname === '/api/benefits', (route) =>
+    route.fulfill({ json: { success: true, data } }))
+}
+
+test('found schemes show cover, last payment, status and what the family should do', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, {
+    asOf: '2026-12-21', found: [life, accident], notFound: [pension], bankAccountsLinked: 2, historyFrom: '2025-05-01',
+  })
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+
+  await expect(page.getByRole('heading', { name: 'Government Benefits' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('navigation', { name: 'Dashboard sections' }).getByRole('button', { name: 'Govt. Benefits' }))
+    .toHaveAttribute('aria-current', 'page')
+
+  const lifeCard = page.getByRole('article', { name: /your family gets ₹2,00,000/ })
+  await expect(lifeCard).toBeVisible()
+  await expect(lifeCard.getByText('Active', { exact: true })).toBeVisible()
+  await expect(lifeCard.getByText(/₹436 on 28 May 2026 from State Bank of India ••8877/)).toBeVisible()
+  await expect(lifeCard.getByText('31 May 2027')).toBeVisible()
+  await expect(lifeCard.getByRole('link', { name: /Family Vault/ })).toHaveAttribute('href', '/dashboard?tab=family')
+
+  const accidentCard = page.getByRole('article', { name: /accident causes death/ })
+  await expect(accidentCard.getByText('May have ended', { exact: true })).toBeVisible()
+  await expect(accidentCard.getByText(/didn't see this year's renewal debit/)).toBeVisible()
+  await expect(accidentCard.getByText(/Likely, not certain/)).toBeVisible()
+
+  await expect(page.getByRole('heading', { name: 'Not found in your linked accounts' })).toBeVisible()
+  await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toBeVisible()
+})
+
+test('a cover ending within 45 days asks the user to keep the premium in the account', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, { asOf: '2027-05-01', found: [life], notFound: [], bankAccountsLinked: 1, historyFrom: '2025-05-01' })
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByText(/Keep at least ₹436 in State Bank of India ••8877/)).toBeVisible({ timeout: 15_000 })
+})
+
+test('no linked bank: asks to link one instead of claiming nothing was found', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page, {
+    asOf: '2026-12-21', found: [], notFound: [life, accident, pension].map(({ scheme, name, kind, coverPaise }) => ({ scheme, name, kind, coverPaise })),
+    bankAccountsLinked: 0, historyFrom: null,
+  })
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'Link a bank account to check' })).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('link', { name: 'Link a bank account' })).toHaveAttribute('href', '/consent')
+  await expect(page.getByText('Not found in your linked accounts')).toHaveCount(0)
+  // Fits a phone: nothing wider than the screen
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('a failed check offers a retry', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.route((url) => url.pathname === '/api/benefits', (route) =>
+    route.fulfill({ status: 500, json: { success: false, error: { code: 'INTERNAL_ERROR', message: 'Failed' } } }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByText("We couldn't check your government benefits")).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('button', { name: /try again|retry/i })).toBeVisible()
+})
