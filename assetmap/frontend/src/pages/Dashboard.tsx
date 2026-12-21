@@ -115,6 +115,9 @@ export default function Dashboard() {
     setSearchParams({ tab: tab as string });
   };
   const [showAddManualAsset, setShowAddManualAsset] = useState(false);
+  // Govt. Benefits opens the add-asset form on farm land; remounting it afterwards re-runs its check
+  const [addAssetCategory, setAddAssetCategory] = useState<string | undefined>(undefined);
+  const [benefitsKey, setBenefitsKey] = useState(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   // One floating label for the collapsed rail, positioned against the aside so the rail itself can scroll
   const asideRef = useRef<HTMLElement>(null);
@@ -964,7 +967,10 @@ export default function Dashboard() {
             {/* ════════ GOVERNMENT BENEFITS TAB ════════ */}
             {activeTab === 'benefits' && (
               <div className="animate-in fade-in slide-in-from-bottom-2 duration-500 fill-mode-both">
-                <GovtBenefits />
+                <GovtBenefits
+                  key={benefitsKey}
+                  onAddFarmLand={() => { setAddAssetCategory('AGRICULTURAL_LAND'); setShowAddManualAsset(true); }}
+                />
               </div>
             )}
 
@@ -990,8 +996,9 @@ export default function Dashboard() {
 
       {showAddManualAsset && (
         <AddAssetFlow
-          onAdded={loadData}
-          onClose={() => setShowAddManualAsset(false)}
+          initialCategory={addAssetCategory}
+          onAdded={() => { loadData(); setBenefitsKey(k => k + 1); }}
+          onClose={() => { setShowAddManualAsset(false); setAddAssetCategory(undefined); }}
         />
       )}
     </div>

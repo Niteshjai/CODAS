@@ -80,3 +80,83 @@ test('a failed check offers a retry', async ({ page }) => {
   await expect(page.getByText("We couldn't check your government benefits")).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('button', { name: /try again|retry/i })).toBeVisible()
 })
+
+// PM-KISAN
+const kisanBase = {
+  name: 'Pradhan Mantri Kisan Samman Nidhi', yearlyPaise: 600_000,
+  land: null, lastCredit: null, creditsInWindow: 0, receivedInWindowPaise: 0,
+}
+const withKisan = (kisan: object, over: object = {}) => ({
+  asOf: '2026-12-21', found: [life], notFound: [pension], bankAccountsLinked: 1, historyFrom: '2025-05-01',
+  kisan: { ...kisanBase, ...kisan }, ...over,
+})
+const farm = { parcels: 1, hectares: 1.01, places: ['Nashik, Maharashtra'], ownership: 'SELF' }
+
+test('PM-KISAN: farm land and no payment asks three questions, then points to the official portal', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page, withKisan({ status: 'MAY_QUALIFY', land: farm }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+
+  await expect(page.getByRole('heading', { name: 'You may be owed' })).toBeVisible({ timeout: 15_000 })
+  const card = page.getByRole('article', { name: /PM-KISAN: ₹6,000 a year/ })
+  await expect(card.getByText('You may qualify', { exact: true })).toBeVisible()
+  await expect(card.getByText(/1\.01 hectares \(about 2\.5 acres\) of farm land in Nashik, Maharashtra, in your name/)).toBeVisible()
+  await expect(card.getByText(/No PM-KISAN payment reached any of your linked accounts/)).toBeVisible()
+
+  const q = (name: RegExp) => card.getByRole('group', { name })
+  // Nothing answered yet: no verdict
+  await expect(card.getByText(/Apply for free/)).toHaveCount(0)
+  await q(/pay income tax/).getByLabel('Yes').check()
+  await expect(card.getByText(/usually means your family can't get PM-KISAN/)).toBeVisible()
+  await expect(card.getByText(/Apply for free/)).toHaveCount(0)
+
+  await q(/pay income tax/).getByLabel('No').check()
+  await q(/work for the government/).getByLabel('No').check()
+  await expect(card.getByText(/Apply for free/)).toHaveCount(0)
+  await q(/doctor, engineer/).getByLabel('No').check()
+  await expect(card.getByText(/Three times “No”\? Apply for free/)).toBeVisible()
+  const portal = card.getByRole('link', { name: /Open the official portal/ })
+  await expect(portal).toHaveAttribute('href', 'https://pmkisan.gov.in/')
+  await expect(portal).toHaveAttribute('target', '_blank')
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+})
+
+test('PM-KISAN: payments received show under "You have these"', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({
+    status: 'RECEIVING', creditsInWindow: 2, receivedInWindowPaise: 400_000,
+    lastCredit: { on: '2026-08-02', amountPaise: 200_000, account: { institution: 'HDFC Bank', last4: '1234' } },
+  }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'You have these' })).toBeVisible({ timeout: 15_000 })
+  const card = page.getByRole('article', { name: 'You receive PM-KISAN farm income support' })
+  await expect(card.getByText(/₹2,000 on 2 Aug 2026 into HDFC Bank ••1234/)).toBeVisible()
+  await expect(card.getByText('₹4,000 in 2 payments')).toBeVisible()
+  await expect(card.getByText(/Payments stop when the landholder dies/)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'You may be owed' })).toHaveCount(0)
+})
+
+test('PM-KISAN: payments that stopped point to the status check', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({
+    status: 'STOPPED', land: farm,
+    lastCredit: { on: '2025-06-01', amountPaise: 200_000, account: { institution: 'HDFC Bank', last4: '1234' } },
+  }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  const card = page.getByRole('article', { name: /PM-KISAN payments seem to have stopped/ })
+  await expect(card.getByText('Payments stopped', { exact: true })).toBeVisible({ timeout: 15_000 })
+  await expect(card.getByText(/₹2,000 on 1 Jun 2025 into HDFC Bank ••1234/)).toBeVisible()
+  await expect(card.getByRole('link', { name: /Check your status on the official portal/ })).toHaveAttribute('href', 'https://pmkisan.gov.in/')
+})
+
+test('PM-KISAN: no farm land offers to add it, opening the farm land form', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, withKisan({ status: 'NO_FARM_LAND' }))
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByText(/We didn't find farm land in your records/)).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Add your farm land' }).click()
+  await expect(page.getByRole('heading', { name: 'Enter details' })).toBeVisible()
+  await expect(page.getByText('← Change category')).toBeVisible()
+})
