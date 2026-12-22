@@ -18,7 +18,7 @@ const OWNER_TABLES: Record<Owner, string[]> = {
     'agent_run_steps', 'land_records', 'land_mutations', 'land_encumbrances', 'land_sync_log',
     'insurance_policies', 'insurance_gap_analysis', 'manual_assets', 'manual_asset_value_history',
     'net_worth_history', 'networth_monthly', 'dormant_accounts', 'nominee_status', 'reports',
-    'user_alerts', 'alert_preferences', 'notification_state',
+    'user_alerts', 'alert_preferences', 'notification_state', 'benefit_dismissals', 'benefit_events',
   ],
   spend: [
     'classified_transactions', 'category_budgets', 'merchant_category_map', 'merchant_category_votes',

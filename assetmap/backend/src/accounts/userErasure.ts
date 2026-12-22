@@ -32,6 +32,8 @@ export const ERASE_STEPS: readonly ErasureStep[] = [
   del('user_alerts'),
   del('alert_preferences'),
   del('notification_state'),
+  del('benefit_dismissals'),
+  del('benefit_events'),
   del('asset_anomalies'),
   del('asset_dedup_log'),
   del('agent_run_steps'),

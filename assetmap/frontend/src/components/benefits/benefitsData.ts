@@ -31,6 +31,22 @@ export interface GovtBenefits {
   kisan?: KisanCheck;
   /** Absent from an older backend */
   apy?: ApyCheck;
+  /** "You may be missing" suggestions to show, in page order. Absent from an older backend */
+  suggestions?: BenefitCard[];
+  /** Suggestions that apply but the user hid with "Not for me". Absent from an older backend */
+  hidden?: BenefitCard[];
+}
+
+/** One suggestion in one situation; hiding one doesn't hide another (backend src/accounts/benefitCards.ts). */
+export type BenefitCard = 'KISAN_MAY_QUALIFY' | 'KISAN_STOPPED' | 'APY_CAN_JOIN';
+
+/** The suggestions that apply, for an older backend that doesn't send them. Same rules as the server. */
+export function suggestedCards(d: GovtBenefits): BenefitCard[] {
+  const out: BenefitCard[] = [];
+  if (d.kisan?.status === 'MAY_QUALIFY') out.push('KISAN_MAY_QUALIFY');
+  if (d.kisan?.status === 'STOPPED') out.push('KISAN_STOPPED');
+  if (d.bankAccountsLinked > 0 && d.apy?.status === 'CAN_JOIN') out.push('APY_CAN_JOIN');
+  return out;
 }
 
 export interface ApyCheck {
@@ -61,6 +77,23 @@ export async function fetchGovtBenefits(): Promise<GovtBenefits> {
   const res = await api.get('/benefits');
   if (!res.data?.success) throw new Error('Could not check your government benefits');
   return res.data.data as GovtBenefits;
+}
+
+/** "Not for me": hidden until the user presses "Show again", on every device. */
+export async function hideBenefitCard(card: BenefitCard): Promise<void> {
+  const res = await api.post('/benefits/dismissals', { card }, { suppressErrorToast: true });
+  if (!res.data?.success) throw new Error('Could not hide this suggestion');
+}
+
+/** "Show again" */
+export async function showBenefitCard(card: BenefitCard): Promise<void> {
+  const res = await api.delete(`/benefits/dismissals/${card}`, { suppressErrorToast: true });
+  if (!res.data?.success) throw new Error('Could not show this suggestion again');
+}
+
+/** Counts that the user opened the official site from a suggestion. Best effort: never shows an error. */
+export function countLinkOpen(card: BenefitCard): void {
+  void api.post('/benefits/events', { card, event: 'opened_link' }, { suppressErrorToast: true }).catch(() => {});
 }
 
 const lakh = (paise: number | null) => (paise ? `₹${(paise / 100).toLocaleString('en-IN')}` : '');

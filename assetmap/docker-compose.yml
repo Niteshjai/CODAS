@@ -81,6 +81,7 @@ services:
       - ./backend/src/db/migrations/067_spend_org_merchant_memory.sql:/docker-entrypoint-initdb.d/67-067_spend_org_merchant_memory.sql
       - ./backend/src/db/migrations/068_digilocker_land_documents.sql:/docker-entrypoint-initdb.d/68-068_digilocker_land_documents.sql
       - ./backend/src/db/migrations/069_commerce_waitlist.sql:/docker-entrypoint-initdb.d/69-069_commerce_waitlist.sql
+      - ./backend/src/db/migrations/070_accounts_benefit_cards.sql:/docker-entrypoint-initdb.d/70-070_accounts_benefit_cards.sql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U assetmap']
       interval: 10s

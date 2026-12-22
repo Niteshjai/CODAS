@@ -36,6 +36,7 @@ npm run build        # tsc -> dist/
 npm test             # tsx tests/runAllTests.ts (needs DB + Redis reachable via .env)
 npm run seed:dev     # seed_dev_env.ts
 npm run tunnel       # smee proxy for Setu consent webhook -> /api/consent/callback
+npm run benefits:report  # Govt. Benefits suggestions: users shown / opened the official site / "Not for me" (-- --days 30, -- --json)
 
 # Frontend (port 5173)
 cd assetmap/frontend
