@@ -225,3 +225,110 @@ test('APY: unknown age keeps the pension under "Not found"', async ({ page }) =>
   await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toBeVisible()
   await expect(page.getByRole('article', { name: /Atal Pension Yojana: a fixed pension/ })).toHaveCount(0)
 })
+
+// "Not for me" and the counts behind "Measure, then widen" (backend src/accounts/benefitCards.ts).
+// The writes are stubbed too, and recorded, so each test can check what the page sent.
+type Sent = { method: string; path: string; body: unknown }
+async function stubWrites(page: Page, opts: { failHide?: boolean } = {}) {
+  const sent: Sent[] = []
+  await page.route((url) => url.pathname.startsWith('/api/benefits/'), (route) => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    sent.push({ method: req.method(), path, body: req.postDataJSON() ?? null })
+    if (opts.failHide && path === '/api/benefits/dismissals') {
+      return route.fulfill({ status: 500, json: { success: false, error: { code: 'GENERAL_002', message: 'Failed' } } })
+    }
+    return route.fulfill({ json: { success: true, data: {} } })
+  })
+  // The official sites never load in tests
+  await page.route(/^https:\/\/(pfrda\.org\.in|pmkisan\.gov\.in)\//, (route) => route.fulfill({ contentType: 'text/html', body: '<p>official site</p>' }))
+  return sent
+}
+const both = (over: object = {}) => withKisan({ status: 'MAY_QUALIFY', land: farm }, {
+  apy: apyCheck('CAN_JOIN'), suggestions: ['KISAN_MAY_QUALIFY', 'APY_CAN_JOIN'], hidden: [], ...over,
+})
+const apyCard = (page: Page) => page.getByRole('article', { name: /Atal Pension Yojana: a fixed pension from age 60/ })
+const kisanCard = (page: Page) => page.getByRole('article', { name: /PM-KISAN: ₹6,000 a year/ })
+
+test('"Not for me" hides a suggestion, offers it back, and "Show it again" restores it', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await stub(page, both())
+  const sent = await stubWrites(page)
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByRole('heading', { name: 'You may be missing these' })).toBeVisible({ timeout: 15_000 })
+
+  await apyCard(page).getByRole('button', { name: 'Not for me: hide the Atal Pension Yojana suggestion' }).click()
+  await expect(apyCard(page)).toHaveCount(0)
+  await expect(kisanCard(page)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'You may be missing this' })).toBeVisible()
+  await expect(page.getByText('You hid 1 suggestion with “Not for me”.')).toBeVisible()
+  // The card is gone, so focus moves to the way back
+  const showAgain = page.getByRole('button', { name: 'Show it again' })
+  await expect(showAgain).toBeFocused()
+  // Hiding it doesn't move it to "Not found"
+  await expect(page.getByText(/fixed pension of ₹1,000 to ₹5,000/)).toHaveCount(0)
+  expect(sent).toEqual([{ method: 'POST', path: '/api/benefits/dismissals', body: { card: 'APY_CAN_JOIN' } }])
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+  expect(overflow).toBeLessThanOrEqual(0)
+
+  await showAgain.click()
+  await expect(apyCard(page)).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'You may be missing these' })).toBeFocused()
+  await expect(page.getByText(/You hid/)).toHaveCount(0)
+  expect(sent[1]).toEqual({ method: 'DELETE', path: '/api/benefits/dismissals/APY_CAN_JOIN', body: null })
+})
+
+test('a suggestion hidden earlier stays hidden when the page loads', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, both({ suggestions: ['KISAN_MAY_QUALIFY'], hidden: ['APY_CAN_JOIN'] }))
+  await stubWrites(page)
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(kisanCard(page)).toBeVisible({ timeout: 15_000 })
+  await expect(apyCard(page)).toHaveCount(0)
+  await expect(page.getByText('You hid 1 suggestion with “Not for me”.')).toBeVisible()
+})
+
+test('with every suggestion hidden, only the line to show them again is left', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, both({ suggestions: [], hidden: ['KISAN_MAY_QUALIFY', 'APY_CAN_JOIN'] }))
+  const sent = await stubWrites(page)
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await expect(page.getByText('You hid 2 suggestions with “Not for me”.')).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByRole('heading', { name: /You may be missing/ })).toHaveCount(0)
+  await expect(kisanCard(page)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Show them again' }).click()
+  await expect(kisanCard(page)).toBeVisible()
+  await expect(apyCard(page)).toBeVisible()
+  expect(sent.map(s => `${s.method} ${s.path}`).sort()).toEqual([
+    'DELETE /api/benefits/dismissals/APY_CAN_JOIN', 'DELETE /api/benefits/dismissals/KISAN_MAY_QUALIFY',
+  ])
+})
+
+test('if "Not for me" fails, the card comes back and the page says so', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, both())
+  await stubWrites(page, { failHide: true })
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  await kisanCard(page).getByRole('button', { name: /^Not for me/ }).click()
+  await expect(page.getByText("We couldn't hide that suggestion. Please try again.")).toBeVisible()
+  await expect(kisanCard(page)).toBeVisible()
+  await expect(page.getByText(/You hid/)).toHaveCount(0)
+})
+
+test('opening the official site is counted for the suggestion, never with the answers', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await stub(page, both())
+  const sent = await stubWrites(page)
+  await page.goto(`${BASE}/dashboard?tab=benefits`)
+  const card = apyCard(page)
+  await card.getByRole('group', { name: 'Have you ever paid income tax?' }).getByLabel('No').check()
+  // Answering sends nothing
+  expect(sent).toEqual([])
+  const popup = page.waitForEvent('popup')
+  await card.getByRole('link', { name: /Read about Atal Pension Yojana on PFRDA's site/ }).click()
+  await (await popup).close()
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]).toEqual({ method: 'POST', path: '/api/benefits/events', body: { card: 'APY_CAN_JOIN', event: 'opened_link' } })
+})

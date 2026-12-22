@@ -1,16 +1,20 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShieldCheck, HeartPulse, PiggyBank, CalendarClock, AlertTriangle, Users, Landmark, Sprout, MapPin, Banknote,
-  ExternalLink, Plus,
+  ExternalLink, Plus, EyeOff,
 } from 'lucide-react';
 import { ListSkeleton } from '../loading/ListSkeleton';
 import { ErrorCard } from '../errors/ErrorCard';
 import { formatDate } from '../insurance/insuranceData';
 import {
-  fetchGovtBenefits, SCHEME_COPY, KISAN_COPY, KISAN_QUESTIONS, KISAN_PORTAL_URL, APY_COPY,
-  type ApyCheck, type BankAccountLabel, type FoundScheme, type GovtBenefits as Data, type KisanCheck, type SchemeId,
+  fetchGovtBenefits, hideBenefitCard, showBenefitCard, countLinkOpen, suggestedCards,
+  SCHEME_COPY, KISAN_COPY, KISAN_QUESTIONS, KISAN_PORTAL_URL, APY_COPY,
+  type ApyCheck, type BankAccountLabel, type BenefitCard, type FoundScheme, type GovtBenefits as Data, type KisanCheck, type SchemeId,
 } from './benefitsData';
+
+/** Page order of the "You may be missing" cards */
+const CARD_ORDER: BenefitCard[] = ['KISAN_MAY_QUALIFY', 'KISAN_STOPPED', 'APY_CAN_JOIN'];
 
 const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 const ICONS: Record<SchemeId, typeof ShieldCheck> = { PMJJBY: HeartPulse, PMSBY: ShieldCheck, APY: PiggyBank };
@@ -77,12 +81,26 @@ function FamilySteps({ title, steps }: { title: string; steps: string[] }) {
   );
 }
 
-function PortalLink({ children, href = KISAN_PORTAL_URL }: { children: React.ReactNode; href?: string }) {
+function PortalLink({ children, href = KISAN_PORTAL_URL, card }: { children: React.ReactNode; href?: string; card: BenefitCard }) {
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls}>
+    <a href={href} target="_blank" rel="noopener noreferrer" className={linkCls} onClick={() => countLinkOpen(card)}>
       {children} <ExternalLink className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
       <span className="sr-only">(opens in a new tab)</span>
     </a>
+  );
+}
+
+/** "Not for me": hides the suggestion until the user presses "Show again". */
+function NotForMe({ what, onHide }: { what: string; onHide: () => void }) {
+  return (
+    <div className="border-t border-border pt-3 -mb-1">
+      <button
+        type="button" onClick={onHide} aria-label={`Not for me: hide the ${what} suggestion`}
+        className="inline-flex items-center gap-1.5 min-h-11 text-[13px] font-medium text-muted-foreground hover:text-foreground hover:underline underline-offset-2"
+      >
+        <EyeOff className="size-4" strokeWidth={1.75} aria-hidden="true" /> Not for me
+      </button>
+    </div>
   );
 }
 
@@ -179,7 +197,7 @@ function KisanReceivingCard({ k }: { k: KisanCheck }) {
   );
 }
 
-function KisanStoppedCard({ k }: { k: KisanCheck }) {
+function KisanStoppedCard({ k, onHide }: { k: KisanCheck; onHide: () => void }) {
   return (
     <article className={cardCls} aria-labelledby="scheme-KISAN">
       <CardHeader
@@ -197,7 +215,8 @@ function KisanStoppedCard({ k }: { k: KisanCheck }) {
       <Notice tone="rose" icon={AlertTriangle}>
         No PM-KISAN payment reached your linked accounts in the last 12 months. {KISAN_COPY.stoppedWhy}
       </Notice>
-      <PortalLink>Check your status on the official portal</PortalLink>
+      <PortalLink card="KISAN_STOPPED">Check your status on the official portal</PortalLink>
+      <NotForMe what="PM-KISAN" onHide={onHide} />
     </article>
   );
 }
@@ -231,7 +250,7 @@ function YesNo({ name, legend, value, onChange }: {
   );
 }
 
-function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean }) {
+function KisanCheckCard({ k, bankLinked, onHide }: { k: KisanCheck; bankLinked: boolean; onHide: () => void }) {
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const anyYes = KISAN_QUESTIONS.some(q => answers[q.id] === 'yes');
   const allNo = KISAN_QUESTIONS.every(q => answers[q.id] === 'no');
@@ -284,7 +303,7 @@ function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean 
             <p className="text-[13px] text-foreground">
               A “Yes” usually means your family can't get PM-KISAN. If you're not sure, the official portal lists every rule.
             </p>
-            <PortalLink>Check the rules on the official portal</PortalLink>
+            <PortalLink card="KISAN_MAY_QUALIFY">Check the rules on the official portal</PortalLink>
           </div>
         ) : allNo ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 px-4 py-3 flex flex-col gap-1">
@@ -293,17 +312,18 @@ function KisanCheckCard({ k, bankLinked }: { k: KisanCheck; bankLinked: boolean 
               Register on the official PM-KISAN portal or at a Common Service Centre. You'll need Aadhaar, the land record and your bank account.
               Codas never applies for you and never charges for this.
             </p>
-            <PortalLink>Open the official portal</PortalLink>
+            <PortalLink card="KISAN_MAY_QUALIFY">Open the official portal</PortalLink>
           </div>
         ) : null}
       </div>
+      <NotForMe what="PM-KISAN" onHide={onHide} />
     </article>
   );
 }
 
 const ageText = (a: { min: number; max: number }) => (a.min === a.max ? String(a.min) : `${a.min} or ${a.max}`);
 
-function ApyJoinCard({ apy, historyFrom }: { apy: ApyCheck; historyFrom: string | null }) {
+function ApyJoinCard({ apy, historyFrom, onHide }: { apy: ApyCheck; historyFrom: string | null; onHide: () => void }) {
   const [answer, setAnswer] = useState<Answer | undefined>();
   return (
     <article className={cardCls} aria-labelledby="scheme-APY-join">
@@ -344,16 +364,17 @@ function ApyJoinCard({ apy, historyFrom }: { apy: ApyCheck; historyFrom: string 
         {answer === 'yes' ? (
           <div className="rounded-xl border border-border bg-muted/40 px-4 py-3 flex flex-col gap-1">
             <p className="text-[13px] text-foreground">{APY_COPY.yesAnswer}</p>
-            <PortalLink href={apy.infoUrl}>Read the rules on PFRDA's site</PortalLink>
+            <PortalLink href={apy.infoUrl} card="APY_CAN_JOIN">Read the rules on PFRDA's site</PortalLink>
           </div>
         ) : answer === 'no' ? (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10 px-4 py-3 flex flex-col gap-1">
             <p className="text-[14px] font-semibold text-emerald-900 dark:text-emerald-200">You can likely join</p>
             <p className="text-[13px] text-emerald-900 dark:text-emerald-200">{APY_COPY.noAnswer}</p>
-            <PortalLink href={apy.infoUrl}>Read about Atal Pension Yojana on PFRDA's site</PortalLink>
+            <PortalLink href={apy.infoUrl} card="APY_CAN_JOIN">Read about Atal Pension Yojana on PFRDA's site</PortalLink>
           </div>
         ) : null}
       </div>
+      <NotForMe what="Atal Pension Yojana" onHide={onHide} />
     </article>
   );
 }
@@ -363,6 +384,11 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [retrying, setRetrying] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // Where focus goes after "Not for me" (the card is gone) and after "Show again"
+  const [focusAfter, setFocusAfter] = useState<'show-again' | 'missing' | null>(null);
+  const showAgainRef = useRef<HTMLButtonElement>(null);
+  const missingHeadingRef = useRef<HTMLHeadingElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -373,6 +399,55 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    if (!focusAfter) return;
+    (focusAfter === 'show-again' ? showAgainRef.current : missingHeadingRef.current)?.focus();
+    setFocusAfter(null);
+  }, [focusAfter, data]);
+
+  const suggestions = data ? data.suggestions ?? suggestedCards(data) : [];
+  const hidden = data?.hidden ?? [];
+  const showing = (card: BenefitCard) => suggestions.includes(card);
+  // Moves cards between shown and hidden one by one, so a failure only undoes its own card
+  const moveCards = (cards: BenefitCard[], to: 'hidden' | 'shown') => setData(d => {
+    if (!d) return d;
+    const sug = d.suggestions ?? suggestedCards(d);
+    const hid = d.hidden ?? [];
+    const applies = new Set([...sug, ...hid]);
+    const nowHidden = new Set(to === 'hidden' ? [...hid, ...cards] : hid.filter(c => !cards.includes(c)));
+    return {
+      ...d,
+      suggestions: CARD_ORDER.filter(c => applies.has(c) && !nowHidden.has(c)),
+      hidden: CARD_ORDER.filter(c => applies.has(c) && nowHidden.has(c)),
+    };
+  });
+
+  const hide = async (card: BenefitCard) => {
+    setActionError(null);
+    moveCards([card], 'hidden');
+    setFocusAfter('show-again');
+    try {
+      await hideBenefitCard(card);
+    } catch {
+      moveCards([card], 'shown');
+      setActionError("We couldn't hide that suggestion. Please try again.");
+    }
+  };
+
+  const showAgain = async () => {
+    const cards = hidden;
+    setActionError(null);
+    moveCards(cards, 'shown');
+    setFocusAfter('missing');
+    const failed: BenefitCard[] = [];
+    for (const card of cards) {
+      try { await showBenefitCard(card); } catch { failed.push(card); }
+    }
+    if (failed.length) {
+      moveCards(failed, 'hidden');
+      setActionError("We couldn't show every suggestion again. Please try again.");
+    }
+  };
 
   const kisan = data?.kisan ?? null;
   const bankLinked = !!data && data.bankAccountsLinked > 0;
@@ -381,13 +456,11 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
   const haveCount = found.length + (receiving ? 1 : 0);
   const noFarmLand = bankLinked && kisan?.status === 'NO_FARM_LAND';
   const apy = data?.apy ?? null;
-  const apyCanJoin = bankLinked && apy?.status === 'CAN_JOIN';
   // The pension moves to "You may be missing" when the user can join, and is left out when they can't
   const notFound = bankLinked
     ? data!.notFound.filter(s => s.scheme !== 'APY' || !(apy?.status === 'CAN_JOIN' || apy?.status === 'OUTSIDE_JOINING_AGE'))
     : [];
-  const kisanMissing = kisan?.status === 'MAY_QUALIFY' || kisan?.status === 'STOPPED';
-  const missingCount = (kisanMissing ? 1 : 0) + (apyCanJoin ? 1 : 0);
+  const missingCount = suggestions.length;
   const notFoundCount = notFound.length + (noFarmLand ? 1 : 0);
 
   return (
@@ -436,14 +509,33 @@ export default function GovtBenefits({ onAddFarmLand }: { onAddFarmLand?: () => 
 
             {missingCount > 0 && (
               <section aria-labelledby="benefits-missing-out" className="flex flex-col gap-3">
-                <h2 id="benefits-missing-out" className="text-[17px] font-semibold">
+                <h2 id="benefits-missing-out" ref={missingHeadingRef} tabIndex={-1} className="text-[17px] font-semibold outline-none">
                   You may be missing {missingCount === 1 ? 'this' : 'these'}
                 </h2>
-                {kisan && kisan.status === 'MAY_QUALIFY' && <KisanCheckCard k={kisan} bankLinked={bankLinked} />}
-                {kisan && kisan.status === 'STOPPED' && <KisanStoppedCard k={kisan} />}
-                {apyCanJoin && apy && <ApyJoinCard apy={apy} historyFrom={data.historyFrom} />}
+                {kisan && showing('KISAN_MAY_QUALIFY') && (
+                  <KisanCheckCard k={kisan} bankLinked={bankLinked} onHide={() => void hide('KISAN_MAY_QUALIFY')} />
+                )}
+                {kisan && showing('KISAN_STOPPED') && <KisanStoppedCard k={kisan} onHide={() => void hide('KISAN_STOPPED')} />}
+                {apy && showing('APY_CAN_JOIN') && (
+                  <ApyJoinCard apy={apy} historyFrom={data.historyFrom} onHide={() => void hide('APY_CAN_JOIN')} />
+                )}
               </section>
             )}
+
+            <div aria-live="polite" className="empty:hidden flex flex-col gap-2">
+              {actionError && <Notice tone="rose" icon={AlertTriangle}>{actionError}</Notice>}
+              {hidden.length > 0 && (
+                <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted-foreground">
+                  <span>You hid {hidden.length === 1 ? '1 suggestion' : `${hidden.length} suggestions`} with “Not for me”.</span>
+                  <button
+                    type="button" ref={showAgainRef} onClick={() => void showAgain()}
+                    className="inline-flex items-center min-h-11 font-semibold text-emerald-700 dark:text-emerald-400 hover:underline underline-offset-2"
+                  >
+                    {hidden.length === 1 ? 'Show it again' : 'Show them again'}
+                  </button>
+                </p>
+              )}
+            </div>
 
             {notFoundCount > 0 && (
               <section aria-labelledby="benefits-missing" className="flex flex-col gap-3">
