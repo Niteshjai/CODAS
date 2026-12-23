@@ -32,6 +32,38 @@ test('signed-out "Sign in" and "Get started" lead to the waitlist, not the login
   await expect(page).toHaveTitle(/launching soon/i)
 })
 
+test('a page opened from far down the landing page starts at the top', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto(`${BASE}/`)
+  const scrollY = () => page.evaluate(() => window.scrollY)
+  const nav = page.getByRole('navigation', { name: 'Main' })
+
+  // Scroll down the way a visitor does, then sign in
+  await page.mouse.move(720, 450)
+  await page.mouse.wheel(0, 2500)
+  await expect.poll(scrollY).toBeGreaterThan(1000)
+  await nav.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Codas is almost ready' })).toBeVisible()
+  await expect.poll(scrollY).toBe(0)
+
+  // The section links only change the #hash, so they still scroll to their section (64px under the header)
+  await page.goto(`${BASE}/`)
+  await nav.getByRole('link', { name: 'FAQ' }).click()
+  await expect(page).toHaveURL(/\/#faq$/)
+  await expect.poll(() => page.evaluate(() => Math.round(document.getElementById('faq')!.getBoundingClientRect().top))).toBe(64)
+  await nav.getByRole('link', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Codas is almost ready' })).toBeVisible()
+  await expect.poll(scrollY).toBe(0)
+
+  // The footer links to the legal pages, at the very bottom of the landing page
+  await page.goto(`${BASE}/`)
+  await page.mouse.wheel(0, 20_000)
+  await expect.poll(scrollY).toBeGreaterThan(1000)
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Privacy policy' }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible()
+  await expect.poll(scrollY).toBe(0)
+})
+
 test('an email address joins the list and the button it came from is recorded', async ({ page }) => {
   const sent = await mockWaitlist(page, 201, { success: true, data: { joined: true, type: 'email' } })
   await page.goto(`${BASE}/waitlist?from=sign-in`)

@@ -47,11 +47,17 @@ import './index.css';
 // outside the consumer session bootstrap, in a separate bundle.
 const ConsoleApp = lazy(() => import('./console/ConsoleApp'));
 
+// Every page opens at the top, the public pages (landing, waitlist, legal) included. Section links
+// on the landing page only change the #hash, so they still scroll to their section. The institution
+// console is left alone: its filters and pages live in ?search, and a filter change must not jump.
 function ScrollToTop() {
   const { pathname, search } = useLocation();
 
   useEffect(() => {
-    window.scrollTo(0, 0);
+    if (pathname.startsWith('/console')) return;
+    // instant: the landing page turns on smooth scrolling (landing.css), which would otherwise animate
+    // this jump and stop part-way once the next page replaces it
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   }, [pathname, search]);
 
   return null;
@@ -197,7 +203,6 @@ function PrelaunchGate({ children }: { children: React.ReactNode }) {
 function ConsumerApp() {
   return (
     <PrelaunchGate>
-        <ScrollToTop />
         <NetworkManager />
         <ToastContainer />
         <SessionBootstrap>
@@ -241,6 +246,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <BrowserRouter>
+        <ScrollToTop />
         <Routes>
           {/* Public pages: no session check, so they show even when the API is unreachable */}
           <Route path="/" element={<PublicRoute page={Landing} />} />
