@@ -55,6 +55,7 @@ const SECTIONS: LegalSection[] = [
         <List items={[
           'Technical and security information: IP address, browser and device type, sign-in times, and a record of sensitive actions in our audit log.',
           'Payment status and reference numbers from our payment provider. We never see or store your full card, UPI or bank login details.',
+          'Which government benefit suggestions you were shown, whether you opened the official scheme website from one, and whether you hid one with “Not for me” or showed it again, with the dates and how many times. We do not store your answers to the yes/no questions on the Govt. Benefits page.',
         ]} />
       </>
     ),
@@ -68,6 +69,8 @@ const SECTIONS: LegalSection[] = [
           'To verify your identity and keep your account secure, including two-factor sign-in.',
           'To find your assets and show them in your dashboard, track your net worth and send you alerts.',
           'To provide the features you choose: unclaimed money search, recovery help, nominee checks and updates, will builder, family vault, insurance gap finder and loan eligibility.',
+          'To show which government schemes you already have and which you may qualify for. We look in your bank transactions for scheme payments, such as Pradhan Mantri Jeevan Jyoti Bima Yojana, Pradhan Mantri Suraksha Bima Yojana, Atal Pension Yojana and PM-KISAN, and use your age from identity verification and the area, district, state and ownership type of any farm land in your records. The check runs inside Codas: we do not send your details to the government or apply for a scheme for you, and only the scheme can decide whether you qualify. We link you to its official website.',
+          'To count how often each benefit suggestion is shown, opened and hidden, so we can tell whether these suggestions help. The counts are kept with your account and deleted with it; our reports show only totals, never who did what.',
           'To take payments for paid plans and services.',
           'To answer support requests.',
           'To detect fraud and misuse, and to meet our legal obligations.',
@@ -252,6 +255,7 @@ export default function PrivacyPolicy({ signedIn = false }: { signedIn?: boolean
       title="Privacy Policy"
       documentTitle={PRIVACY_TITLE}
       signedIn={signedIn}
+      effectiveDate={LEGAL.privacyEffectiveDate}
       intro={<p>How we collect, use and protect your personal data, and the choices you have.</p>}
       summary={SUMMARY}
       sections={SECTIONS}

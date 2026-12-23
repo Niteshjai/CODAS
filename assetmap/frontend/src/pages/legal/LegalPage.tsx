@@ -62,6 +62,7 @@ export default function LegalPage({
   summary,
   sections,
   signedIn = false,
+  effectiveDate = LEGAL.effectiveDate,
 }: {
   title: string;
   documentTitle: string;
@@ -69,6 +70,7 @@ export default function LegalPage({
   summary: string[];
   sections: LegalSection[];
   signedIn?: boolean;
+  effectiveDate?: string;
 }) {
   // The prerendered HTML already has the right <title>; this covers client-side navigation.
   useEffect(() => {
@@ -92,7 +94,7 @@ export default function LegalPage({
               <span aria-current="page">{title}</span>
             </nav>
             <h1 className="font-headline-xl mt-4 text-[38px] font-bold tracking-[-0.02em] sm:text-[52px]">{title}</h1>
-            <p className={`mt-3 text-[15px] ${muted}`}>Effective {LEGAL.effectiveDate}</p>
+            <p className={`mt-3 text-[15px] ${muted}`}>Effective {effectiveDate}</p>
             <div className={`mt-6 max-w-[46rem] text-[18px] leading-relaxed ${muted}`}>{intro}</div>
           </div>
         </section>
